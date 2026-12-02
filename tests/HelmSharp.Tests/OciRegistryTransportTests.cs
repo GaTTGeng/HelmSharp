@@ -747,6 +747,68 @@ public sealed class OciRegistryTransportTests
         }
     }
 
+    [Fact]
+    public async Task SendAsync_InfiniteTimeout_PreservesSendCallerCancellationDuringBodyRead()
+    {
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new StallingStream())
+        }));
+
+        using var transport = new OciRegistryTransport(
+            handler,
+            new RegistryCredentialResolver(null, _ => null),
+            new OciRegistryTransportOptions { RequestTimeout = Timeout.InfiniteTimeSpan });
+
+        using var sendCts = new CancellationTokenSource();
+        using var response = await transport.SendAsync(
+            new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/stalled"),
+            sendCts.Token);
+
+        sendCts.CancelAfter(TimeSpan.FromMilliseconds(20));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => response.ReadContentAsBytesAsync());
+    }
+
+    [Fact]
+    public async Task SendAsync_BearerChallenge_DisposesChallengeResponseBeforeTokenRequest()
+    {
+        var challengeDisposed = false;
+        var disposedBeforeTokenRequest = false;
+
+        var handler = new FakeHttpMessageHandler((req, _) =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/token")
+            {
+                disposedBeforeTokenRequest = challengeDisposed;
+                return Task.FromResult(JsonResponse(HttpStatusCode.OK, $"{{\"token\":\"{SentinelToken}\"}}"));
+            }
+
+            if (req.Headers.Authorization is null)
+            {
+                var challenge = new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    Content = new TrackingDisposableContent("{\"errors\":[{\"code\":\"UNAUTHORIZED\"}]}", () => challengeDisposed = true)
+                };
+                challenge.Headers.TryAddWithoutValidation(
+                    "WWW-Authenticate",
+                    "Bearer realm=\"https://registry.example/token\",service=\"registry.example\"");
+                return Task.FromResult(challenge);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent("ok"u8.ToArray())
+            });
+        });
+
+        using var transport = new OciRegistryTransport(handler, new RegistryCredentialResolver(null, _ => null));
+        using var response = await transport.SendAsync(new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(challengeDisposed);
+        Assert.True(disposedBeforeTokenRequest);
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode statusCode, string json)
         => new(statusCode)
         {
@@ -815,6 +877,16 @@ public sealed class OciRegistryTransportTests
     }
 
     private sealed class PassThroughDelegatingHandler(HttpMessageHandler innerHandler) : DelegatingHandler(innerHandler);
+
+    private sealed class TrackingDisposableContent(string body, System.Action onDispose) : StringContent(body, Encoding.UTF8, "application/json")
+    {
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                onDispose();
+            base.Dispose(disposing);
+        }
+    }
 
     private sealed class StallingStream : Stream
     {

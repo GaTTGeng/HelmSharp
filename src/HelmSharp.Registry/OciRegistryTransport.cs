@@ -98,33 +98,35 @@ public sealed class OciRegistryTransport : IDisposable
                 var challengeHeaderValues = GetWwwAuthenticateValues(response);
                 if (challengeHeaderValues.Count > 0)
                 {
-                    AuthenticationHeaderValue? retryAuth;
-                    try
+                    var challengeErrorCode = await TryReadRegistryErrorCodeAsync(response, effectiveToken).ConfigureAwait(false);
+                    response.Dispose();
+
+                    var retryAuth = await ResolveChallengeAuthorizationAsync(
+                        originUri,
+                        request,
+                        challengeHeaderValues,
+                        effectiveToken).ConfigureAwait(false);
+
+                    if (retryAuth is null)
                     {
-                        retryAuth = await ResolveChallengeAuthorizationAsync(
-                            originUri,
-                            request,
-                            challengeHeaderValues,
-                            effectiveToken).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        response.Dispose();
-                        throw;
+                        var message = challengeErrorCode is null
+                            ? "OCI registry request failed with HTTP 401."
+                            : $"OCI registry request failed with HTTP 401 ({challengeErrorCode}).";
+                        throw new OciRegistryException(
+                            OciRegistryErrorKind.Unauthorized,
+                            message,
+                            HttpStatusCode.Unauthorized,
+                            challengeErrorCode);
                     }
 
-                    if (retryAuth is not null)
-                    {
-                        response.Dispose();
-                        (response, _) = await SendWithRedirectsAsync(
-                            originUri,
-                            request.Method,
-                            request.AcceptMediaTypes,
-                            request.AdditionalHeaders,
-                            request.ContentFactory,
-                            retryAuth,
-                            effectiveToken).ConfigureAwait(false);
-                    }
+                    (response, _) = await SendWithRedirectsAsync(
+                        originUri,
+                        request.Method,
+                        request.AcceptMediaTypes,
+                        request.AdditionalHeaders,
+                        request.ContentFactory,
+                        retryAuth,
+                        effectiveToken).ConfigureAwait(false);
                 }
             }
 
@@ -147,8 +149,9 @@ public sealed class OciRegistryTransport : IDisposable
                 rawStream,
                 maxResponseBytes,
                 response.StatusCode,
-                timeoutCts?.Token ?? default,
-                cancellationToken);
+                effectiveToken,
+                cancellationToken,
+                hasRequestTimeout: timeoutCts is not null);
             var ociResponse = new OciRegistryResponse(response, boundedStream, timeoutCts);
             transferredTimeoutOwnership = true;
             return ociResponse;
@@ -781,22 +784,25 @@ public sealed class OciRegistryTransport : IDisposable
         private readonly Stream _inner;
         private readonly long _maxBytes;
         private readonly HttpStatusCode _statusCode;
-        private readonly CancellationToken _timeoutToken;
+        private readonly CancellationToken _requestToken;
         private readonly CancellationToken _callerToken;
+        private readonly bool _hasRequestTimeout;
         private long _totalRead;
 
         internal BoundedReadStream(
             Stream inner,
             long maxBytes,
             HttpStatusCode statusCode,
-            CancellationToken timeoutToken = default,
-            CancellationToken callerToken = default)
+            CancellationToken requestToken = default,
+            CancellationToken callerToken = default,
+            bool hasRequestTimeout = false)
         {
             _inner = inner;
             _maxBytes = maxBytes;
             _statusCode = statusCode;
-            _timeoutToken = timeoutToken;
+            _requestToken = requestToken;
             _callerToken = callerToken;
+            _hasRequestTimeout = hasRequestTimeout;
         }
 
         public override bool CanRead => _inner.CanRead;
@@ -826,17 +832,17 @@ public sealed class OciRegistryTransport : IDisposable
         {
             ThrowIfTimedOutOrCanceled(cancellationToken);
 
-            if (!_timeoutToken.CanBeCanceled)
+            if (!_requestToken.CanBeCanceled)
             {
-                var readWithoutTimeout = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                AccountRead(readWithoutTimeout);
-                return readWithoutTimeout;
+                var readWithoutRequestToken = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                AccountRead(readWithoutRequestToken);
+                return readWithoutRequestToken;
             }
 
             using var linkedCts = cancellationToken.CanBeCanceled
-                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _timeoutToken)
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _requestToken)
                 : null;
-            var effectiveToken = linkedCts?.Token ?? _timeoutToken;
+            var effectiveToken = linkedCts?.Token ?? _requestToken;
 
             try
             {
@@ -871,7 +877,8 @@ public sealed class OciRegistryTransport : IDisposable
         }
 
         private bool IsRequestTimeout(CancellationToken readToken)
-            => _timeoutToken.IsCancellationRequested &&
+            => _hasRequestTimeout &&
+               _requestToken.IsCancellationRequested &&
                !readToken.IsCancellationRequested &&
                !_callerToken.IsCancellationRequested;
 
