@@ -140,6 +140,8 @@ public sealed class RegistryLoginLogoutTests : IDisposable
     [InlineData("{ not valid json sentinel-secret")]
     [InlineData("[]")]
     [InlineData("{\"auths\": \"not-an-object-sentinel\"}")]
+    [InlineData("{\"auths\": {\"registry.example\": {}, \"registry.example\": {\"auth\": \"sentinel\"}}}")]
+    [InlineData("{\"auths\": {}, \"auths\": {\"sentinel\": {}}}")]
     public async Task MalformedConfig_FailsClosedWithoutMutatingStoreOrLeakingContent(string malformedJson)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
