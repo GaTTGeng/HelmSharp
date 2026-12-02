@@ -487,6 +487,10 @@ internal sealed class WindowsDpapiSecretBackend : IRegistrySecretBackend
 internal sealed class MacOsKeychainSecretBackend : IRegistrySecretBackend
 {
     private const int ErrSecItemNotFound = 44;
+    private const int ErrSecNoSuchKeychain = 49;
+    private const int ErrSecNoDefaultKeychain = 50;
+    // Apple's SecurityTool interactive reader defines MAX_LINE_LEN = 4096 (including terminating NUL).
+    private const int MaxInteractiveCommandBytes = 4095;
     private const string SecurityBinary = "/usr/bin/security";
     private readonly string _serviceName;
     private readonly ProcessRunner _runProcess;
@@ -513,7 +517,7 @@ internal sealed class MacOsKeychainSecretBackend : IRegistrySecretBackend
             return null;
 
         if (result.ExitCode != 0)
-            throw new RegistrySecretBackendUnavailableException("macOS Keychain is unavailable or denied access.");
+            ThrowForFailure(result, "macOS Keychain rejected registry credential lookup.");
 
         var encoded = result.StandardOutput.Trim();
         try
@@ -549,13 +553,20 @@ internal sealed class MacOsKeychainSecretBackend : IRegistrySecretBackend
         }
 
         // Interactive mode reads the command from stdin so the secret never appears in process arguments.
+        // Reject oversized commands before invoking security -i so readline cannot truncate or overwrite existing entries.
+        var command = $"add-generic-password -U -s {_serviceName} -a {authority} -w {encoded}\n";
+        if (Encoding.UTF8.GetByteCount(command) > MaxInteractiveCommandBytes)
+        {
+            throw new RegistryCredentialStoreException(
+                "The registry credential exceeds the maximum length supported by the macOS Keychain interactive transport.");
+        }
+
         var startInfo = new ProcessStartInfo(SecurityBinary);
         startInfo.ArgumentList.Add("-i");
-        var command = $"add-generic-password -U -s {_serviceName} -a {authority} -w {encoded}\n";
 
         var result = await _runProcess(startInfo, command, cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0 || !string.IsNullOrWhiteSpace(result.StandardError))
-            throw new RegistrySecretBackendUnavailableException("macOS Keychain is unavailable or rejected credential storage.");
+            ThrowForFailure(result, "macOS Keychain rejected registry credential storage.");
     }
 
     public async Task<bool> DeleteSecretAsync(string authority, CancellationToken cancellationToken)
@@ -573,9 +584,23 @@ internal sealed class MacOsKeychainSecretBackend : IRegistrySecretBackend
             return false;
 
         if (result.ExitCode != 0)
-            throw new RegistrySecretBackendUnavailableException("macOS Keychain is unavailable or rejected credential deletion.");
+            ThrowForFailure(result, "macOS Keychain rejected registry credential deletion.");
 
         return true;
+    }
+
+    private static void ThrowForFailure(ProcessExecutionResult result, string storeErrorMessage)
+    {
+        if (result.ExitCode is ErrSecNoSuchKeychain or ErrSecNoDefaultKeychain ||
+            result.StandardError.Contains("no default keychain", StringComparison.OrdinalIgnoreCase) ||
+            result.StandardError.Contains("could not be found", StringComparison.OrdinalIgnoreCase) &&
+            result.StandardError.Contains("keychain", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new RegistrySecretBackendUnavailableException("macOS Keychain is unavailable on this host.");
+        }
+
+        // Preserve secure-store rejection as a store exception so callers never downgrade to plaintext on errors.
+        throw new RegistryCredentialStoreException(storeErrorMessage);
     }
 }
 
@@ -617,7 +642,7 @@ internal sealed class LinuxSecretServiceBackend : IRegistrySecretBackend
         }
 
         if (result.ExitCode != 0)
-            throw new RegistrySecretBackendUnavailableException("Linux Secret Service is unavailable or denied access.");
+            ThrowForFailure(result, "Linux Secret Service rejected registry credential lookup.");
 
         return result.StandardOutput;
     }
@@ -637,7 +662,7 @@ internal sealed class LinuxSecretServiceBackend : IRegistrySecretBackend
 
         var result = await _runProcess(startInfo, secretPayload, cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
-            throw new RegistrySecretBackendUnavailableException("Linux Secret Service is unavailable or rejected credential storage.");
+            ThrowForFailure(result, "Linux Secret Service rejected registry credential storage.");
     }
 
     public async Task<bool> DeleteSecretAsync(string authority, CancellationToken cancellationToken)
@@ -656,7 +681,7 @@ internal sealed class LinuxSecretServiceBackend : IRegistrySecretBackend
 
         var result = await _runProcess(startInfo, null, cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0)
-            throw new RegistrySecretBackendUnavailableException("Linux Secret Service is unavailable or rejected credential deletion.");
+            ThrowForFailure(result, "Linux Secret Service rejected registry credential deletion.");
 
         return true;
     }
@@ -666,113 +691,84 @@ internal sealed class LinuxSecretServiceBackend : IRegistrySecretBackend
         if (string.IsNullOrWhiteSpace(_getEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS")))
             throw new RegistrySecretBackendUnavailableException("Linux Secret Service requires an active D-Bus session.");
     }
+
+    private static void ThrowForFailure(ProcessExecutionResult result, string storeErrorMessage)
+    {
+        if (IsServiceUnavailableError(result.StandardError))
+            throw new RegistrySecretBackendUnavailableException("Linux Secret Service is unavailable on this host.");
+
+        // Treat rejected operations from an active Secret Service as store errors, never as unavailability.
+        throw new RegistryCredentialStoreException(storeErrorMessage);
+    }
+
+    private static bool IsServiceUnavailableError(string stderr)
+    {
+        if (string.IsNullOrWhiteSpace(stderr))
+            return false;
+
+        return stderr.Contains("Cannot autolaunch D-Bus", StringComparison.OrdinalIgnoreCase) ||
+               stderr.Contains("org.freedesktop.DBus.Error.ServiceUnknown", StringComparison.OrdinalIgnoreCase) ||
+               stderr.Contains("org.freedesktop.DBus.Error.NoServer", StringComparison.OrdinalIgnoreCase) ||
+               stderr.Contains("org.freedesktop.DBus.Error.Spawn", StringComparison.OrdinalIgnoreCase) ||
+               stderr.Contains("was not provided by any .service files", StringComparison.OrdinalIgnoreCase) ||
+               stderr.Contains("Failed to connect to socket", StringComparison.OrdinalIgnoreCase);
+    }
 }
 
-/// <summary>Explicit opt-in plaintext file fallback used only when the caller allows insecure fallback.</summary>
+/// <summary>
+/// Explicit opt-in plaintext file fallback used only when the caller allows insecure fallback.
+/// Stores one atomically replaced file per authority so concurrent store instances and processes never clobber
+/// unrelated authorities.
+/// </summary>
 internal sealed class PlaintextFileSecretBackend : IRegistrySecretBackend
 {
-    private readonly string _filePath;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly string _serviceName;
+    private readonly string _entriesDirectory;
 
-    public PlaintextFileSecretBackend(string storageDirectory)
+    public PlaintextFileSecretBackend(string serviceName, string storageDirectory)
     {
-        _filePath = Path.Combine(storageDirectory, "insecure-credentials.json");
+        _serviceName = serviceName;
+        _entriesDirectory = Path.Combine(storageDirectory, "insecure");
     }
 
     public async Task<string?> ReadSecretAsync(string authority, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var entries = await ReadEntriesAsync(cancellationToken).ConfigureAwait(false);
-            return entries.TryGetValue(authority, out var payload) ? payload : null;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    public async Task WriteSecretAsync(string authority, string secretPayload, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var entries = await ReadEntriesAsync(cancellationToken).ConfigureAwait(false);
-            entries[authority] = secretPayload;
-            await WriteEntriesAsync(entries, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    public async Task<bool> DeleteSecretAsync(string authority, CancellationToken cancellationToken)
-    {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var entries = await ReadEntriesAsync(cancellationToken).ConfigureAwait(false);
-            if (!entries.Remove(authority))
-                return false;
-
-            await WriteEntriesAsync(entries, cancellationToken).ConfigureAwait(false);
-            return true;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private async Task<Dictionary<string, string>> ReadEntriesAsync(CancellationToken cancellationToken)
-    {
-        if (!File.Exists(_filePath))
-            return new Dictionary<string, string>(StringComparer.Ordinal);
+        cancellationToken.ThrowIfCancellationRequested();
+        var entryPath = GetEntryPath(authority);
+        if (!File.Exists(entryPath))
+            return null;
 
         try
         {
-            await using var stream = File.OpenRead(_filePath);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-                throw new RegistryCredentialStoreException("Insecure registry credential fallback file is malformed.");
-
-            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var property in document.RootElement.EnumerateObject())
-            {
-                if (property.Value.ValueKind != JsonValueKind.String || property.Value.GetString() is not { } value)
-                    throw new RegistryCredentialStoreException("Insecure registry credential fallback file is malformed.");
-
-                entries[property.Name] = value;
-            }
-
-            return entries;
+            var bytes = await File.ReadAllBytesAsync(entryPath, cancellationToken).ConfigureAwait(false);
+            return RegistryCredentialPayloadCodec.GetStrictUtf8String(bytes);
         }
         catch (FileNotFoundException)
         {
-            return new Dictionary<string, string>(StringComparer.Ordinal);
+            return null;
         }
         catch (DirectoryNotFoundException)
         {
-            return new Dictionary<string, string>(StringComparer.Ordinal);
+            return null;
         }
         catch (RegistryCredentialStoreException)
         {
             throw;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new RegistryCredentialStoreException("Unable to read the insecure registry credential fallback file.");
+            throw new RegistryCredentialStoreException("Unable to read the insecure registry credential fallback entry.");
         }
     }
 
-    private async Task WriteEntriesAsync(Dictionary<string, string> entries, CancellationToken cancellationToken)
+    public async Task WriteSecretAsync(string authority, string secretPayload, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(entries);
-            await AtomicCredentialFileHelper.WriteAllBytesAtomicallyAsync(_filePath, bytes, cancellationToken)
+            var bytes = RegistryCredentialPayloadCodec.GetStrictUtf8Bytes(secretPayload);
+            var entryPath = GetEntryPath(authority);
+            await AtomicCredentialFileHelper.WriteAllBytesAtomicallyAsync(entryPath, bytes, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (RegistryCredentialStoreException)
@@ -781,7 +777,40 @@ internal sealed class PlaintextFileSecretBackend : IRegistrySecretBackend
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new RegistryCredentialStoreException("Unable to write the insecure registry credential fallback file.");
+            throw new RegistryCredentialStoreException("Unable to write the insecure registry credential fallback entry.");
         }
+    }
+
+    public Task<bool> DeleteSecretAsync(string authority, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entryPath = GetEntryPath(authority);
+        if (!File.Exists(entryPath))
+            return Task.FromResult(false);
+
+        try
+        {
+            File.Delete(entryPath);
+            return Task.FromResult(true);
+        }
+        catch (FileNotFoundException)
+        {
+            return Task.FromResult(false);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return Task.FromResult(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new RegistryCredentialStoreException("Unable to remove the insecure registry credential fallback entry.");
+        }
+    }
+
+    private string GetEntryPath(string authority)
+    {
+        var keyBytes = Encoding.UTF8.GetBytes($"{_serviceName}\0{authority}");
+        var hash = Convert.ToHexString(SHA256.HashData(keyBytes)).ToLowerInvariant();
+        return Path.Combine(_entriesDirectory, $"{hash}.json");
     }
 }

@@ -26,11 +26,11 @@ public sealed class SecureRegistryCredentialStore : IRegistryCredentialStore
     {
         ArgumentNullException.ThrowIfNull(primaryBackend);
         var resolvedOptions = options ?? new SecureRegistryCredentialStoreOptions();
-        _ = resolvedOptions.GetValidatedServiceName();
+        var serviceName = resolvedOptions.GetValidatedServiceName();
         _primaryBackend = primaryBackend;
 
         if (resolvedOptions.AllowInsecurePlaintextFallback)
-            _insecureFallbackBackend = new PlaintextFileSecretBackend(resolvedOptions.GetResolvedStorageDirectory());
+            _insecureFallbackBackend = new PlaintextFileSecretBackend(serviceName, resolvedOptions.GetResolvedStorageDirectory());
     }
 
     /// <summary>Returns the credential stored for the normalized registry authority, or null when none exists.</summary>

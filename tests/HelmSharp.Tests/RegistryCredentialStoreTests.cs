@@ -133,14 +133,15 @@ public sealed class RegistryCredentialStoreTests : IDisposable
         Assert.Equal("fallback-user", loaded?.Username);
         Assert.Equal("fallback-secret", loaded?.Password);
 
-        var fallbackFile = Path.Combine(_tempDirectory, "insecure-credentials.json");
-        Assert.True(File.Exists(fallbackFile));
+        var fallbackDir = Path.Combine(_tempDirectory, "insecure");
+        var fallbackFiles = Directory.GetFiles(fallbackDir, "*.json");
+        var fallbackFile = Assert.Single(fallbackFiles);
 
         if (!OperatingSystem.IsWindows())
         {
             Assert.Equal(
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
-                File.GetUnixFileMode(_tempDirectory));
+                File.GetUnixFileMode(fallbackDir));
             Assert.Equal(
                 UnixFileMode.UserRead | UnixFileMode.UserWrite,
                 File.GetUnixFileMode(fallbackFile));
@@ -148,6 +149,7 @@ public sealed class RegistryCredentialStoreTests : IDisposable
 
         Assert.True(await reader.RemoveAsync("registry.example"));
         Assert.Null(await reader.GetAsync("registry.example"));
+        Assert.Empty(Directory.GetFiles(fallbackDir, "*.json"));
     }
 
     [Fact]
@@ -320,6 +322,100 @@ public sealed class RegistryCredentialStoreTests : IDisposable
         var secure = new SecureRegistryCredentialStore(new UnavailableRegistrySecretBackend());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             secure.GetAsync("registry.example", cancellation.Token));
+    }
+
+    [Fact]
+    public async Task PlatformBackends_DoNotDowngradeToPlaintextOnRejectedSecureOperations()
+    {
+        var fallbackOptions = new SecureRegistryCredentialStoreOptions
+        {
+            StorageDirectory = _tempDirectory,
+            AllowInsecurePlaintextFallback = true
+        };
+
+        // Linux Secret Service rejecting a store operation must throw RegistryCredentialStoreException without writing plaintext.
+        var linuxRejected = new LinuxSecretServiceBackend(
+            "HelmSharp.Registry",
+            (_, _, _) => Task.FromResult(new ProcessExecutionResult(1, "", "secret-tool: keyring is locked")),
+            name => name == "DBUS_SESSION_BUS_ADDRESS" ? "unix:path=/tmp/fake-bus" : null);
+        var linuxRejectedStore = new SecureRegistryCredentialStore(linuxRejected, fallbackOptions);
+        await Assert.ThrowsAsync<RegistryCredentialStoreException>(() =>
+            linuxRejectedStore.SetAsync("registry.example", new RegistryCredential("user", "secret-sentinel")));
+        Assert.False(Directory.Exists(_tempDirectory));
+
+        // macOS Keychain rejecting an operation must also throw RegistryCredentialStoreException without writing plaintext.
+        var macRejected = new MacOsKeychainSecretBackend(
+            "HelmSharp.Registry",
+            (_, _, _) => Task.FromResult(new ProcessExecutionResult(0, "", "security: User interaction is not allowed.")));
+        var macRejectedStore = new SecureRegistryCredentialStore(macRejected, fallbackOptions);
+        await Assert.ThrowsAsync<RegistryCredentialStoreException>(() =>
+            macRejectedStore.SetAsync("registry.example", new RegistryCredential("user", "secret-sentinel")));
+        Assert.False(Directory.Exists(_tempDirectory));
+
+        // Confirmed backend unavailability (D-Bus ServiceUnknown / macOS errSecNoDefaultKeychain) activates explicit fallback.
+        var linuxUnavailable = new LinuxSecretServiceBackend(
+            "HelmSharp.Registry",
+            (_, _, _) => Task.FromResult(new ProcessExecutionResult(1, "", "org.freedesktop.DBus.Error.ServiceUnknown: org.freedesktop.secrets")),
+            name => name == "DBUS_SESSION_BUS_ADDRESS" ? "unix:path=/tmp/fake-bus" : null);
+        var linuxFallbackStore = new SecureRegistryCredentialStore(linuxUnavailable, fallbackOptions);
+        await linuxFallbackStore.SetAsync("linux-fallback.example", new RegistryCredential("user", "linux-fallback-secret"));
+        Assert.Equal("linux-fallback-secret", (await linuxFallbackStore.GetAsync("linux-fallback.example"))?.Password);
+
+        var macUnavailable = new MacOsKeychainSecretBackend(
+            "HelmSharp.Registry",
+            (_, _, _) => Task.FromResult(new ProcessExecutionResult(50, "", "No default keychain")));
+        var macFallbackStore = new SecureRegistryCredentialStore(macUnavailable, fallbackOptions);
+        await macFallbackStore.SetAsync("mac-fallback.example", new RegistryCredential("user", "mac-fallback-secret"));
+        Assert.Equal("mac-fallback-secret", (await macFallbackStore.GetAsync("mac-fallback.example"))?.Password);
+    }
+
+    [Fact]
+    public async Task MacOsKeychainBackend_RejectsOversizedCredentialBeforeInvokingProcess()
+    {
+        var invoked = false;
+        var backend = new MacOsKeychainSecretBackend(
+            "HelmSharp.Registry",
+            (_, _, _) =>
+            {
+                invoked = true;
+                return Task.FromResult(new ProcessExecutionResult(0, "", ""));
+            });
+        var store = new SecureRegistryCredentialStore(backend);
+        var oversizedSecret = new string('x', 3500) + "sentinel-secret";
+
+        var error = await Assert.ThrowsAsync<RegistryCredentialStoreException>(() =>
+            store.SetAsync("registry.example", new RegistryCredential("mac-user", oversizedSecret)));
+        Assert.False(invoked);
+        Assert.DoesNotContain("sentinel-secret", error.ToString());
+        Assert.Contains("maximum length", error.Message);
+    }
+
+    [Fact]
+    public async Task SecureStore_ConcurrentFallbackInstancesDoNotClobberDistinctAuthorities()
+    {
+        var authorities = Enumerable.Range(1, 12).Select(i => $"registry-{i}.example:5000").ToArray();
+
+        await Task.WhenAll(authorities.Select(authority =>
+        {
+            var instance = new SecureRegistryCredentialStore(
+                new UnavailableRegistrySecretBackend(),
+                new SecureRegistryCredentialStoreOptions
+                {
+                    StorageDirectory = _tempDirectory,
+                    AllowInsecurePlaintextFallback = true
+                });
+            return instance.SetAsync(authority, new RegistryCredential($"user-{authority}", $"secret-{authority}"));
+        }));
+
+        var verifier = new SecureRegistryCredentialStore(
+            new UnavailableRegistrySecretBackend(),
+            new SecureRegistryCredentialStoreOptions
+            {
+                StorageDirectory = _tempDirectory,
+                AllowInsecurePlaintextFallback = true
+            });
+        foreach (var authority in authorities)
+            Assert.Equal($"secret-{authority}", (await verifier.GetAsync(authority))?.Password);
     }
 
     public void Dispose()
