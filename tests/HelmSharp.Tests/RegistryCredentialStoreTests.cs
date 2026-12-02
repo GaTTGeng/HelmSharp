@@ -1,0 +1,362 @@
+using HelmSharp.Registry;
+
+namespace HelmSharp.Tests;
+
+/// <summary>Exercises secure registry credential storage, fail-closed fallback, and redaction.</summary>
+public sealed class RegistryCredentialStoreTests : IDisposable
+{
+    private readonly string _tempDirectory = Path.Combine(Path.GetTempPath(), $"helmsharp-reg-store-{Guid.NewGuid():N}");
+
+    [Fact]
+    public async Task InMemoryStore_RoundTripsNormalizesIsolatesAndIntegratesWithResolver()
+    {
+        var store = new InMemoryRegistryCredentialStore();
+        var credential = new RegistryCredential("user:one", "secret:with:colons-✓");
+        var ipv6Credential = new RegistryCredential("ipv6-user", "ipv6-secret");
+
+        await store.SetAsync("REGISTRY.EXAMPLE:443", credential);
+        await store.SetAsync("[0:0:0:0:0:0:0:1]:5000", ipv6Credential);
+
+        var loaded = await store.GetAsync("registry.example:443");
+        Assert.NotNull(loaded);
+        Assert.Equal("user:one", loaded.Username);
+        Assert.Equal("secret:with:colons-✓", loaded.Password);
+        Assert.Null(await store.GetAsync("registry.example"));
+
+        var loadedIpv6 = await store.GetAsync("[::1]:5000");
+        Assert.Equal("ipv6-secret", loadedIpv6?.Password);
+
+        var resolver = new RegistryCredentialResolver(store, _ => null);
+        var resolved = await resolver.ResolveAsync("REGISTRY.example:443");
+        Assert.Equal("secret:with:colons-✓", resolved?.Password);
+
+        Assert.True(await store.RemoveAsync("registry.example:443"));
+        Assert.False(await store.RemoveAsync("registry.example:443"));
+        Assert.Null(await store.GetAsync("registry.example:443"));
+        Assert.NotNull(await store.GetAsync("[::1]:5000"));
+    }
+
+    [Theory]
+    [InlineData("user:sentinel-secret@registry.example")]
+    [InlineData("https://registry.example")]
+    [InlineData("registry.example/repo")]
+    public async Task Stores_RejectInvalidAuthorityWithoutEchoingInput(string invalidAuthority)
+    {
+        var inMemory = new InMemoryRegistryCredentialStore();
+        var secure = new SecureRegistryCredentialStore(new FakeSecretBackend());
+
+        var inMemoryError = await Assert.ThrowsAsync<ArgumentException>(() => inMemory.GetAsync(invalidAuthority));
+        Assert.DoesNotContain(invalidAuthority, inMemoryError.ToString());
+
+        var secureError = await Assert.ThrowsAsync<ArgumentException>(() =>
+            secure.SetAsync(invalidAuthority, new RegistryCredential("user", "sentinel-secret")));
+        Assert.DoesNotContain(invalidAuthority, secureError.ToString());
+        Assert.DoesNotContain("sentinel-secret", secureError.ToString());
+    }
+
+    [Fact]
+    public async Task SecureStore_RoundTripsViaSecureBackendWithoutWritingPlaintext()
+    {
+        var backend = new FakeSecretBackend();
+        var options = new SecureRegistryCredentialStoreOptions
+        {
+            StorageDirectory = _tempDirectory,
+            AllowInsecurePlaintextFallback = true
+        };
+        var store = new SecureRegistryCredentialStore(backend, options);
+
+        await store.SetAsync("REGISTRY.example:5000", new RegistryCredential("alice", "s3cr3t:value"));
+        var loaded = await store.GetAsync("registry.example:5000");
+
+        Assert.Equal("alice", loaded?.Username);
+        Assert.Equal("s3cr3t:value", loaded?.Password);
+        Assert.Null(await store.GetAsync("registry.example"));
+        Assert.False(Directory.Exists(_tempDirectory));
+
+        Assert.True(await store.RemoveAsync("REGISTRY.example:5000"));
+        Assert.False(await store.RemoveAsync("registry.example:5000"));
+        Assert.Null(await store.GetAsync("registry.example:5000"));
+    }
+
+    [Fact]
+    public async Task SecureStore_FailsClosedWhenBackendIsUnavailableWithoutWritingPlaintextOrLeakingSecrets()
+    {
+        var options = new SecureRegistryCredentialStoreOptions
+        {
+            StorageDirectory = _tempDirectory,
+            AllowInsecurePlaintextFallback = false
+        };
+        var store = new SecureRegistryCredentialStore(new UnavailableRegistrySecretBackend(), options);
+
+        var setError = await Assert.ThrowsAsync<RegistryCredentialStoreException>(() =>
+            store.SetAsync("registry.example", new RegistryCredential("user-sentinel", "password-sentinel")));
+        Assert.Null(setError.InnerException);
+        Assert.DoesNotContain("user-sentinel", setError.ToString());
+        Assert.DoesNotContain("password-sentinel", setError.ToString());
+        Assert.DoesNotContain(_tempDirectory, setError.ToString());
+        Assert.Contains("AllowInsecurePlaintextFallback", setError.Message);
+        Assert.False(Directory.Exists(_tempDirectory));
+
+        await Assert.ThrowsAsync<RegistryCredentialStoreException>(() => store.GetAsync("registry.example"));
+        await Assert.ThrowsAsync<RegistryCredentialStoreException>(() => store.RemoveAsync("registry.example"));
+    }
+
+    [Fact]
+    public async Task SecureStore_DoesNotDowngradeToPlaintextOnSecureBackendError()
+    {
+        var backend = new FakeSecretBackend { FailWithStoreException = true };
+        var options = new SecureRegistryCredentialStoreOptions
+        {
+            StorageDirectory = _tempDirectory,
+            AllowInsecurePlaintextFallback = true
+        };
+        var store = new SecureRegistryCredentialStore(backend, options);
+
+        await Assert.ThrowsAsync<RegistryCredentialStoreException>(() =>
+            store.SetAsync("registry.example", new RegistryCredential("user", "password-sentinel")));
+        Assert.False(Directory.Exists(_tempDirectory));
+    }
+
+    [Fact]
+    public async Task SecureStore_ExplicitInsecureFallbackPersistsWithRestrictivePermissions()
+    {
+        var options = new SecureRegistryCredentialStoreOptions
+        {
+            StorageDirectory = _tempDirectory,
+            AllowInsecurePlaintextFallback = true
+        };
+        var writer = new SecureRegistryCredentialStore(new UnavailableRegistrySecretBackend(), options);
+        await writer.SetAsync("REGISTRY.example", new RegistryCredential("fallback-user", "fallback-secret"));
+
+        var reader = new SecureRegistryCredentialStore(new UnavailableRegistrySecretBackend(), options);
+        var loaded = await reader.GetAsync("registry.example");
+        Assert.Equal("fallback-user", loaded?.Username);
+        Assert.Equal("fallback-secret", loaded?.Password);
+
+        var fallbackFile = Path.Combine(_tempDirectory, "insecure-credentials.json");
+        Assert.True(File.Exists(fallbackFile));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                File.GetUnixFileMode(_tempDirectory));
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                File.GetUnixFileMode(fallbackFile));
+        }
+
+        Assert.True(await reader.RemoveAsync("registry.example"));
+        Assert.Null(await reader.GetAsync("registry.example"));
+    }
+
+    [Fact]
+    public async Task SecureStore_RedactsMalformedStoredPayload()
+    {
+        var backend = new FakeSecretBackend();
+        backend.RawEntries["registry.example"] = "not-json-sentinel-secret";
+        var store = new SecureRegistryCredentialStore(backend);
+
+        var error = await Assert.ThrowsAsync<RegistryCredentialStoreException>(() => store.GetAsync("registry.example"));
+        Assert.Null(error.InnerException);
+        Assert.DoesNotContain("sentinel-secret", error.ToString());
+    }
+
+    [Fact]
+    public async Task LinuxSecretServiceBackend_UsesStdinAndFailsClosedWithoutDbusOrOnError()
+    {
+        var noDbus = new LinuxSecretServiceBackend(
+            "HelmSharp.Registry",
+            (_, _, _) => throw new InvalidOperationException("Should not invoke process without D-Bus."),
+            _ => null);
+        await Assert.ThrowsAsync<RegistrySecretBackendUnavailableException>(() =>
+            noDbus.ReadSecretAsync("registry.example", CancellationToken.None));
+
+        var secrets = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? capturedStdin = null;
+        IReadOnlyList<string>? capturedArgs = null;
+
+        var backend = new LinuxSecretServiceBackend(
+            "HelmSharp.Registry",
+            (startInfo, stdin, _) =>
+            {
+                capturedArgs = startInfo.ArgumentList.ToArray();
+                capturedStdin = stdin;
+                var command = capturedArgs[0];
+                var authority = capturedArgs[^1];
+
+                if (command == "store")
+                {
+                    secrets[authority] = stdin ?? "";
+                    return Task.FromResult(new ProcessExecutionResult(0, "", ""));
+                }
+
+                if (command == "lookup")
+                {
+                    return Task.FromResult(secrets.TryGetValue(authority, out var value)
+                        ? new ProcessExecutionResult(0, value, "")
+                        : new ProcessExecutionResult(1, "", ""));
+                }
+
+                if (command == "clear")
+                {
+                    secrets.Remove(authority);
+                    return Task.FromResult(new ProcessExecutionResult(0, "", ""));
+                }
+
+                return Task.FromResult(new ProcessExecutionResult(1, "", "unexpected"));
+            },
+            name => name == "DBUS_SESSION_BUS_ADDRESS" ? "unix:path=/tmp/fake-bus" : null);
+
+        var store = new SecureRegistryCredentialStore(backend);
+        await store.SetAsync("registry.example:5000", new RegistryCredential("linux-user", "linux-secret"));
+
+        // Secret must be passed via stdin, never via process arguments.
+        Assert.NotNull(capturedArgs);
+        Assert.DoesNotContain(capturedArgs, arg => arg.Contains("linux-secret", StringComparison.Ordinal));
+        Assert.Contains("linux-secret", capturedStdin);
+
+        var loaded = await store.GetAsync("registry.example:5000");
+        Assert.Equal("linux-secret", loaded?.Password);
+
+        Assert.True(await store.RemoveAsync("registry.example:5000"));
+        Assert.False(await store.RemoveAsync("registry.example:5000"));
+        Assert.Null(await store.GetAsync("registry.example:5000"));
+
+        var failingBackend = new LinuxSecretServiceBackend(
+            "HelmSharp.Registry",
+            (_, _, _) => Task.FromResult(new ProcessExecutionResult(1, "", "secret-tool stderr sentinel-secret")),
+            name => name == "DBUS_SESSION_BUS_ADDRESS" ? "unix:path=/tmp/fake-bus" : null);
+        var failingStore = new SecureRegistryCredentialStore(failingBackend);
+        var error = await Assert.ThrowsAsync<RegistryCredentialStoreException>(() => failingStore.GetAsync("registry.example"));
+        Assert.DoesNotContain("sentinel-secret", error.ToString());
+    }
+
+    [Fact]
+    public async Task MacOsKeychainBackend_UsesInteractiveStdinAndHandlesNotFoundAndErrors()
+    {
+        var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+        IReadOnlyList<string>? storeArgs = null;
+
+        var backend = new MacOsKeychainSecretBackend(
+            "HelmSharp.Registry",
+            (startInfo, stdin, _) =>
+            {
+                var args = startInfo.ArgumentList.ToArray();
+                if (args is ["-i"])
+                {
+                    storeArgs = args;
+                    var parts = (stdin ?? "").Trim().Split(' ');
+                    var authority = parts[5];
+                    var encoded = parts[7];
+                    entries[authority] = encoded;
+                    return Task.FromResult(new ProcessExecutionResult(0, "", ""));
+                }
+
+                if (args[0] == "find-generic-password")
+                {
+                    var authority = args[4];
+                    return Task.FromResult(entries.TryGetValue(authority, out var encoded)
+                        ? new ProcessExecutionResult(0, encoded + "\n", "")
+                        : new ProcessExecutionResult(44, "", "not found"));
+                }
+
+                if (args[0] == "delete-generic-password")
+                {
+                    var authority = args[4];
+                    return Task.FromResult(entries.Remove(authority)
+                        ? new ProcessExecutionResult(0, "", "")
+                        : new ProcessExecutionResult(44, "", "not found"));
+                }
+
+                return Task.FromResult(new ProcessExecutionResult(1, "", "unexpected"));
+            });
+
+        var store = new SecureRegistryCredentialStore(backend);
+        await store.SetAsync("registry.example", new RegistryCredential("mac-user", "mac-secret"));
+
+        Assert.Equal(["-i"], storeArgs);
+        var loaded = await store.GetAsync("registry.example");
+        Assert.Equal("mac-user", loaded?.Username);
+        Assert.Equal("mac-secret", loaded?.Password);
+
+        Assert.True(await store.RemoveAsync("registry.example"));
+        Assert.False(await store.RemoveAsync("registry.example"));
+        Assert.Null(await store.GetAsync("registry.example"));
+
+        // Interactive mode errors may exit 0 while writing to stderr; treat non-empty stderr as failure.
+        var stderrFailingBackend = new MacOsKeychainSecretBackend(
+            "HelmSharp.Registry",
+            (_, _, _) => Task.FromResult(new ProcessExecutionResult(0, "", "security: sentinel-secret denied")));
+        var failingStore = new SecureRegistryCredentialStore(stderrFailingBackend);
+        var error = await Assert.ThrowsAsync<RegistryCredentialStoreException>(() =>
+            failingStore.SetAsync("registry.example", new RegistryCredential("mac-user", "mac-secret")));
+        Assert.DoesNotContain("sentinel-secret", error.ToString());
+        Assert.DoesNotContain("mac-secret", error.ToString());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("HelmSharp Registry")]
+    [InlineData("HelmSharp\"Registry")]
+    [InlineData("HelmSharp;rm")]
+    public void SecureStoreOptions_RejectsUnsafeServiceName(string serviceName)
+    {
+        var options = new SecureRegistryCredentialStoreOptions { ServiceName = serviceName };
+        var error = Assert.Throws<ArgumentException>(() => new SecureRegistryCredentialStore(new FakeSecretBackend(), options));
+        Assert.DoesNotContain(serviceName.Length > 0 ? serviceName : "unused", error.Message);
+    }
+
+    [Fact]
+    public async Task Stores_HonorCancellationBeforeAccessingBackend()
+    {
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        var inMemory = new InMemoryRegistryCredentialStore();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            inMemory.SetAsync("registry.example", new RegistryCredential("user", "secret"), cancellation.Token));
+
+        var secure = new SecureRegistryCredentialStore(new UnavailableRegistrySecretBackend());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            secure.GetAsync("registry.example", cancellation.Token));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_tempDirectory))
+            Directory.Delete(_tempDirectory, recursive: true);
+    }
+
+    private sealed class FakeSecretBackend : IRegistrySecretBackend
+    {
+        public Dictionary<string, string> RawEntries { get; } = new(StringComparer.Ordinal);
+
+        public bool FailWithStoreException { get; init; }
+
+        public Task<string?> ReadSecretAsync(string authority, CancellationToken cancellationToken)
+        {
+            if (FailWithStoreException)
+                throw new RegistryCredentialStoreException("Simulated secure backend failure.");
+
+            return Task.FromResult(RawEntries.TryGetValue(authority, out var value) ? value : null);
+        }
+
+        public Task WriteSecretAsync(string authority, string secretPayload, CancellationToken cancellationToken)
+        {
+            if (FailWithStoreException)
+                throw new RegistryCredentialStoreException("Simulated secure backend failure.");
+
+            RawEntries[authority] = secretPayload;
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> DeleteSecretAsync(string authority, CancellationToken cancellationToken)
+        {
+            if (FailWithStoreException)
+                throw new RegistryCredentialStoreException("Simulated secure backend failure.");
+
+            return Task.FromResult(RawEntries.Remove(authority));
+        }
+    }
+}
