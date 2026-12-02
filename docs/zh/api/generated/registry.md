@@ -38,6 +38,98 @@
 | 类型类别 | `interface` |
 | 源文件 | `src/HelmSharp.Registry/IRegistryCredentialStore.cs` |
 
+## OciRegistryErrorKind
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `enum` |
+| 源文件 | `src/HelmSharp.Registry/OciRegistryErrorKind.cs` |
+
+## OciRegistryException
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `class` |
+| 源文件 | `src/HelmSharp.Registry/OciRegistryException.cs` |
+
+### 属性
+- `Kind`
+- `RegistryErrorCode`
+- `RetryAfter`
+- `StatusCode`
+
+## OciRegistryRequest
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `class` |
+| 源文件 | `src/HelmSharp.Registry/OciRegistryRequest.cs` |
+
+### 属性
+- `AcceptMediaTypes`
+- `AdditionalHeaders`
+- `ContentFactory`
+- `ExplicitCredential`
+- `MaxResponseBytes`
+- `Method`
+- `PathAndQuery`
+- `Registry`
+
+## OciRegistryResponse
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `class` |
+| 源文件 | `src/HelmSharp.Registry/OciRegistryResponse.cs` |
+
+### 属性
+- `ContentLength`
+- `ContentType`
+- `Digest`
+- `Link`
+- `Location`
+- `StatusCode`
+
+### 方法
+- `Dispose(...)`
+- `ReadContentAsBytesAsync(...)`
+
+## OciRegistryTransport
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `class` |
+| 源文件 | `src/HelmSharp.Registry/OciRegistryTransport.cs` |
+
+### 方法
+- `Dispose(...)`
+- `SendAsync(...)`
+
+## OciRegistryTransportOptions
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `class` |
+| 源文件 | `src/HelmSharp.Registry/OciRegistryTransportOptions.cs` |
+
+### 属性
+- `AllowPlainHttp`
+- `CaFilePath`
+- `ClientCertificate`
+- `ClientCertificateFilePath`
+- `ClientKeyFilePath`
+- `CustomTrustedRoots`
+- `HelmRegistryConfigPath`
+- `InsecureSkipTlsVerify`
+- `MaxErrorBodyBytes`
+- `MaxMetadataResponseBytes`
+- `MaxRedirects`
+- `MaxResponseBytes`
+- `Proxy`
+- `RequestTimeout`
+- `UseProxy`
+- `UserAgent`
+
 ## RegistryCredential
 
 | 字段 | 值 |

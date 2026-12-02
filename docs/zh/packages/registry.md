@@ -35,3 +35,21 @@ TLS 验证、自定义 CA、客户端证书和代理属于传输层。登出应�
 - `InMemoryRegistryCredentialStore` 提供线程安全、不落盘的内存实现，适用于测试、CI、容器或自定义宿主。
 
 `HelmClient.RegistryLoginAsync` 和 `HelmClient.RegistryLogoutAsync` 使用 `HelmExecutionOptions.RegistryCredentialStore`（默认为 `SecureRegistryCredentialStore`），并原子更新 `HelmExecutionOptions.RegistryConfigPath`（默认 `~/.helmsharp/registry/config.json`，Unix 上权限为 `0600`）中的无秘密元数据，同时保留其他注册表和无关顶层字段。遇到格式错误的配置文件时默认快速失败，不修改已存储的凭据。
+
+## OCI 注册表 HTTP 传输层
+
+`OciRegistryTransport` 基于 `RegistryCredentialResolver` 和可注入的 `HttpMessageHandler`（或内部配置的 `SocketsHttpHandler`）提供可取消的 OCI Distribution Spec HTTP 传输层。
+
+### 支持的认证与提供程序边界
+
+- **初始请求**：初始请求不会预先发送 `Authorization` 请求头，仅在目标注册表源返回 HTTP `401 Unauthorized` 后解析凭据。
+- **Bearer 令牌交换（`WWW-Authenticate: Bearer`）**：当 `realm` 为不含用户信息的有效 HTTPS URI 时受支持（仅当启用 `OciRegistryTransportOptions.AllowPlainHttp` 且注册表请求本身使用 HTTP 时才允许明文 HTTP `realm`）。若 `RegistryCredentialResolver` 为规范化后的注册表主机及端口返回了凭据，则通过 HTTP `Basic` 向令牌端点请求令牌；若未配置凭据，则发起匿名令牌请求（兼容 GHCR、Docker Hub 等公共注册表）。同时兼容 JSON 响应中的 `token` 和 `access_token` 字段。
+- **HTTP Basic（`WWW-Authenticate: Basic`）**：当为规范化后的注册表主机及端口解析到凭据时受支持。
+- **不支持或被拒绝的质询**：`Digest`、`Negotiate`、`NTLM`、格式错误的 `WWW-Authenticate` 头、缺失或降级的令牌 `realm` 以及无效的令牌响应都会明确抛出 `OciRegistryException`（`OciRegistryErrorKind.AuthenticationChallengeFailed`）。云厂商原生 SDK 令牌交换（如 AWS STS/ECR、GCP IAM、Azure Managed Identity）与外部 Docker credential helpers 不在传输层职责范围内，应通过 `IRegistryCredentialProvider` 或 `RegistryCredential` 接入。
+
+### 重定向隔离、TLS、代理、大小限制与诊断脱敏
+
+- **跨主机重定向凭据隔离**：内部创建的处理器默认禁用自动重定向。传输层按 `MaxRedirects` 上限手动跟踪重定向，拒绝 `https://` 到 `http://` 的降级，并在目标协议、规范化 IDN 主机或端口与已批准源不一致时剥离 `Authorization` 与自定义注册表请求头。跨主机重定向目标返回 `401` 时绝不会触发注册表认证。
+- **TLS、自定义 CA、mTLS 与代理**：默认强制使用 HTTPS（`AllowPlainHttp = false`）。`OciRegistryTransportOptions` 支持自定义受信任根 CA（`CaFilePath`、`CustomTrustedRoots`）、双向 TLS 客户端证书（`ClientCertificate`、`ClientCertificateFilePath`/`ClientKeyFilePath`）、显式 `InsecureSkipTlsVerify`（不可与自定义 CA 同时启用）以及显式或系统代理策略（`UseProxy`、`Proxy`）。
+- **取消、超时与响应上限**：所有调用均响应调用方 `CancellationToken` 与 `RequestTimeout`。无论是已知 `Content-Length` 还是流式/分块响应，都受 `MaxResponseBytes`（令牌交换受 `MaxMetadataResponseBytes`）限制，超限时抛出 `OciRegistryErrorKind.ResponseLimitExceeded`。
+- **脱敏错误翻译**：非成功响应会被翻译为 `OciRegistryException`，包含结构化 `OciRegistryErrorKind`、`StatusCode`、经过校验的 OCI 错误码（`RegistryErrorCode`）以及针对限流（`429`）或不可用（`503`）响应解析出的 `RetryAfter`。密码、Bearer 令牌、`Authorization` 请求头及不受信任的服务端错误正文绝不会进入异常诊断信息。

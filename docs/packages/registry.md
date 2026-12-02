@@ -35,3 +35,21 @@ TLS validation, custom CAs, client certificates, and proxy settings belong to th
 - `InMemoryRegistryCredentialStore` provides a thread-safe, non-persistent `IRegistryCredentialStore` for tests, CI, containers, and custom hosts.
 
 `HelmClient.RegistryLoginAsync` and `HelmClient.RegistryLogoutAsync` use `HelmExecutionOptions.RegistryCredentialStore` (defaulting to `SecureRegistryCredentialStore`) and atomically update secret-free registry metadata in `HelmExecutionOptions.RegistryConfigPath` (defaulting to `~/.helmsharp/registry/config.json`, `0600` on Unix) while preserving unrelated registries and top-level metadata. Malformed config files fail closed without mutating stored credentials.
+
+## OCI registry HTTP transport
+
+`OciRegistryTransport` provides a cancellable OCI Distribution Spec HTTP transport built on `RegistryCredentialResolver` and an injectable `HttpMessageHandler` (or an internally configured `SocketsHttpHandler`).
+
+### Supported authentication and provider boundaries
+
+- **Initial requests**: Requests are sent without preemptive `Authorization` headers. Credentials are only resolved after an HTTP `401 Unauthorized` response from the target registry origin.
+- **Bearer token exchange (`WWW-Authenticate: Bearer`)**: Supported when `realm` is a valid HTTPS URI without userinfo (or plain HTTP only when both `OciRegistryTransportOptions.AllowPlainHttp` is enabled and the registry request uses HTTP). When `RegistryCredentialResolver` returns a credential for the normalized registry authority, it is sent via HTTP `Basic` to the token endpoint; when no credential is configured, an anonymous token request is sent (supporting public registries such as GHCR and Docker Hub). Both `token` and `access_token` JSON fields are accepted.
+- **HTTP Basic (`WWW-Authenticate: Basic`)**: Supported when a credential is resolved for the normalized registry authority.
+- **Unsupported or rejected challenges**: `Digest`, `Negotiate`, `NTLM`, malformed `WWW-Authenticate` headers, missing or downgraded token `realm` URIs, and invalid token payloads fail explicitly with `OciRegistryException` (`OciRegistryErrorKind.AuthenticationChallengeFailed`). Cloud-provider native SDK credential exchanges (AWS STS/ECR, GCP IAM, Azure Managed Identity) and external Docker credential helpers remain outside the transport boundary; integrate those via `IRegistryCredentialProvider` or `RegistryCredential`.
+
+### Redirect scoping, TLS, proxy, limits, and diagnostics
+
+- **Cross-host redirect isolation**: Auto-redirect is disabled on internally created handlers. Redirects are followed manually up to `MaxRedirects`, reject `https://` to `http://` downgrades, and strip `Authorization` and custom registry headers whenever the target scheme, normalized IDN host, or port differs from the approved origin. Foreign redirect targets returning `401` never trigger registry authentication.
+- **TLS, custom CA, mTLS, and proxy**: HTTPS is enforced by default (`AllowPlainHttp = false`). `OciRegistryTransportOptions` supports custom trusted CA roots (`CaFilePath`, `CustomTrustedRoots`), mutual TLS client certificates (`ClientCertificate`, `ClientCertificateFilePath`/`ClientKeyFilePath`), explicit `InsecureSkipTlsVerify` (mutually exclusive with custom CAs), and explicit or system proxy policy (`UseProxy`, `Proxy`).
+- **Cancellation, timeouts, and response limits**: All calls honor caller `CancellationToken` and `RequestTimeout`. Both `Content-Length` headers and streamed/chunked payloads are bounded by `MaxResponseBytes` (and `MaxMetadataResponseBytes` for token exchanges), failing with `OciRegistryErrorKind.ResponseLimitExceeded` if exceeded.
+- **Redacted error translation**: Non-success responses are translated to `OciRegistryException` with typed `OciRegistryErrorKind`, `StatusCode`, sanitized OCI error code (`RegistryErrorCode`), and parsed `RetryAfter` for rate-limited (`429`) or unavailable (`503`) responses. Passwords, bearer tokens, `Authorization` headers, and untrusted server error bodies never enter exception diagnostics.
