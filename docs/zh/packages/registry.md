@@ -34,4 +34,4 @@ TLS 验证、自定义 CA、客户端证书和代理属于传输层。登出应�
 - 如果调用方明确接受在不支持安全存储的主机上使用未加密文件回退，必须显式设置 `SecureRegistryCredentialStoreOptions.AllowInsecurePlaintextFallback = true`。回退仅在安全存储不可用时触发，不会因安全存储本身报错而静默降级；回退文件采用原子写入和受限 Unix 权限（`0600`）。
 - `InMemoryRegistryCredentialStore` 提供线程安全、不落盘的内存实现，适用于测试、CI、容器或自定义宿主。
 
-Action 登录/登出与可写存储的接线由 [#318](https://github.com/GaTTGeng/HelmSharp/issues/318) 和 [#267](https://github.com/GaTTGeng/HelmSharp/issues/267) 跟踪。
+`HelmClient.RegistryLoginAsync` 和 `HelmClient.RegistryLogoutAsync` 使用 `HelmExecutionOptions.RegistryCredentialStore`（默认为 `SecureRegistryCredentialStore`），并原子更新 `HelmExecutionOptions.RegistryConfigPath`（默认 `~/.helmsharp/registry/config.json`，Unix 上权限为 `0600`）中的无秘密元数据，同时保留其他注册表和无关顶层字段。遇到格式错误的配置文件时默认快速失败，不修改已存储的凭据。

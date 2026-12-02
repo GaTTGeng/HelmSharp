@@ -1,0 +1,18 @@
+{
+  "auths": {
+    "https://REGISTRY.example:5000/": {
+      "auth": "Zml4dHVyZS11c2VyOmZpeHR1cmUtdG9rZW4="
+    },
+    "other.example": {
+      "auth": "b3RoZXItdXNlcjpvdGhlci10b2tlbg=="
+    }
+  },
+  "httpHeaders": {
+    "X-Custom-Header": "helm-fixture"
+  },
+  "proxies": {
+    "default": {
+      "httpProxy": "http://proxy.example:8080"
+    }
+  }
+}
