@@ -200,20 +200,24 @@ internal static class CredentialProcessRunner
             throw new RegistrySecretBackendUnavailableException("The OS credential store helper is not available.");
         }
 
-        // Read stdout and stderr concurrently before awaiting exit to avoid pipe deadlocks.
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-
-        if (standardInput is not null)
-        {
-            await process.StandardInput.WriteAsync(standardInput.AsMemory(), cancellationToken).ConfigureAwait(false);
-            await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
-            process.StandardInput.Close();
-        }
-
         try
         {
+            // Read stdout and stderr concurrently before awaiting exit to avoid pipe deadlocks.
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+
+            if (standardInput is not null)
+            {
+                await process.StandardInput.WriteAsync(standardInput.AsMemory(), cancellationToken).ConfigureAwait(false);
+                await process.StandardInput.FlushAsync(cancellationToken).ConfigureAwait(false);
+                process.StandardInput.Close();
+            }
+
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            var stderr = await stderrTask.ConfigureAwait(false);
+            return new ProcessExecutionResult(process.ExitCode, stdout, stderr);
         }
         catch (OperationCanceledException)
         {
@@ -231,10 +235,6 @@ internal static class CredentialProcessRunner
 
             throw;
         }
-
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        var stderr = await stderrTask.ConfigureAwait(false);
-        return new ProcessExecutionResult(process.ExitCode, stdout, stderr);
     }
 }
 

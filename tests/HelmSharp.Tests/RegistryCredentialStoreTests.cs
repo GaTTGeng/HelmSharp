@@ -418,6 +418,55 @@ public sealed class RegistryCredentialStoreTests : IDisposable
             Assert.Equal($"secret-{authority}", (await verifier.GetAsync(authority))?.Password);
     }
 
+    [Fact]
+    public async Task SecureStore_RemoveAndSetCleanUpStaleFallbackEntryWhenPrimaryBecomesAvailable()
+    {
+        var options = new SecureRegistryCredentialStoreOptions
+        {
+            StorageDirectory = _tempDirectory,
+            AllowInsecurePlaintextFallback = true
+        };
+        var unavailableStore = new SecureRegistryCredentialStore(new UnavailableRegistrySecretBackend(), options);
+        await unavailableStore.SetAsync("registry.example", new RegistryCredential("fallback-user", "fallback-secret"));
+        await unavailableStore.SetAsync("other.example", new RegistryCredential("other-user", "other-secret"));
+
+        // Primary backend becomes available: RemoveAsync must delete the fallback copy and report true.
+        var primaryBackend = new FakeSecretBackend();
+        var availableStore = new SecureRegistryCredentialStore(primaryBackend, options);
+        Assert.True(await availableStore.RemoveAsync("registry.example"));
+        Assert.False(await availableStore.RemoveAsync("registry.example"));
+
+        // Primary SetAsync for other.example must also remove its stale plaintext fallback file.
+        await availableStore.SetAsync("other.example", new RegistryCredential("secure-user", "secure-secret"));
+
+        // When primary becomes unavailable again, neither authority should resurrect a stale plaintext secret.
+        Assert.Null(await unavailableStore.GetAsync("registry.example"));
+        Assert.Null(await unavailableStore.GetAsync("other.example"));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_tempDirectory, "insecure"), "*.json"));
+    }
+
+    [Fact]
+    public async Task CredentialProcessRunner_TerminatesHelperWhenCanceledDuringStdinWrite()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        // Child sleeps without reading stdin; a 2 MiB payload blocks StandardInput.WriteAsync until canceled.
+        var startInfo = new System.Diagnostics.ProcessStartInfo("/bin/sh");
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("sleep 30");
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        var oversizedInput = new string('a', 2 * 1024 * 1024);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CredentialProcessRunner.RunAsync(startInfo, oversizedInput, cts.Token));
+        sw.Stop();
+
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDirectory))

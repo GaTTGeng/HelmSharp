@@ -62,11 +62,19 @@ public sealed class SecureRegistryCredentialStore : IRegistryCredentialStore
         var normalized = NormalizeOrThrow(authority);
         var payload = RegistryCredentialPayloadCodec.Serialize(credential);
 
-        await ExecuteWithFallbackAsync(async backend =>
+        try
         {
-            await backend.WriteSecretAsync(normalized, payload, cancellationToken).ConfigureAwait(false);
-            return true;
-        }).ConfigureAwait(false);
+            await _primaryBackend.WriteSecretAsync(normalized, payload, cancellationToken).ConfigureAwait(false);
+            if (_insecureFallbackBackend is not null)
+                await _insecureFallbackBackend.DeleteSecretAsync(normalized, cancellationToken).ConfigureAwait(false);
+        }
+        catch (RegistrySecretBackendUnavailableException)
+        {
+            if (_insecureFallbackBackend is null)
+                throw new RegistryCredentialStoreException(UnavailableMessage);
+
+            await _insecureFallbackBackend.WriteSecretAsync(normalized, payload, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Removes the credential for the normalized registry authority and returns true when one was removed.</summary>
@@ -79,8 +87,20 @@ public sealed class SecureRegistryCredentialStore : IRegistryCredentialStore
         cancellationToken.ThrowIfCancellationRequested();
         var normalized = NormalizeOrThrow(authority);
 
-        return await ExecuteWithFallbackAsync(
-            backend => backend.DeleteSecretAsync(normalized, cancellationToken)).ConfigureAwait(false);
+        try
+        {
+            var removedFromPrimary = await _primaryBackend.DeleteSecretAsync(normalized, cancellationToken).ConfigureAwait(false);
+            var removedFromFallback = _insecureFallbackBackend is not null &&
+                await _insecureFallbackBackend.DeleteSecretAsync(normalized, cancellationToken).ConfigureAwait(false);
+            return removedFromPrimary || removedFromFallback;
+        }
+        catch (RegistrySecretBackendUnavailableException)
+        {
+            if (_insecureFallbackBackend is null)
+                throw new RegistryCredentialStoreException(UnavailableMessage);
+
+            return await _insecureFallbackBackend.DeleteSecretAsync(normalized, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task<T> ExecuteWithFallbackAsync<T>(Func<IRegistrySecretBackend, Task<T>> operation)
