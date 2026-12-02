@@ -1,0 +1,11 @@
+{
+  "credsStore": "desktop",
+  "credHelpers": {
+    "registry.example": "ecr-login"
+  },
+  "auths": {
+    "registry.example": {
+      "auth": "Zml4dHVyZS11c2VyOmZpeHR1cmUtdG9rZW4="
+    }
+  }
+}
