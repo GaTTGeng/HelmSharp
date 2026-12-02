@@ -822,10 +822,40 @@ public sealed class OciRegistryTransport : IDisposable
 
         public override int Read(byte[] buffer, int offset, int count)
         {
-            ThrowIfTimedOutOrCanceled(default);
+            if (_requestToken.CanBeCanceled)
+                return ReadAsync(buffer.AsMemory(offset, count), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+
             var read = _inner.Read(buffer, offset, count);
             AccountRead(read);
             return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (!_requestToken.CanBeCanceled)
+            {
+                var read = _inner.Read(buffer);
+                AccountRead(read);
+                return read;
+            }
+
+            if (buffer.IsEmpty)
+            {
+                ThrowIfTimedOutOrCanceled(default);
+                return 0;
+            }
+
+            var rented = System.Buffers.ArrayPool<byte>.Shared.Rent(buffer.Length);
+            try
+            {
+                var read = ReadAsync(rented.AsMemory(0, buffer.Length), CancellationToken.None).AsTask().GetAwaiter().GetResult();
+                rented.AsSpan(0, read).CopyTo(buffer);
+                return read;
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(rented);
+            }
         }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)

@@ -770,6 +770,41 @@ public sealed class OciRegistryTransportTests
     }
 
     [Fact]
+    public async Task SendAsync_SynchronousBodyRead_EnforcesTimeoutAndCallerCancellation()
+    {
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new StallingStream())
+        }));
+
+        // 1. Synchronous read stalls past RequestTimeout -> TimeoutException.
+        using (var timeoutTransport = new OciRegistryTransport(
+            handler,
+            new RegistryCredentialResolver(null, _ => null),
+            new OciRegistryTransportOptions { RequestTimeout = TimeSpan.FromMilliseconds(50) }))
+        using (var response = await timeoutTransport.SendAsync(new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/stalled")))
+        using (var reader = new StreamReader(response.Content, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true))
+        {
+            Assert.Throws<TimeoutException>(() => reader.ReadToEnd());
+        }
+
+        // 2. Synchronous read with infinite timeout honors original SendAsync caller cancellation.
+        using (var infiniteTransport = new OciRegistryTransport(
+            handler,
+            new RegistryCredentialResolver(null, _ => null),
+            new OciRegistryTransportOptions { RequestTimeout = Timeout.InfiniteTimeSpan }))
+        using (var sendCts = new CancellationTokenSource())
+        using (var response = await infiniteTransport.SendAsync(
+            new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/stalled"),
+            sendCts.Token))
+        {
+            sendCts.CancelAfter(TimeSpan.FromMilliseconds(20));
+            var buffer = new byte[16];
+            Assert.ThrowsAny<OperationCanceledException>(() => response.Content.Read(buffer, 0, buffer.Length));
+        }
+    }
+
+    [Fact]
     public async Task SendAsync_BearerChallenge_DisposesChallengeResponseBeforeTokenRequest()
     {
         var challengeDisposed = false;
