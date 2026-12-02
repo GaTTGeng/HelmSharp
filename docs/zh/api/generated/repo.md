@@ -155,4 +155,6 @@
 - `ArchiveLimits`
 - `CacheDirectory`
 - `ConfigDirectory`
+- `OciTransportOptions`
+- `RegistryCredentialProvider`
 - `RepositoryConfigPath`

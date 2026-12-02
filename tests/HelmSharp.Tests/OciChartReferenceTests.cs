@@ -64,13 +64,25 @@ public sealed class OciChartReferenceTests
     }
 
     [Fact]
-    public async Task PullChartAsync_DigestIsRejectedBeforeRequest()
+    public async Task PullChartAsync_DigestWithVersionIsRejectedBeforeRequest()
     {
         using var handler = new CountingHandler();
         using var repository = new HelmChartRepository(new HelmRepositoryOptions(), handler);
-        await Assert.ThrowsAsync<NotSupportedException>(() => repository.PullChartAsync(
-            "oci://example.com/chart@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+        await Assert.ThrowsAsync<ArgumentException>(() => repository.PullChartAsync(
+            "oci://example.com/chart@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "1.0.0"));
         Assert.Equal(0, handler.RequestCount);
+    }
+
+    [Fact]
+    public async Task PullChartAsync_DigestPullReachesRegistry()
+    {
+        using var handler = new CountingHandler();
+        using var repository = new HelmChartRepository(new HelmRepositoryOptions(), handler);
+        var ex = await Assert.ThrowsAsync<OciRegistryException>(() => repository.PullChartAsync(
+            "oci://example.com/chart@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+        Assert.Equal(OciRegistryErrorKind.NotFound, ex.Kind);
+        Assert.Equal(1, handler.RequestCount);
     }
 
     [Fact]
@@ -78,7 +90,8 @@ public sealed class OciChartReferenceTests
     {
         using var handler = new CountingHandler();
         using var repository = new HelmChartRepository(new HelmRepositoryOptions(), handler);
-        await Assert.ThrowsAsync<HttpRequestException>(() => repository.PullChartAsync("oci://example.com/chart:1.0.0", "1.0.0"));
+        var ex = await Assert.ThrowsAsync<OciRegistryException>(() => repository.PullChartAsync("oci://example.com/chart:1.0.0", "1.0.0"));
+        Assert.Equal(OciRegistryErrorKind.NotFound, ex.Kind);
         Assert.Equal(1, handler.RequestCount);
     }
 

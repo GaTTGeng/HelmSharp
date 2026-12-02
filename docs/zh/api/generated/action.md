@@ -132,6 +132,7 @@
 - `KubernetesContext`
 - `KubeVersion`
 - `MaxHistory`
+- `OciRegistryTransportOptions`
 - `RegistryConfigPath`
 - `RegistryCredentialStore`
 - `ServerSideApply`

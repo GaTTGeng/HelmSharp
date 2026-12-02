@@ -155,4 +155,6 @@ Use this page as a member index. Start with the package guide for usage recommen
 - `ArchiveLimits`
 - `CacheDirectory`
 - `ConfigDirectory`
+- `OciTransportOptions`
+- `RegistryCredentialProvider`
 - `RepositoryConfigPath`

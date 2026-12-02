@@ -35,7 +35,7 @@ Exact CLI colors, progress text, terminal formatting, and plugin execution are n
 | Install, upgrade, rollback, uninstall | Supported | Managed lifecycle flows persist deployed, superseded, failed, and retained-uninstall revisions; support operation-wide timeouts, atomic recovery, rollback reservations, and deterministic hooks. Unsupported Helm options fail before mutation. |
 | Kubernetes apply, delete, wait | Supported (selective readiness) | Typed endpoints and cluster discovery cover apply and delete; upgrades use three-way ownership merge; 12 resource kinds have explicit Helm-aligned readiness predicates while other kinds pass through after apply. Server-side apply and operator-specific CR readiness remain unsupported. |
 | Release history in Kubernetes Secrets | Supported | Release records can be persisted without Helm CLI. |
-| OCI registry | Planned | Registry authentication and chart push/pull parity are not complete. |
+| OCI registry | Partial | Validated OCI chart pull by tag and digest (`OciRegistryClient`, `HelmChartRepository`, `HelmClient`) with Bearer/Basic auth, secure credential storage, atomic staging, and archive safety limits is supported. OCI push, tag listing, multi-arch image indexes, and cloud-native SDK auth remain unsupported. |
 | Chart provenance | Partial | OpenPGP signing and trusted-key verification are available; see [Chart provenance and signing](guide/chart-provenance.md) for requirements and limits. |
 
 ### Kubernetes apply and cleanup contract

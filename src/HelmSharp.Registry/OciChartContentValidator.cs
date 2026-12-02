@@ -11,8 +11,8 @@ internal static class OciChartContentValidator
     internal const string ConfigType = "application/vnd.cncf.helm.config.v1+json";
     internal const string ChartType = "application/vnd.cncf.helm.chart.content.v1.tar+gzip";
     internal const string ProvenanceType = "application/vnd.cncf.helm.chart.provenance.v1.prov";
-    private const int MetadataLimit = 1024 * 1024;
-    private const int ChartLimit = 100 * 1024 * 1024;
+    internal const int MetadataLimit = 1024 * 1024;
+    internal const int ChartLimit = 100 * 1024 * 1024;
     private static readonly Regex DigestPattern = new(@"\A(?:sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})\z", RegexOptions.CultureInvariant);
 
     internal sealed record Descriptor(string Digest, long Size);
@@ -57,6 +57,12 @@ internal static class OciChartContentValidator
         if ((manifest.Provenance is null) != (provenance is null))
             throw Invalid();
         var provenanceBytes = provenance is null ? null : await ReadDescriptorAsync(provenance, manifest.Provenance!, MetadataLimit, cancellationToken);
+        var (name, version) = ParseConfig(configBytes);
+        return new Content(name, version, chartBytes, provenanceBytes);
+    }
+
+    internal static (string Name, string Version) ParseConfig(byte[] configBytes)
+    {
         try
         {
             using var json = JsonDocument.Parse(configBytes);
@@ -64,7 +70,7 @@ internal static class OciChartContentValidator
             var version = json.RootElement.GetProperty("version").GetString();
             if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(version))
                 throw Invalid();
-            return new Content(name, version, chartBytes, provenanceBytes);
+            return (name, version);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -82,7 +88,7 @@ internal static class OciChartContentValidator
         return new Descriptor(digest, size);
     }
 
-    private static async Task<byte[]> ReadDescriptorAsync(Stream stream, Descriptor descriptor, int limit, CancellationToken cancellationToken)
+    internal static async Task<byte[]> ReadDescriptorAsync(Stream stream, Descriptor descriptor, int limit, CancellationToken cancellationToken)
     {
         var bytes = await ReadBoundedAsync(stream, (int)Math.Min(descriptor.Size, limit), cancellationToken);
         if (bytes.LongLength != descriptor.Size)

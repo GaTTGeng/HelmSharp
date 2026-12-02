@@ -38,6 +38,21 @@
 | 类型类别 | `interface` |
 | 源文件 | `src/HelmSharp.Registry/IRegistryCredentialStore.cs` |
 
+## OciRegistryClient
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `class` |
+| 源文件 | `src/HelmSharp.Registry/OciRegistryClient.cs` |
+
+### 方法
+- `Dispose(...)`
+- `ListTagsAsync(...)`
+- `LoginAsync(...)`
+- `LogoutAsync(...)`
+- `PullAsync(...)`
+- `PushAsync(...)`
+
 ## OciRegistryErrorKind
 
 | 字段 | 值 |

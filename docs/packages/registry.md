@@ -6,9 +6,17 @@
 dotnet add package HelmSharp.Registry --version 2.0.1
 ```
 
-`IOciRegistryClient` is an integration seam, not a promise of complete Helm OCI behavior. Do not use this package as evidence that OCI authentication, push, pull, or credential parity is available. Check the [compatibility boundary](../helm-compatibility.md) and the [generated Registry API](../api/generated/registry.md) before building an integration.
+`OciRegistryClient` implements `IOciRegistryClient` for credential login/logout and validated OCI chart pulls (`PullAsync`). `PushAsync` and `ListTagsAsync` are not yet supported and fail explicitly with `NotSupportedException`. Check the [compatibility boundary](../helm-compatibility.md) and the [generated Registry API](../api/generated/registry.md) before building an integration.
 
-The existing repository pull entry point validates OCI references before sending a registry request. It accepts `oci://host[:port]/repository/chart`, optionally followed by an OCI tag. Repository components must be lowercase; tags use OCI tag characters. A separate version converts SemVer build metadata's `+` to `_`; if a tag is present, the version must match it literally. References with a lowercase `sha256` or `sha512` digest are parsed but rejected by the pull entry point until artifact validation is supported. This validation does not establish full registry pull support or artifact verification.
+OCI chart pull validates references before sending any registry request: it accepts `oci://host[:port]/repository/chart` with an optional OCI tag or lowercase `sha256`/`sha512` digest (tags and digests cannot be combined). Repository components must be lowercase; tags use OCI tag characters. A separate version converts SemVer build metadata's `+` to `_`; if a tag is already present in the reference, the version must match it literally, and a version cannot be combined with a digest reference.
+
+## OCI chart pull
+
+`OciRegistryClient.PullAsync`, `HelmChartRepository.PullChartAsync`, and `HelmClient.PullAsync` / `TemplateAsync` / `UpgradeInstallAsync` share the validated OCI pull pipeline:
+
+- **Supported artifacts**: OCI Image Manifest v1 (`schemaVersion: 2`, `mediaType: application/vnd.oci.image.manifest.v1+json`) with a Helm chart config (`application/vnd.cncf.helm.config.v1+json` containing non-empty `name` and `version`), exactly one chart layer (`application/vnd.cncf.helm.chart.content.v1.tar+gzip`), and an optional provenance layer (`application/vnd.cncf.helm.chart.provenance.v1.prov`). Both tag pulls and digest pulls (`@sha256:...` / `@sha512:...`) are verified by exact content length and digest before writing output.
+- **Atomic staging and archive safety**: Metadata filenames derived from chart config are validated against path traversal before the chart layer is downloaded. `OciRegistryClient.PullAsync` stages `.tgz` (and `.tgz.prov` when present) via temporary files and cleans up partial output on failure or cancellation. `HelmChartRepository` and `HelmClient` additionally enforce `HelmChartArchiveLimits` (compressed size before download, decompressed size, per-entry size, entry count, and compression ratio) and `HelmArchivePath` zip-slip checks before committing `.tgz` archives or `--untar` extractions.
+- **Unsupported pull cases**: OCI Image Index / multi-artifact manifests, Docker v2 schema 2 manifests, unknown or duplicate layers, missing/invalid config metadata, OCI chart push (`PushAsync`), and OCI tag listing (`ListTagsAsync`) are rejected explicitly.
 
 ## Registry credential resolution
 
