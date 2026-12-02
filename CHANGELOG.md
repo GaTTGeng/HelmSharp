@@ -8,7 +8,6 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
-- Add OS-backed secure registry credential storage (`SecureRegistryCredentialStore`), in-memory storage (`InMemoryRegistryCredentialStore`), and fail-closed fallback with explicit insecure opt-in (#317).
 - Support post-rendering templates, hooks, and release manifests for template and install/upgrade operations (#401).
 
 - Resolve registry credentials by source priority and normalized host and port (#316).

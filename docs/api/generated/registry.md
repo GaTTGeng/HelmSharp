@@ -5,18 +5,6 @@
 Use this page as a member index. Start with the package guide for usage recommendations, boundaries, and examples.
 
 
-## InMemoryRegistryCredentialStore
-
-| Field | Value |
-| --- | --- |
-| Kind | `class` |
-| Source | `src/HelmSharp.Registry/InMemoryRegistryCredentialStore.cs` |
-
-### Methods
-- `GetAsync(...)`
-- `RemoveAsync(...)`
-- `SetAsync(...)`
-
 ## IOciRegistryClient
 
 | Field | Value |
@@ -30,13 +18,6 @@ Use this page as a member index. Start with the package guide for usage recommen
 | --- | --- |
 | Kind | `interface` |
 | Source | `src/HelmSharp.Registry/IRegistryCredentialProvider.cs` |
-
-## IRegistryCredentialStore
-
-| Field | Value |
-| --- | --- |
-| Kind | `interface` |
-| Source | `src/HelmSharp.Registry/IRegistryCredentialStore.cs` |
 
 ## RegistryCredential
 
@@ -58,34 +39,3 @@ Use this page as a member index. Start with the package guide for usage recommen
 
 ### Methods
 - `ResolveAsync(...)`
-
-## RegistryCredentialStoreException
-
-| Field | Value |
-| --- | --- |
-| Kind | `class` |
-| Source | `src/HelmSharp.Registry/RegistryCredentialStoreException.cs` |
-
-## SecureRegistryCredentialStore
-
-| Field | Value |
-| --- | --- |
-| Kind | `class` |
-| Source | `src/HelmSharp.Registry/SecureRegistryCredentialStore.cs` |
-
-### Methods
-- `GetAsync(...)`
-- `RemoveAsync(...)`
-- `SetAsync(...)`
-
-## SecureRegistryCredentialStoreOptions
-
-| Field | Value |
-| --- | --- |
-| Kind | `class` |
-| Source | `src/HelmSharp.Registry/SecureRegistryCredentialStoreOptions.cs` |
-
-### Properties
-- `AllowInsecurePlaintextFallback`
-- `ServiceName`
-- `StorageDirectory`

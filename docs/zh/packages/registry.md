@@ -23,15 +23,4 @@ dotnet add package HelmSharp.Registry --version 2.0.1
 
 文件或条目缺失时会继续检查下一来源。适用于当前主机的 `credHelpers` 条目或已配置的 `credsStore` 会明确报错。配置不支持令牌字段，也不支持用独立用户名和密码字段代替 `auth`。解析器只读取凭据，诊断信息不包含输入值和文件路径。自定义提供程序应对诊断信息中的秘密值脱敏。
 
-TLS 验证、自定义 CA、客户端证书和代理属于传输层。登出应从可写存储中移除精确匹配的主机及端口。显式凭据、环境凭据和只读 Helm 配置仍可用。
-
-## 安全凭据存储
-
-`IRegistryCredentialStore` 扩展了 `IRegistryCredentialProvider`，为规范化后的注册表主机及端口提供 `SetAsync` 和 `RemoveAsync`。
-
-- `SecureRegistryCredentialStore` 使用 Windows DPAPI（按用户加密的二进制文件）、macOS 钥匙串（通过标准输入调用 `/usr/bin/security`）或 Linux Secret Service（通过标准输入和 D-Bus 调用 `secret-tool`）保存凭据。默认持久化路径不会将可复用的明文密码或可逆 Base64 `auth` 写入磁盘。
-- 当主机缺少可用的安全操作系统凭据存储时（例如无 D-Bus Secret Service 的无头 Linux 容器或 CI 环境），`SecureRegistryCredentialStore` 默认快速失败并抛出 `RegistryCredentialStoreException`，且诊断信息不包含秘密值、输入值和存储路径。
-- 如果调用方明确接受在不支持安全存储的主机上使用未加密文件回退，必须显式设置 `SecureRegistryCredentialStoreOptions.AllowInsecurePlaintextFallback = true`。回退仅在安全存储不可用时触发，不会因安全存储本身报错而静默降级；回退文件采用原子写入和受限 Unix 权限（`0600`）。
-- `InMemoryRegistryCredentialStore` 提供线程安全、不落盘的内存实现，适用于测试、CI、容器或自定义宿主。
-
-Action 登录/登出与可写存储的接线由 [#318](https://github.com/GaTTGeng/HelmSharp/issues/318) 和 [#267](https://github.com/GaTTGeng/HelmSharp/issues/267) 跟踪。
+TLS 验证、自定义 CA、客户端证书和代理属于传输层。登出应从可写存储中移除精确匹配的主机及端口。显式凭据、环境凭据和只读 Helm 配置仍可用。当前解析器独立运行，Action 登录和登出接线及安全存储由 [#267](https://github.com/GaTTGeng/HelmSharp/issues/267) 跟踪。
