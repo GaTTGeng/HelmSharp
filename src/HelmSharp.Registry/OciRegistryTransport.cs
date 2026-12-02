@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
@@ -15,6 +16,7 @@ namespace HelmSharp.Registry;
 /// </summary>
 public sealed class OciRegistryTransport : IDisposable
 {
+    private const string ServerAuthenticationOid = "1.3.6.1.5.5.7.3.1";
     private static readonly Regex SafeErrorCodePattern = new(@"\A[A-Za-z0-9_.-]{1,64}\z", RegexOptions.CultureInvariant);
 
     private readonly HttpClient _httpClient;
@@ -35,7 +37,7 @@ public sealed class OciRegistryTransport : IDisposable
     }
 
     /// <summary>Creates a transport using a caller-supplied <see cref="HttpMessageHandler"/>.</summary>
-    /// <param name="httpMessageHandler">Injected HTTP message handler (for example, from <c>IHttpClientFactory</c> or a fake test handler).</param>
+    /// <param name="httpMessageHandler">Injected HTTP message handler (for example, from <c>IHttpClientFactory</c> or a fake test handler). Standard handlers must disable automatic redirects (<c>AllowAutoRedirect = false</c>).</param>
     /// <param name="credentialResolver">Optional credential resolver. Defaults to a resolver without an external provider.</param>
     /// <param name="options">Optional transport policy options.</param>
     /// <param name="disposeHandler">Whether disposing this transport also disposes <paramref name="httpMessageHandler"/>.</param>
@@ -46,6 +48,7 @@ public sealed class OciRegistryTransport : IDisposable
         bool disposeHandler = false)
     {
         ArgumentNullException.ThrowIfNull(httpMessageHandler);
+        ValidateInjectedHandler(httpMessageHandler);
         _options = ValidateOptions(options ?? new OciRegistryTransportOptions());
         _credentialResolver = credentialResolver ?? new RegistryCredentialResolver();
         _httpClient = new HttpClient(httpMessageHandler, disposeHandler)
@@ -75,8 +78,9 @@ public sealed class OciRegistryTransport : IDisposable
         var scheme = _options.AllowPlainHttp ? "http" : "https";
         var originUri = new Uri($"{scheme}://{request.Registry}{request.PathAndQuery}", UriKind.Absolute);
 
-        using var timeoutCts = CreateRequestTimeoutCts(cancellationToken);
+        var timeoutCts = CreateRequestTimeoutCts(cancellationToken);
         var effectiveToken = timeoutCts?.Token ?? cancellationToken;
+        var transferredTimeoutOwnership = false;
 
         try
         {
@@ -139,12 +143,24 @@ public sealed class OciRegistryTransport : IDisposable
             }
 
             var rawStream = await response.Content.ReadAsStreamAsync(effectiveToken).ConfigureAwait(false);
-            var boundedStream = new BoundedReadStream(rawStream, maxResponseBytes, response.StatusCode);
-            return new OciRegistryResponse(response, boundedStream);
+            var boundedStream = new BoundedReadStream(
+                rawStream,
+                maxResponseBytes,
+                response.StatusCode,
+                timeoutCts?.Token ?? default,
+                cancellationToken);
+            var ociResponse = new OciRegistryResponse(response, boundedStream, timeoutCts);
+            transferredTimeoutOwnership = true;
+            return ociResponse;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts is { IsCancellationRequested: true })
         {
             throw new TimeoutException("OCI registry request timed out.");
+        }
+        finally
+        {
+            if (!transferredTimeoutOwnership)
+                timeoutCts?.Dispose();
         }
     }
 
@@ -209,6 +225,7 @@ public sealed class OciRegistryTransport : IDisposable
         using var validationChain = new X509Chain();
         validationChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         validationChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        validationChain.ChainPolicy.ApplicationPolicy.Add(new Oid(ServerAuthenticationOid));
         foreach (var trustedRoot in trustedRoots)
             validationChain.ChainPolicy.CustomTrustStore.Add(trustedRoot);
 
@@ -388,7 +405,7 @@ public sealed class OciRegistryTransport : IDisposable
                 cancellationToken).ConfigureAwait(false);
 
             if (!IsRedirectStatus(response.StatusCode))
-                return (response, currentUri);
+                return (response, response.RequestMessage?.RequestUri ?? currentUri);
 
             var statusCode = response.StatusCode;
             var location = response.Headers.Location;
@@ -742,18 +759,44 @@ public sealed class OciRegistryTransport : IDisposable
         return content.Contains("-----BEGIN ", StringComparison.Ordinal);
     }
 
+    private static void ValidateInjectedHandler(HttpMessageHandler httpMessageHandler)
+    {
+        var visited = new HashSet<HttpMessageHandler>(ReferenceEqualityComparer.Instance);
+        HttpMessageHandler? current = httpMessageHandler;
+        while (current is not null && visited.Add(current))
+        {
+            if (current is SocketsHttpHandler { AllowAutoRedirect: true } or HttpClientHandler { AllowAutoRedirect: true })
+            {
+                throw new ArgumentException(
+                    "Injected HTTP handlers must disable automatic redirects (AllowAutoRedirect = false) so cross-host redirect credential isolation is enforced.",
+                    nameof(httpMessageHandler));
+            }
+
+            current = current is DelegatingHandler delegating ? delegating.InnerHandler : null;
+        }
+    }
+
     private sealed class BoundedReadStream : Stream
     {
         private readonly Stream _inner;
         private readonly long _maxBytes;
         private readonly HttpStatusCode _statusCode;
+        private readonly CancellationToken _timeoutToken;
+        private readonly CancellationToken _callerToken;
         private long _totalRead;
 
-        internal BoundedReadStream(Stream inner, long maxBytes, HttpStatusCode statusCode)
+        internal BoundedReadStream(
+            Stream inner,
+            long maxBytes,
+            HttpStatusCode statusCode,
+            CancellationToken timeoutToken = default,
+            CancellationToken callerToken = default)
         {
             _inner = inner;
             _maxBytes = maxBytes;
             _statusCode = statusCode;
+            _timeoutToken = timeoutToken;
+            _callerToken = callerToken;
         }
 
         public override bool CanRead => _inner.CanRead;
@@ -773,6 +816,7 @@ public sealed class OciRegistryTransport : IDisposable
 
         public override int Read(byte[] buffer, int offset, int count)
         {
+            ThrowIfTimedOutOrCanceled(default);
             var read = _inner.Read(buffer, offset, count);
             AccountRead(read);
             return read;
@@ -780,9 +824,30 @@ public sealed class OciRegistryTransport : IDisposable
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            var read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            AccountRead(read);
-            return read;
+            ThrowIfTimedOutOrCanceled(cancellationToken);
+
+            if (!_timeoutToken.CanBeCanceled)
+            {
+                var readWithoutTimeout = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                AccountRead(readWithoutTimeout);
+                return readWithoutTimeout;
+            }
+
+            using var linkedCts = cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _timeoutToken)
+                : null;
+            var effectiveToken = linkedCts?.Token ?? _timeoutToken;
+
+            try
+            {
+                var read = await _inner.ReadAsync(buffer, effectiveToken).ConfigureAwait(false);
+                AccountRead(read);
+                return read;
+            }
+            catch (OperationCanceledException) when (IsRequestTimeout(cancellationToken))
+            {
+                throw new TimeoutException("OCI registry request timed out.");
+            }
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
@@ -796,6 +861,19 @@ public sealed class OciRegistryTransport : IDisposable
         }
 
         public override ValueTask DisposeAsync() => _inner.DisposeAsync();
+
+        private void ThrowIfTimedOutOrCanceled(CancellationToken readToken)
+        {
+            readToken.ThrowIfCancellationRequested();
+            _callerToken.ThrowIfCancellationRequested();
+            if (IsRequestTimeout(readToken))
+                throw new TimeoutException("OCI registry request timed out.");
+        }
+
+        private bool IsRequestTimeout(CancellationToken readToken)
+            => _timeoutToken.IsCancellationRequested &&
+               !readToken.IsCancellationRequested &&
+               !_callerToken.IsCancellationRequested;
 
         private void AccountRead(int read)
         {

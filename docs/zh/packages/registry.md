@@ -49,7 +49,7 @@ TLS 验证、自定义 CA、客户端证书和代理属于传输层。登出应�
 
 ### 重定向隔离、TLS、代理、大小限制与诊断脱敏
 
-- **跨主机重定向凭据隔离**：内部创建的处理器默认禁用自动重定向。传输层按 `MaxRedirects` 上限手动跟踪重定向，拒绝 `https://` 到 `http://` 的降级，并在目标协议、规范化 IDN 主机或端口与已批准源不一致时剥离 `Authorization` 与自定义注册表请求头。跨主机重定向目标返回 `401` 时绝不会触发注册表认证。
+- **跨主机重定向凭据隔离**：内部创建的处理器默认禁用自动重定向，注入的 `SocketsHttpHandler` 或 `HttpClientHandler`（含通过 `DelegatingHandler` 包装的实例）也必须设置 `AllowAutoRedirect = false`。传输层按 `MaxRedirects` 上限手动跟踪重定向，拒绝 `https://` 到 `http://` 的降级，并在目标协议、规范化 IDN 主机或端口与已批准源不一致时剥离 `Authorization` 与自定义注册表请求头。跨主机重定向目标返回 `401` 时绝不会触发注册表认证。
 - **TLS、自定义 CA、mTLS 与代理**：默认强制使用 HTTPS（`AllowPlainHttp = false`）。`OciRegistryTransportOptions` 支持自定义受信任根 CA（`CaFilePath`、`CustomTrustedRoots`）、双向 TLS 客户端证书（`ClientCertificate`、`ClientCertificateFilePath`/`ClientKeyFilePath`）、显式 `InsecureSkipTlsVerify`（不可与自定义 CA 同时启用）以及显式或系统代理策略（`UseProxy`、`Proxy`）。
 - **取消、超时与响应上限**：所有调用均响应调用方 `CancellationToken` 与 `RequestTimeout`。无论是已知 `Content-Length` 还是流式/分块响应，都受 `MaxResponseBytes`（令牌交换受 `MaxMetadataResponseBytes`）限制，超限时抛出 `OciRegistryErrorKind.ResponseLimitExceeded`。
 - **脱敏错误翻译**：非成功响应会被翻译为 `OciRegistryException`，包含结构化 `OciRegistryErrorKind`、`StatusCode`、经过校验的 OCI 错误码（`RegistryErrorCode`）以及针对限流（`429`）或不可用（`503`）响应解析出的 `RetryAfter`。密码、Bearer 令牌、`Authorization` 请求头及不受信任的服务端错误正文绝不会进入异常诊断信息。

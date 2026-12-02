@@ -7,12 +7,17 @@ public sealed class OciRegistryResponse : IDisposable
 {
     private readonly HttpResponseMessage _response;
     private readonly Stream _content;
+    private readonly CancellationTokenSource? _timeoutCts;
     private bool _disposed;
 
-    internal OciRegistryResponse(HttpResponseMessage response, Stream boundedContent)
+    internal OciRegistryResponse(
+        HttpResponseMessage response,
+        Stream boundedContent,
+        CancellationTokenSource? timeoutCts = null)
     {
         _response = response;
         _content = boundedContent;
+        _timeoutCts = timeoutCts;
         StatusCode = response.StatusCode;
         ContentType = response.Content.Headers.ContentType?.MediaType;
         ContentLength = response.Content.Headers.ContentLength;
@@ -67,6 +72,7 @@ public sealed class OciRegistryResponse : IDisposable
         _disposed = true;
         _content.Dispose();
         _response.Dispose();
+        _timeoutCts?.Dispose();
     }
 
     private static string? TryGetSingleHeader(HttpResponseMessage response, string name)

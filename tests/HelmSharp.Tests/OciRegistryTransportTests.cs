@@ -674,6 +674,79 @@ public sealed class OciRegistryTransportTests
         Assert.Equal("Bearer", requests[2].AuthorizationScheme);
     }
 
+    [Fact]
+    public void Constructor_RejectsInjectedHandlersWithAutoRedirectEnabled()
+    {
+        using var defaultHttpHandler = new HttpClientHandler();
+        Assert.Throws<ArgumentException>(() => new OciRegistryTransport(defaultHttpHandler));
+
+        using var defaultSocketsHandler = new SocketsHttpHandler();
+        Assert.Throws<ArgumentException>(() => new OciRegistryTransport(defaultSocketsHandler));
+
+        using var wrappedHandler = new PassThroughDelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = true });
+        Assert.Throws<ArgumentException>(() => new OciRegistryTransport(wrappedHandler));
+
+        using var manualRedirectHandler = new PassThroughDelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false });
+        using var transport = new OciRegistryTransport(manualRedirectHandler);
+        Assert.NotNull(transport);
+    }
+
+    [Fact]
+    public void ValidateCustomCertificate_RequiresServerAuthenticationUsageWhenEkuIsRestricted()
+    {
+        using var trustedRoot = CreateSelfSignedCa("CN=HelmSharp EKU Test Root");
+        using var serverLeaf = CreateSignedLeaf("CN=registry.example", trustedRoot, "1.3.6.1.5.5.7.3.1");
+        using var clientOnlyLeaf = CreateSignedLeaf("CN=registry.example", trustedRoot, "1.3.6.1.5.5.7.3.2");
+        using var codeSigningLeaf = CreateSignedLeaf("CN=registry.example", trustedRoot, "1.3.6.1.5.5.7.3.3");
+
+        var roots = new X509Certificate2Collection(trustedRoot);
+
+        Assert.True(OciRegistryTransport.ValidateCustomCertificate(
+            serverLeaf,
+            serverChain: null,
+            SslPolicyErrors.RemoteCertificateChainErrors,
+            roots));
+
+        Assert.False(OciRegistryTransport.ValidateCustomCertificate(
+            clientOnlyLeaf,
+            serverChain: null,
+            SslPolicyErrors.RemoteCertificateChainErrors,
+            roots));
+
+        Assert.False(OciRegistryTransport.ValidateCustomCertificate(
+            codeSigningLeaf,
+            serverChain: null,
+            SslPolicyErrors.RemoteCertificateChainErrors,
+            roots));
+    }
+
+    [Fact]
+    public async Task SendAsync_EnforcesRequestTimeoutAndCallerCancellationWhileStreamingBody()
+    {
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new StallingStream())
+        }));
+
+        using var transport = new OciRegistryTransport(
+            handler,
+            new RegistryCredentialResolver(null, _ => null),
+            new OciRegistryTransportOptions { RequestTimeout = TimeSpan.FromMilliseconds(60) });
+
+        // 1. Headers arrive immediately, then body stalls past RequestTimeout -> TimeoutException.
+        using (var response = await transport.SendAsync(new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/stalled")))
+        {
+            await Assert.ThrowsAsync<TimeoutException>(() => response.ReadContentAsBytesAsync());
+        }
+
+        // 2. Caller cancels body read before RequestTimeout -> OperationCanceledException.
+        using (var response = await transport.SendAsync(new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/stalled")))
+        using (var readCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(15)))
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => response.ReadContentAsBytesAsync(readCts.Token));
+        }
+    }
+
     private static HttpResponseMessage JsonResponse(HttpStatusCode statusCode, string json)
         => new(statusCode)
         {
@@ -696,11 +769,17 @@ public sealed class OciRegistryTransportTests
         return req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
     }
 
-    private static X509Certificate2 CreateSignedLeaf(string subject, X509Certificate2 issuer)
+    private static X509Certificate2 CreateSignedLeaf(string subject, X509Certificate2 issuer, string? extendedKeyUsageOid = null)
     {
         using var rsa = RSA.Create(2048);
         var req = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        if (extendedKeyUsageOid is not null)
+        {
+            var oids = new OidCollection { new Oid(extendedKeyUsageOid) };
+            req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(oids, critical: false));
+        }
+
         var serial = new byte[8];
         RandomNumberGenerator.Fill(serial);
         return req.Create(issuer, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(10), serial);
@@ -733,6 +812,27 @@ public sealed class OciRegistryTransportTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             => responder(request, cancellationToken);
+    }
+
+    private sealed class PassThroughDelegatingHandler(HttpMessageHandler innerHandler) : DelegatingHandler(innerHandler);
+
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+            return 0;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private sealed class NonSeekableStream(Stream inner) : Stream
