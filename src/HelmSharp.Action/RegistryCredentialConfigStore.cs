@@ -241,6 +241,10 @@ internal sealed class RegistryCredentialConfigStore
                 return false;
             }
 
+            // JsonNode materializes nested objects lazily; walk the tree now so duplicate JSON keys
+            // fail validation before the credential store is mutated.
+            MaterializeJsonNode(root);
+
             config = root;
             error = null;
             return true;
@@ -257,7 +261,7 @@ internal sealed class RegistryCredentialConfigStore
             error = null;
             return true;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             config = null;
             error = "Registry config file is malformed.";
@@ -268,6 +272,21 @@ internal sealed class RegistryCredentialConfigStore
             config = null;
             error = "Unable to read registry config metadata.";
             return false;
+        }
+    }
+
+    private static void MaterializeJsonNode(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var entry in obj)
+                    MaterializeJsonNode(entry.Value);
+                break;
+            case JsonArray array:
+                foreach (var item in array)
+                    MaterializeJsonNode(item);
+                break;
         }
     }
 
