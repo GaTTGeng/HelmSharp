@@ -2813,80 +2813,57 @@ public class HelmClient : IHelmClient
     }
 
     /// <summary>
-    /// Stores registry credentials for a host (like <c>helm registry login</c>). Credentials are
-    /// written as plain JSON to <c>~/.helmsharp/registry/config.json</c> (base64 auth is not
-    /// encryption) and overwrite any previous entry for the same host.
+    /// Stores registry credentials for a normalized host (like <c>helm registry login</c>) in the configured
+    /// <see cref="IRegistryCredentialStore"/> (defaulting to <see cref="SecureRegistryCredentialStore"/>) and
+    /// atomically updates secret-free registry metadata without writing plaintext passwords or base64 auth.
     /// </summary>
-    public Task<CommandResult> RegistryLoginAsync(
+    public async Task<CommandResult> RegistryLoginAsync(
         string host,
         string username,
         string password,
         CancellationToken cancellationToken = default)
     {
-        var configDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".helmsharp", "registry");
-        Directory.CreateDirectory(configDir);
-
-        var configFile = Path.Combine(configDir, "config.json");
-        var config = File.Exists(configFile)
-            ? JsonSerializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(configFile))
-              ?? new Dictionary<string, object>()
-            : new Dictionary<string, object>();
-
-        var credentials = new Dictionary<string, object>
+        cancellationToken.ThrowIfCancellationRequested();
+        var options = await _optionsProvider.GetHelmAsync(cancellationToken).ConfigureAwait(false);
+        string configPath;
+        try
         {
-            ["username"] = username,
-            ["password"] = password,
-            ["auth"] = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"))
-        };
+            configPath = RegistryCredentialConfigStore.ResolveConfigPath(options.RegistryConfigPath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or RegistryCredentialStoreException)
+        {
+            return Fail(ex.Message);
+        }
 
-        var auths = config.TryGetValue("auths", out var authsValue)
-            ? authsValue as Dictionary<string, object> ?? new Dictionary<string, object>()
-            : new Dictionary<string, object>();
-
-        auths[$"https://{host}"] = credentials;
-        config["auths"] = auths;
-
-                File.WriteAllText(configFile, JsonSerializer.Serialize(config,
-                    new JsonSerializerOptions { WriteIndented = true }));
-        return Task.FromResult(Ok($"Login Succeeded for: https://{host}"));
+        var store = options.RegistryCredentialStore ?? new SecureRegistryCredentialStore();
+        var coordinator = new RegistryCredentialConfigStore(store, configPath);
+        return await coordinator.LoginAsync(host, username, password, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Removes stored registry credentials for a host (like <c>helm registry logout</c>).
-    /// Succeeds even when no credentials are stored.
+    /// Removes stored registry credentials for a normalized host (like <c>helm registry logout</c>) from both
+    /// the configured <see cref="IRegistryCredentialStore"/> and the registry metadata file while preserving
+    /// unrelated registries and metadata. Succeeds even when no credentials are stored.
     /// </summary>
-    public Task<CommandResult> RegistryLogoutAsync(
+    public async Task<CommandResult> RegistryLogoutAsync(
         string host,
         CancellationToken cancellationToken = default)
     {
-        var configDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".helmsharp", "registry");
-        var configFile = Path.Combine(configDir, "config.json");
-
-        if (!File.Exists(configFile))
-            return Task.FromResult(Ok($"Not logged in to: https://{host}"));
-
-        var config = JsonSerializer.Deserialize<Dictionary<string, object>>(File.ReadAllText(configFile))
-                     ?? new Dictionary<string, object>();
-
-        if (config.TryGetValue("auths", out var authsObj) && authsObj is JsonElement authsElement)
+        cancellationToken.ThrowIfCancellationRequested();
+        var options = await _optionsProvider.GetHelmAsync(cancellationToken).ConfigureAwait(false);
+        string configPath;
+        try
         {
-            var auths = JsonSerializer.Deserialize<Dictionary<string, object>>(authsElement.GetRawText())
-                        ?? new Dictionary<string, object>();
-            var key = $"https://{host}";
-            if (auths.Remove(key))
-            {
-                config["auths"] = auths;
-            File.WriteAllText(configFile, JsonSerializer.Serialize(config,
-                new JsonSerializerOptions { WriteIndented = true }));
-                return Task.FromResult(Ok($"Removed login credentials for: https://{host}"));
-            }
+            configPath = RegistryCredentialConfigStore.ResolveConfigPath(options.RegistryConfigPath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or RegistryCredentialStoreException)
+        {
+            return Fail(ex.Message);
         }
 
-        return Task.FromResult(Ok($"Not logged in to: https://{host}"));
+        var store = options.RegistryCredentialStore ?? new SecureRegistryCredentialStore();
+        var coordinator = new RegistryCredentialConfigStore(store, configPath);
+        return await coordinator.LogoutAsync(host, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

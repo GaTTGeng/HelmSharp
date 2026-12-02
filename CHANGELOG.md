@@ -17,6 +17,10 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Validate OCI chart references before registry requests, including tags, digests, and version build metadata (#319).
 - Documented the Kubernetes readiness, Job, hook wait, timeout, and caller cancellation compatibility contract in English and Chinese with a compiled SDK example and reconciled M4 roadmap links (#315).
 
+### Changed
+
+- Wire `HelmClient.RegistryLoginAsync` and `RegistryLogoutAsync` to scoped `IRegistryCredentialStore` storage and atomic, secret-free metadata updates with restrictive permissions, replacing plaintext config writes (#318).
+
 ### Fixed
 
 - Return a failure instead of reporting a successful OCI push when no chart was uploaded (#323).

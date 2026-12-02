@@ -132,6 +132,8 @@
 - `KubernetesContext`
 - `KubeVersion`
 - `MaxHistory`
+- `RegistryConfigPath`
+- `RegistryCredentialStore`
 - `ServerSideApply`
 - `TimeoutSeconds`
 - `WorkingDirectory`

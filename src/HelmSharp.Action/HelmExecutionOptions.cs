@@ -1,4 +1,5 @@
 using HelmSharp.Chart;
+using HelmSharp.Registry;
 
 namespace HelmSharp.Action;
 
@@ -68,5 +69,19 @@ public class HelmExecutionOptions
     /// <see cref="HelmChartArchiveLimits.Default"/>; raise them only for trusted chart sources.
     /// </summary>
     public HelmChartArchiveLimits? ArchiveLimits { get; set; }
+
+    /// <summary>
+    /// Optional writable credential store used by <see cref="HelmClient.RegistryLoginAsync"/> and
+    /// <see cref="HelmClient.RegistryLogoutAsync"/>. Defaults to <see cref="SecureRegistryCredentialStore"/>
+    /// when omitted.
+    /// </summary>
+    public IRegistryCredentialStore? RegistryCredentialStore { get; set; }
+
+    /// <summary>
+    /// Optional path to the registry metadata config file updated atomically by
+    /// <see cref="HelmClient.RegistryLoginAsync"/> and <see cref="HelmClient.RegistryLogoutAsync"/>.
+    /// Defaults to <c>~/.helmsharp/registry/config.json</c> when omitted.
+    /// </summary>
+    public string? RegistryConfigPath { get; set; }
 }
 // ReSharper restore UnusedAutoPropertyAccessor.Global

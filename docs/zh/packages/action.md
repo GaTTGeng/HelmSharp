@@ -32,4 +32,6 @@ dotnet add package HelmSharp.Action --version 2.0.1
 
 `HelmPluginManager` 将配置的插件目录视为安全边界。请传入一个可移植的插件名称，而不是路径：名称可包含 ASCII 字母、数字、点、下划线和连字符，且必须以字母或数字开头和结尾。安装、卸载和运行操作都会拒绝绝对路径、目录分隔符、`.`、`..`、空白字符、`CON` 或 `NUL` 等 Windows 设备名，以及链接形式的插件目录。
 
+`RegistryLoginAsync` 和 `RegistryLogoutAsync` 会规范化注册表主机，通过 `HelmExecutionOptions.RegistryCredentialStore`（默认 `SecureRegistryCredentialStore`）持久化秘密，并原子更新 `HelmExecutionOptions.RegistryConfigPath` 中的无秘密元数据，默认不写入明文密码或 Base64 `auth`。支持的操作系统提供程序、回退 opt-in 和配置边界请见 [HelmSharp.Registry](registry.md)。
+
 成员级信息请看[生成的 Action API](../api/generated/action.md)。
