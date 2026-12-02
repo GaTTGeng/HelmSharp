@@ -1,9 +1,14 @@
+using HelmSharp.PostRenderer;
+
 namespace HelmSharp.Action;
 
 // ReSharper disable UnusedAutoPropertyAccessor.Global, PropertyCanBeMadeInitOnly.Global // Public request setters are consumed by library callers.
 /// <summary>Options for installing a release or upgrading an existing one.</summary>
 public class HelmUpgradeInstallRequest
 {
+    /// <summary>Transforms rendered templates and hooks before they are used, matching Helm 4's combined post-rendering strategy.</summary>
+    public IPostRenderer? PostRenderer { get; set; }
+
     /// <summary>Release name to install or upgrade.</summary>
     public string ReleaseName { get; set; } = string.Empty;
 

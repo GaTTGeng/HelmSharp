@@ -8,6 +8,8 @@ dotnet add package HelmSharp.Action --version 2.0.1
 
 It brings in the chart, renderer, Kubernetes, release, repository, registry, storage, and post-renderer layers. Use `HelmSharp.Chart` plus `HelmSharp.Engine` instead when an application only renders YAML.
 
+Set `PostRenderer` on `HelmTemplateRequest` or `HelmUpgradeInstallRequest` to transform rendered YAML using an `IPostRenderer`. Templates and hooks are passed together, as in Helm 4's default strategy; chart CRDs and notes are not included. Template and dry-run output uses the transformed YAML, while install and upgrade apply and store it in the release revision. Renderer failures and cancellation stop the operation before resources are changed.
+
 ## The entry point
 
 `HelmClient` implements `IHelmClient` and accepts an `IHelmOptionsProvider`. Keep product defaults—namespace, field manager, and timeout—in that provider. `TemplateAsync` takes target capabilities from `HelmTemplateRequest.KubeVersion` and `ApiVersions`, so set those fields on each rendering request. Methods return `CommandResult`, so callers can handle output and errors without parsing exceptions into a command-line shape.

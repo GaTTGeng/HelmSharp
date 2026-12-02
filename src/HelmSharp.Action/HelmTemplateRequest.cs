@@ -1,3 +1,5 @@
+using HelmSharp.PostRenderer;
+
 namespace HelmSharp.Action;
 
 // ReSharper disable UnusedAutoPropertyAccessor.Global, PropertyCanBeMadeInitOnly.Global, AutoPropertyCanBeMadeGetOnly.Global, UnusedMember.Global // Public request setters and options are consumed by library callers.
@@ -5,6 +7,9 @@ namespace HelmSharp.Action;
 // ReSharper disable once ClassNeverInstantiated.Global // This public request type is instantiated by external library callers.
 public class HelmTemplateRequest
 {
+    /// <summary>Transforms rendered templates and hooks before they are used, matching Helm 4's combined post-rendering strategy.</summary>
+    public IPostRenderer? PostRenderer { get; set; }
+
     /// <summary>Release name used while rendering.</summary>
     public string ReleaseName { get; set; } = string.Empty;
 

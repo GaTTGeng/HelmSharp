@@ -8,6 +8,8 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Support post-rendering templates, hooks, and release manifests for template and install/upgrade operations (#401).
+
 - Resolve registry credentials by source priority and normalized host and port (#316).
 - Define the 2.x compatibility, deprecation, and release interoperability policy (#292).
 - Add bounded Helm OCI manifest and content validation groundwork for registry pulls (#321).

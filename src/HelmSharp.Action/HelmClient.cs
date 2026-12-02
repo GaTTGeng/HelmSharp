@@ -230,6 +230,8 @@ public class HelmClient : IHelmClient
                 request.DryRunIsUpgrade,
                 request.DryRunRevision);
             var dryRunManifest = dryRunRenderer.Render();
+            if (request.PostRenderer is not null)
+                dryRunManifest = await request.PostRenderer.RunAsync(dryRunManifest, operationToken);
             if (!string.IsNullOrWhiteSpace(dryRunManifest))
                 yield return dryRunManifest.TrimEnd();
             yield return $"Release {request.ReleaseName} dry run complete";
@@ -267,6 +269,8 @@ public class HelmClient : IHelmClient
             isUpgrade,
             revision);
         var manifest = renderer.Render();
+        if (request.PostRenderer is not null)
+            manifest = await request.PostRenderer.RunAsync(manifest, operationToken);
 
         // --- 6. Namespace and CRDs, before any release resources are applied ---
         if (request.CreateNamespace)
@@ -1836,6 +1840,8 @@ public class HelmClient : IHelmClient
             request.ApiVersions,
             request.IsUpgrade);
         var manifest = renderer.Render();
+        if (request.PostRenderer is not null)
+            manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
 
         // Output to directory if specified
         if (!string.IsNullOrWhiteSpace(request.OutputDir))
@@ -1887,6 +1893,8 @@ public class HelmClient : IHelmClient
             request.ApiVersions,
             request.IsUpgrade);
         var manifest = renderer.Render();
+        if (request.PostRenderer is not null)
+            manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
         var notes = renderer.RenderNotes();
         return Ok(manifest + "\n---\n# NOTES.txt:\n" + notes);
     }
