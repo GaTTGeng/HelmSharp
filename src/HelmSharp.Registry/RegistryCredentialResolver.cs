@@ -150,7 +150,7 @@ public sealed class RegistryCredentialResolver
         return new RegistryCredential(username, password);
     }
 
-    private static string? NormalizeAuthority(string authority)
+    internal static string? NormalizeAuthority(string authority)
     {
         if (string.IsNullOrEmpty(authority) ||
             authority.IndexOfAny(['/', '\\', '@', '%', '?', '#']) >= 0 ||
