@@ -23,4 +23,15 @@ The resolver selects the first applicable source in this order.
 
 A missing file or entry allows the next source to run. An applicable `credHelpers` entry or a configured `credsStore` fails explicitly. Token fields and username/password fields without `auth` are unsupported. The resolver reads credentials and never writes them. Its diagnostics omit input values and paths. Custom providers should redact secrets in their own diagnostics.
 
-TLS validation, custom CAs, client certificates, and proxy settings belong to the registry transport. Logout removes the exact authority from the writable store and leaves explicit, environment, and read-only Helm config credentials available. The current resolver is standalone. Action login/logout integration and secure storage are tracked under [#267](https://github.com/GaTTGeng/HelmSharp/issues/267).
+TLS validation, custom CAs, client certificates, and proxy settings belong to the registry transport. Logout removes the exact authority from the writable store and leaves explicit, environment, and read-only Helm config credentials available.
+
+## Secure credential storage
+
+`IRegistryCredentialStore` extends `IRegistryCredentialProvider` with `SetAsync` and `RemoveAsync` for normalized registry authorities.
+
+- `SecureRegistryCredentialStore` stores credentials using Windows DPAPI (per-user encrypted blobs), macOS Keychain (`/usr/bin/security` via stdin), or Linux Secret Service (`secret-tool` over D-Bus via stdin). Default persistent paths never write reusable plaintext passwords or reversible base64 `auth` values to disk.
+- When no secure OS credential store is available on the host (for example, headless Linux containers or CI runners without D-Bus Secret Service), `SecureRegistryCredentialStore` fails closed with `RegistryCredentialStoreException` and omits secrets, input values, and storage paths from diagnostics.
+- Callers that explicitly accept unencrypted disk storage on unsupported hosts can opt in with `SecureRegistryCredentialStoreOptions.AllowInsecurePlaintextFallback = true`. Fallback is used only when the OS store is unavailable and never on a secure-store error; fallback files are written atomically with restrictive Unix permissions (`0600`).
+- `InMemoryRegistryCredentialStore` provides a thread-safe, non-persistent `IRegistryCredentialStore` for tests, CI, containers, and custom hosts.
+
+Action login/logout integration with the writable store is tracked under [#318](https://github.com/GaTTGeng/HelmSharp/issues/318) and [#267](https://github.com/GaTTGeng/HelmSharp/issues/267).
