@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using HelmSharp.Action;
 using HelmSharp.Chart;
 using HelmSharp.Kube;
+using HelmSharp.PostRenderer;
 using HelmSharp.Release;
 using k8s;
 using k8s.Autorest;
@@ -286,6 +287,95 @@ public class ChartOperationsTests : IDisposable
         Assert.Contains("isInstall: \"false\"", output);
         Assert.Contains("isUpgrade: \"true\"", output);
         Assert.Contains("revision: \"7\"", output);
+    }
+
+    [Fact]
+    public async Task PostRenderer_TransformsTemplateDryRunInstallAndUpgrade()
+    {
+        var chartDir = await CreateMinimalChartAsync("post-render-chart");
+        await File.WriteAllTextAsync(Path.Combine(chartDir, "templates", "resources.yaml"), """
+            apiVersion: apps/v1
+            kind: StatefulSet
+            metadata:
+              name: workload
+            spec:
+              replicas: 1
+              serviceName: workload
+              selector:
+                matchLabels: { app: workload }
+              template:
+                metadata:
+                  labels: { app: workload }
+                spec:
+                  containers:
+                    - name: app
+                      image: example
+            ---
+            apiVersion: v1
+            kind: ConfigMap
+            metadata:
+              name: hook
+              annotations:
+                helm.sh/hook: post-delete
+            data:
+              marker: original
+            """);
+        var state = new ReleaseLifecycleState();
+        var client = CreateLifecycleClient(state);
+        var renderer = new ReplacingPostRenderer();
+        var template = await client.TemplateAsync(new HelmTemplateRequest { ReleaseName = "post-render", Chart = chartDir, PostRenderer = renderer });
+        Assert.Contains("replicas: 2", template.StandardOutput);
+        Assert.Contains("marker: transformed", template.StandardOutput);
+        var notes = await client.TemplateWithNotesAsync(new HelmTemplateRequest { ReleaseName = "post-render", Chart = chartDir, PostRenderer = renderer });
+        Assert.Contains("replicas: 2", notes.StandardOutput);
+        var dryRun = await client.UpgradeInstallAsync(new HelmUpgradeInstallRequest { ReleaseName = "post-render", Chart = chartDir, DryRun = true, PostRenderer = renderer });
+        Assert.Contains("replicas: 2", dryRun.StandardOutput);
+        Assert.Contains("marker: transformed", dryRun.StandardOutput);
+        for (var revision = 1; revision <= 2; revision++)
+        {
+            await client.UpgradeInstallAsync(new HelmUpgradeInstallRequest { ReleaseName = "post-render", Chart = chartDir, Wait = false, PostRenderer = renderer });
+            var record = state.Records("post-render")[revision - 1];
+            Assert.Contains("replicas: 2", record.Manifest);
+            Assert.Contains("marker: transformed", Assert.Single(record.Hooks).Manifest);
+        }
+        Assert.Equal(5, renderer.Calls);
+        Assert.All(state.StatefulSetWrites, body => Assert.Contains("\"replicas\":2", body));
+        Assert.Equal(2, state.StatefulSetWrites.Count);
+    }
+
+    [Fact]
+    public async Task PostRenderer_FailureAndCancellationPrecedeClusterMutations()
+    {
+        var chartDir = await CreateMinimalChartAsync("post-render-failure");
+        var state = new ReleaseLifecycleState();
+        var client = CreateLifecycleClient(state);
+        var renderer = new ReplacingPostRenderer { Fail = true };
+        var request = new HelmUpgradeInstallRequest { ReleaseName = "failure", Chart = chartDir, PostRenderer = renderer };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.UpgradeInstallAsync(request));
+        Assert.Empty(state.Secrets);
+        Assert.Empty(state.AppliedPaths);
+        using var cancellation = new CancellationTokenSource();
+        renderer.Fail = false;
+        renderer.Cancel = cancellation;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.UpgradeInstallAsync(request, cancellation.Token));
+        Assert.Empty(state.Secrets);
+        Assert.Empty(state.AppliedPaths);
+    }
+
+    private sealed class ReplacingPostRenderer : IPostRenderer
+    {
+        public int Calls { get; private set; }
+        public bool Fail { get; set; }
+        public CancellationTokenSource? Cancel { get; set; }
+
+        public Task<string> RunAsync(string renderedManifest, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            if (Fail) throw new InvalidOperationException("post-render failed");
+            Cancel?.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(renderedManifest.Replace("replicas: 1", "replicas: 2").Replace("marker: original", "marker: transformed"));
+        }
     }
 
     [Fact]
@@ -2665,6 +2755,16 @@ public class ChartOperationsTests : IDisposable
                 return JsonResponse(request, request.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.OK, deployment);
             }
 
+            if (request.Method == HttpMethod.Get && path.Contains("/statefulsets/", StringComparison.Ordinal))
+                return JsonResponse(request, HttpStatusCode.NotFound, "{ \"code\": 404 }");
+
+            if ((request.Method == HttpMethod.Post || request.Method == HttpMethod.Put) &&
+                path.Contains("/statefulsets", StringComparison.Ordinal))
+            {
+                var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+                releaseState.StatefulSetWrites.Add(body);
+                return JsonResponse(request, HttpStatusCode.Created, body);
+            }
             if (request.Method == HttpMethod.Get && path.Contains("/deployments/", StringComparison.Ordinal))
                 return JsonResponse(request, HttpStatusCode.NotFound, "{ \"code\": 404 }");
 
@@ -2706,6 +2806,7 @@ public class ChartOperationsTests : IDisposable
         internal List<string> DeletedPaths { get; } = [];
         internal List<string> WaitedPaths { get; } = [];
         internal List<string> AppliedPaths { get; } = [];
+        internal List<string> StatefulSetWrites { get; } = [];
         internal List<string> AppliedConfigMapNames { get; } = [];
         internal List<string> AppliedWidgetNames { get; } = [];
         internal List<string> RequestedPaths { get; } = [];
