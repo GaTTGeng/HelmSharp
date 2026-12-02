@@ -8,6 +8,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Add cancellable OCI registry HTTP and authentication transport (`OciRegistryTransport`, `OciRegistryTransportOptions`, `OciRegistryRequest`, `OciRegistryResponse`, `OciRegistryException`) with Bearer/Basic challenge handling, cross-host redirect credential isolation, TLS/custom CA/mTLS/proxy policy, response byte limits, and redacted error translation (#320).
 - Add OS-backed secure registry credential storage (`SecureRegistryCredentialStore`), in-memory storage (`InMemoryRegistryCredentialStore`), and fail-closed fallback with explicit insecure opt-in (#317).
 - Support post-rendering templates, hooks, and release manifests for template and install/upgrade operations (#401).
 

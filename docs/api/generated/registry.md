@@ -38,6 +38,98 @@ Use this page as a member index. Start with the package guide for usage recommen
 | Kind | `interface` |
 | Source | `src/HelmSharp.Registry/IRegistryCredentialStore.cs` |
 
+## OciRegistryErrorKind
+
+| Field | Value |
+| --- | --- |
+| Kind | `enum` |
+| Source | `src/HelmSharp.Registry/OciRegistryErrorKind.cs` |
+
+## OciRegistryException
+
+| Field | Value |
+| --- | --- |
+| Kind | `class` |
+| Source | `src/HelmSharp.Registry/OciRegistryException.cs` |
+
+### Properties
+- `Kind`
+- `RegistryErrorCode`
+- `RetryAfter`
+- `StatusCode`
+
+## OciRegistryRequest
+
+| Field | Value |
+| --- | --- |
+| Kind | `class` |
+| Source | `src/HelmSharp.Registry/OciRegistryRequest.cs` |
+
+### Properties
+- `AcceptMediaTypes`
+- `AdditionalHeaders`
+- `ContentFactory`
+- `ExplicitCredential`
+- `MaxResponseBytes`
+- `Method`
+- `PathAndQuery`
+- `Registry`
+
+## OciRegistryResponse
+
+| Field | Value |
+| --- | --- |
+| Kind | `class` |
+| Source | `src/HelmSharp.Registry/OciRegistryResponse.cs` |
+
+### Properties
+- `ContentLength`
+- `ContentType`
+- `Digest`
+- `Link`
+- `Location`
+- `StatusCode`
+
+### Methods
+- `Dispose(...)`
+- `ReadContentAsBytesAsync(...)`
+
+## OciRegistryTransport
+
+| Field | Value |
+| --- | --- |
+| Kind | `class` |
+| Source | `src/HelmSharp.Registry/OciRegistryTransport.cs` |
+
+### Methods
+- `Dispose(...)`
+- `SendAsync(...)`
+
+## OciRegistryTransportOptions
+
+| Field | Value |
+| --- | --- |
+| Kind | `class` |
+| Source | `src/HelmSharp.Registry/OciRegistryTransportOptions.cs` |
+
+### Properties
+- `AllowPlainHttp`
+- `CaFilePath`
+- `ClientCertificate`
+- `ClientCertificateFilePath`
+- `ClientKeyFilePath`
+- `CustomTrustedRoots`
+- `HelmRegistryConfigPath`
+- `InsecureSkipTlsVerify`
+- `MaxErrorBodyBytes`
+- `MaxMetadataResponseBytes`
+- `MaxRedirects`
+- `MaxResponseBytes`
+- `Proxy`
+- `RequestTimeout`
+- `UseProxy`
+- `UserAgent`
+
 ## RegistryCredential
 
 | Field | Value |
