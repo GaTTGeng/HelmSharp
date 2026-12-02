@@ -427,6 +427,81 @@ public sealed class OciChartPullTests : IDisposable
         await Assert.ThrowsAsync<NotSupportedException>(() => client.ListTagsAsync("oci://example.com/team/chart"));
     }
 
+    [Fact]
+    public async Task PullAsync_StagingFailure_PreservesPreExistingArchiveAndExtractedFiles()
+    {
+        await using var registry = LocalOciRegistryServer.Start();
+        var chartBytes = await File.ReadAllBytesAsync(FixtureChartPath);
+        var configBytes = "{\"name\":\"builtins\",\"version\":\"1.2.3\"}"u8.ToArray();
+        var provenanceBytes = "-----BEGIN PGP SIGNED MESSAGE-----\nfixture\n-----END PGP SIGNATURE-----\n"u8.ToArray();
+        registry.PublishChart("team/builtins", "1.2.3", chartBytes, configBytes, provenanceBytes);
+
+        // Pre-existing archive + provenance path blocked by an existing directory.
+        var clientDest = Path.Combine(_tempDir, "preserve-client");
+        Directory.CreateDirectory(clientDest);
+        var existingArchivePath = Path.Combine(clientDest, "builtins-1.2.3.tgz");
+        var originalContent = "original-valid-archive"u8.ToArray();
+        await File.WriteAllBytesAsync(existingArchivePath, originalContent);
+        Directory.CreateDirectory(existingArchivePath + ".prov");
+
+        using var ociClient = new OciRegistryClient(
+            new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false },
+            downloadDirectory: clientDest);
+
+        await Assert.ThrowsAsync<IOException>(() => ociClient.PullAsync($"oci://{registry.Authority}/team/builtins:1.2.3"));
+        Assert.Equal(originalContent, await File.ReadAllBytesAsync(existingArchivePath));
+        Assert.Empty(Directory.GetFiles(clientDest, "*.tmp-*"));
+        Assert.Empty(Directory.GetFiles(clientDest, "*.bak-*"));
+
+        // Same protection for HelmChartRepository.PullChartAsync with Untar = true when extract target is blocked by a file.
+        var repoDest = Path.Combine(_tempDir, "preserve-repo");
+        var untarRoot = Path.Combine(_tempDir, "preserve-untar");
+        Directory.CreateDirectory(repoDest);
+        Directory.CreateDirectory(untarRoot);
+        var repoExistingArchive = Path.Combine(repoDest, "builtins-1.2.3.tgz");
+        await File.WriteAllBytesAsync(repoExistingArchive, originalContent);
+        var blockedExtractPath = Path.Combine(untarRoot, "builtins");
+        await File.WriteAllTextAsync(blockedExtractPath, "blocking-file");
+
+        using var repository = new HelmChartRepository(new HelmRepositoryOptions
+        {
+            CacheDirectory = Path.Combine(_tempDir, "preserve-cache"),
+            ConfigDirectory = Path.Combine(_tempDir, "preserve-config"),
+            OciTransportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false }
+        });
+
+        await Assert.ThrowsAsync<IOException>(() => repository.PullChartAsync(new HelmPullRequest
+        {
+            ChartReference = $"oci://{registry.Authority}/team/builtins:1.2.3",
+            Destination = repoDest,
+            Untar = true,
+            UntarDirectory = untarRoot
+        }));
+
+        Assert.Equal(originalContent, await File.ReadAllBytesAsync(repoExistingArchive));
+        Assert.True(File.Exists(blockedExtractPath));
+        Assert.Empty(Directory.GetFiles(repoDest, "*.tmp-*"));
+        Assert.Empty(Directory.GetFiles(repoDest, "*.bak-*"));
+    }
+
+    [Fact]
+    public async Task DefaultRegistryCredentialProvider_ResolvesStoredCredentialsAndToleratesUnavailableOsStore()
+    {
+        var memoryBackend = new InMemorySecretBackend();
+        var secureStore = new SecureRegistryCredentialStore(memoryBackend);
+        await secureStore.SetAsync("registry.example:5000", new RegistryCredential("saved-user", "saved-pass"));
+
+        var availableProvider = new DefaultRegistryCredentialProvider(secureStore);
+        var resolved = await availableProvider.GetAsync("registry.example:5000");
+        Assert.NotNull(resolved);
+        Assert.Equal("saved-user", resolved.Username);
+        Assert.Equal("saved-pass", resolved.Password);
+
+        var unavailableStore = new SecureRegistryCredentialStore(new UnavailableRegistrySecretBackend());
+        var unavailableProvider = new DefaultRegistryCredentialProvider(unavailableStore);
+        Assert.Null(await unavailableProvider.GetAsync("registry.example:5000"));
+    }
+
     [HelmCliFact]
     public async Task HelmCliPushedArtifact_InteroperatesWithOciRegistryClientAndHelmClientPullAndChartLoader()
     {
@@ -651,25 +726,13 @@ public sealed class OciChartPullTests : IDisposable
                 var path = request.Url?.AbsolutePath ?? "/";
                 _requestedPaths.Enqueue(path);
 
-                if (path == "/token")
+                if (string.Equals(path, "/token", StringComparison.Ordinal))
                 {
-                    if (!ValidateBasicHeader(request.Headers["Authorization"]))
-                    {
-                        response.StatusCode = (int)HttpStatusCode.Unauthorized;
-                        response.Close();
-                        return;
-                    }
-
-                    var tokenBytes = JsonSerializer.SerializeToUtf8Bytes(new { token = _bearerToken });
-                    response.StatusCode = (int)HttpStatusCode.OK;
-                    response.ContentType = "application/json";
-                    response.ContentLength64 = tokenBytes.Length;
-                    await response.OutputStream.WriteAsync(tokenBytes, cancellationToken);
-                    response.Close();
+                    await ServeTokenEndpointAsync(request, response, cancellationToken);
                     return;
                 }
 
-                if (!AuthorizeRegistryRequest(request, response))
+                if (!HasRequiredRegistryHeader(request, response))
                 {
                     response.Close();
                     return;
@@ -816,7 +879,27 @@ public sealed class OciChartPullTests : IDisposable
             }
         }
 
-        private bool AuthorizeRegistryRequest(HttpListenerRequest request, HttpListenerResponse response)
+        private async Task ServeTokenEndpointAsync(
+            HttpListenerRequest request,
+            HttpListenerResponse response,
+            CancellationToken cancellationToken)
+        {
+            if (!MatchesBasicHeader(request.Headers["Authorization"]))
+            {
+                response.StatusCode = (int)HttpStatusCode.Unauthorized;
+                response.Close();
+                return;
+            }
+
+            var tokenBytes = JsonSerializer.SerializeToUtf8Bytes(new { token = _bearerToken });
+            response.StatusCode = (int)HttpStatusCode.OK;
+            response.ContentType = "application/json";
+            response.ContentLength64 = tokenBytes.Length;
+            await response.OutputStream.WriteAsync(tokenBytes, cancellationToken);
+            response.Close();
+        }
+
+        private bool HasRequiredRegistryHeader(HttpListenerRequest request, HttpListenerResponse response)
         {
             if (_authMode == LocalOciAuthMode.None)
                 return true;
@@ -824,7 +907,7 @@ public sealed class OciChartPullTests : IDisposable
             var auth = request.Headers["Authorization"];
             if (_authMode == LocalOciAuthMode.Basic)
             {
-                if (ValidateBasicHeader(auth))
+                if (MatchesBasicHeader(auth))
                     return true;
 
                 response.StatusCode = (int)HttpStatusCode.Unauthorized;
@@ -840,7 +923,7 @@ public sealed class OciChartPullTests : IDisposable
             return false;
         }
 
-        private bool ValidateBasicHeader(string? header)
+        private bool MatchesBasicHeader(string? header)
         {
             if (string.IsNullOrEmpty(_expectedUsername))
                 return true;
@@ -859,5 +942,22 @@ public sealed class OciChartPullTests : IDisposable
             socket.Stop();
             return port;
         }
+    }
+
+    private sealed class InMemorySecretBackend : IRegistrySecretBackend
+    {
+        private readonly ConcurrentDictionary<string, string> _secrets = new(StringComparer.Ordinal);
+
+        public Task<string?> ReadSecretAsync(string authority, CancellationToken cancellationToken)
+            => Task.FromResult(_secrets.TryGetValue(authority, out var value) ? value : null);
+
+        public Task WriteSecretAsync(string authority, string payload, CancellationToken cancellationToken)
+        {
+            _secrets[authority] = payload;
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> DeleteSecretAsync(string authority, CancellationToken cancellationToken)
+            => Task.FromResult(_secrets.TryRemove(authority, out _));
     }
 }

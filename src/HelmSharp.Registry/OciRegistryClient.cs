@@ -25,7 +25,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         IRegistryCredentialStore? credentialStore = null,
         string? downloadDirectory = null)
     {
-        var resolver = new RegistryCredentialResolver(credentialStore);
+        var resolver = new RegistryCredentialResolver(credentialStore ?? (IRegistryCredentialProvider)new DefaultRegistryCredentialProvider());
         _transport = new OciRegistryTransport(resolver, transportOptions);
         _credentialStore = credentialStore;
         _downloadDirectory = downloadDirectory;
@@ -58,7 +58,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         bool disposeHandler = false)
     {
         ArgumentNullException.ThrowIfNull(httpMessageHandler);
-        var resolver = new RegistryCredentialResolver(credentialProvider);
+        var resolver = new RegistryCredentialResolver(credentialProvider ?? new DefaultRegistryCredentialProvider());
         _transport = new OciRegistryTransport(httpMessageHandler, resolver, transportOptions, disposeHandler);
         _credentialStore = credentialProvider as IRegistryCredentialStore;
         _downloadDirectory = downloadDirectory;
@@ -70,7 +70,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         IRegistryCredentialProvider? credentialProvider,
         string? downloadDirectory)
     {
-        var resolver = new RegistryCredentialResolver(credentialProvider);
+        var resolver = new RegistryCredentialResolver(credentialProvider ?? new DefaultRegistryCredentialProvider());
         _transport = new OciRegistryTransport(resolver, transportOptions);
         _credentialStore = credentialProvider as IRegistryCredentialStore;
         _downloadDirectory = downloadDirectory;
@@ -335,16 +335,34 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         }
     }
 
-    private static async Task StageChartFilesAtomicallyAsync(
+    internal static async Task StageChartFilesAtomicallyAsync(
         string archivePath,
         byte[] archiveBytes,
         string? provenancePath,
         byte[]? provenanceBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? extractDirectory = null,
+        string? stagedExtractDirectory = null)
     {
+        if (Directory.Exists(archivePath))
+            throw new IOException($"Archive destination '{archivePath}' is an existing directory.");
+        if (provenancePath is not null && Directory.Exists(provenancePath))
+            throw new IOException($"Provenance destination '{provenancePath}' is an existing directory.");
+        if (extractDirectory is not null && File.Exists(extractDirectory))
+            throw new IOException($"Extraction destination '{extractDirectory}' is an existing file.");
+
         var archiveTempPath = $"{archivePath}.tmp-{Guid.NewGuid():N}";
         var provenanceTempPath = provenancePath is null ? null : $"{provenancePath}.tmp-{Guid.NewGuid():N}";
+        var archiveBackupPath = $"{archivePath}.bak-{Guid.NewGuid():N}";
+        var provenanceBackupPath = provenancePath is null ? null : $"{provenancePath}.bak-{Guid.NewGuid():N}";
+        var extractBackupDirectory = extractDirectory is null ? null : $"{extractDirectory}.bak-{Guid.NewGuid():N}";
+
+        var backedUpArchive = false;
+        var backedUpProvenance = false;
+        var backedUpExtract = false;
         var movedArchive = false;
+        var movedProvenance = false;
+        var movedExtract = false;
 
         try
         {
@@ -354,16 +372,53 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            File.Move(archiveTempPath, archivePath, overwrite: true);
+            if (File.Exists(archivePath))
+            {
+                File.Move(archivePath, archiveBackupPath);
+                backedUpArchive = true;
+            }
+            File.Move(archiveTempPath, archivePath);
             movedArchive = true;
 
             if (provenanceTempPath is not null && provenancePath is not null)
-                File.Move(provenanceTempPath, provenancePath, overwrite: true);
+            {
+                if (File.Exists(provenancePath) && provenanceBackupPath is not null)
+                {
+                    File.Move(provenancePath, provenanceBackupPath);
+                    backedUpProvenance = true;
+                }
+                File.Move(provenanceTempPath, provenancePath);
+                movedProvenance = true;
+            }
+
+            if (extractDirectory is not null && stagedExtractDirectory is not null)
+            {
+                if (Directory.Exists(extractDirectory) && extractBackupDirectory is not null)
+                {
+                    Directory.Move(extractDirectory, extractBackupDirectory);
+                    backedUpExtract = true;
+                }
+                Directory.Move(stagedExtractDirectory, extractDirectory);
+                movedExtract = true;
+            }
         }
         catch
         {
-            if (movedArchive && provenanceTempPath is not null)
+            if (movedExtract && extractDirectory is not null)
+                TryDeleteDirectory(extractDirectory);
+            if (backedUpExtract && extractDirectory is not null && extractBackupDirectory is not null)
+                TryRestoreDirectory(extractBackupDirectory, extractDirectory);
+
+            if (movedProvenance && provenancePath is not null)
+                TryDeleteFile(provenancePath);
+            if (backedUpProvenance && provenancePath is not null && provenanceBackupPath is not null)
+                TryRestoreFile(provenanceBackupPath, provenancePath);
+
+            if (movedArchive)
                 TryDeleteFile(archivePath);
+            if (backedUpArchive)
+                TryRestoreFile(archiveBackupPath, archivePath);
+
             throw;
         }
         finally
@@ -371,6 +426,39 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             TryDeleteFile(archiveTempPath);
             if (provenanceTempPath is not null)
                 TryDeleteFile(provenanceTempPath);
+        }
+
+        if (backedUpArchive)
+            TryDeleteFile(archiveBackupPath);
+        if (backedUpProvenance && provenanceBackupPath is not null)
+            TryDeleteFile(provenanceBackupPath);
+        if (backedUpExtract && extractBackupDirectory is not null)
+            TryDeleteDirectory(extractBackupDirectory);
+    }
+
+    private static void TryRestoreFile(string backupPath, string originalPath)
+    {
+        try
+        {
+            if (File.Exists(backupPath))
+                File.Move(backupPath, originalPath, overwrite: true);
+        }
+        catch
+        {
+            // Best-effort rollback restoration.
+        }
+    }
+
+    private static void TryRestoreDirectory(string backupPath, string originalPath)
+    {
+        try
+        {
+            if (Directory.Exists(backupPath))
+                Directory.Move(backupPath, originalPath);
+        }
+        catch
+        {
+            // Best-effort rollback restoration.
         }
     }
 
@@ -386,4 +474,30 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             // Best-effort cleanup of temporary staged files.
         }
     }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup of temporary staged directories.
+        }
+    }
+}
+
+internal sealed class DefaultRegistryCredentialProvider : IRegistryCredentialProvider
+{
+    private readonly SecureRegistryCredentialStore _store;
+
+    internal DefaultRegistryCredentialProvider(SecureRegistryCredentialStore? store = null)
+    {
+        _store = store ?? new SecureRegistryCredentialStore();
+    }
+
+    public Task<RegistryCredential?> GetAsync(string authority, CancellationToken cancellationToken = default)
+        => _store.TryGetIfAvailableAsync(authority, cancellationToken);
 }

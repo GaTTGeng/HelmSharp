@@ -3413,6 +3413,7 @@ public class HelmClient : IHelmClient
             ArchiveLimits = options.ArchiveLimits,
             OciTransportOptions = options.OciRegistryTransportOptions,
             RegistryCredentialProvider = options.RegistryCredentialStore
+                ?? (IRegistryCredentialProvider)new DefaultRegistryCredentialProvider()
         };
 
     /// <summary>

@@ -910,7 +910,7 @@ public sealed class HelmChartRepository : IDisposable
         if (!request.Untar)
         {
             Directory.CreateDirectory(destination);
-            await WriteOciChartFilesAtomicallyAsync(
+            await OciRegistryClient.StageChartFilesAtomicallyAsync(
                 archivePath,
                 pulled.ChartArchive,
                 provenancePath,
@@ -928,12 +928,7 @@ public sealed class HelmChartRepository : IDisposable
         Directory.CreateDirectory(destination);
         Directory.CreateDirectory(extractionRoot);
 
-        var archiveTempPath = $"{archivePath}.tmp-{Guid.NewGuid():N}";
-        var provenanceTempPath = provenancePath is null ? null : $"{provenancePath}.tmp-{Guid.NewGuid():N}";
         var tempExtractDirectory = Path.Combine(extractionRoot, $".tmp-extract-{Guid.NewGuid():N}");
-        var movedArchive = false;
-        var movedProvenance = false;
-
         Directory.CreateDirectory(tempExtractDirectory);
         try
         {
@@ -943,98 +938,22 @@ public sealed class HelmChartRepository : IDisposable
                 tempExtractDirectory,
                 cancellationToken).ConfigureAwait(false);
 
-            await File.WriteAllBytesAsync(archiveTempPath, pulled.ChartArchive, cancellationToken).ConfigureAwait(false);
-            if (provenanceTempPath is not null && pulled.Provenance is not null)
-                await File.WriteAllBytesAsync(provenanceTempPath, pulled.Provenance, cancellationToken).ConfigureAwait(false);
+            await OciRegistryClient.StageChartFilesAtomicallyAsync(
+                archivePath,
+                pulled.ChartArchive,
+                provenancePath,
+                pulled.Provenance,
+                cancellationToken,
+                extractDirectory,
+                tempExtractDirectory).ConfigureAwait(false);
 
-            cancellationToken.ThrowIfCancellationRequested();
-
-            File.Move(archiveTempPath, archivePath, overwrite: true);
-            movedArchive = true;
-
-            if (provenanceTempPath is not null && provenancePath is not null)
-            {
-                File.Move(provenanceTempPath, provenancePath, overwrite: true);
-                movedProvenance = true;
-            }
-
-            if (Directory.Exists(extractDirectory))
-                Directory.Delete(extractDirectory, recursive: true);
-
-            Directory.Move(tempExtractDirectory, extractDirectory);
             return extractDirectory;
-        }
-        catch
-        {
-            if (movedArchive && File.Exists(archivePath))
-            {
-                try { File.Delete(archivePath); } catch { /* Best-effort rollback of partial output. */ }
-            }
-            if (movedProvenance && provenancePath is not null && File.Exists(provenancePath))
-            {
-                try { File.Delete(provenancePath); } catch { /* Best-effort rollback of partial output. */ }
-            }
-            throw;
         }
         finally
         {
-            if (File.Exists(archiveTempPath))
-            {
-                try { File.Delete(archiveTempPath); } catch { /* Best-effort cleanup. */ }
-            }
-            if (provenanceTempPath is not null && File.Exists(provenanceTempPath))
-            {
-                try { File.Delete(provenanceTempPath); } catch { /* Best-effort cleanup. */ }
-            }
             if (Directory.Exists(tempExtractDirectory))
             {
                 try { Directory.Delete(tempExtractDirectory, recursive: true); } catch { /* Best-effort cleanup. */ }
-            }
-        }
-    }
-
-    private static async Task WriteOciChartFilesAtomicallyAsync(
-        string archivePath,
-        byte[] archiveBytes,
-        string? provenancePath,
-        byte[]? provenanceBytes,
-        CancellationToken cancellationToken)
-    {
-        var archiveTempPath = $"{archivePath}.tmp-{Guid.NewGuid():N}";
-        var provenanceTempPath = provenancePath is null ? null : $"{provenancePath}.tmp-{Guid.NewGuid():N}";
-        var movedArchive = false;
-
-        try
-        {
-            await File.WriteAllBytesAsync(archiveTempPath, archiveBytes, cancellationToken).ConfigureAwait(false);
-            if (provenanceTempPath is not null && provenanceBytes is not null)
-                await File.WriteAllBytesAsync(provenanceTempPath, provenanceBytes, cancellationToken).ConfigureAwait(false);
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            File.Move(archiveTempPath, archivePath, overwrite: true);
-            movedArchive = true;
-
-            if (provenanceTempPath is not null && provenancePath is not null)
-                File.Move(provenanceTempPath, provenancePath, overwrite: true);
-        }
-        catch
-        {
-            if (movedArchive && provenanceTempPath is not null && File.Exists(archivePath))
-            {
-                try { File.Delete(archivePath); } catch { /* Best-effort rollback of partial output. */ }
-            }
-            throw;
-        }
-        finally
-        {
-            if (File.Exists(archiveTempPath))
-            {
-                try { File.Delete(archiveTempPath); } catch { /* Best-effort cleanup. */ }
-            }
-            if (provenanceTempPath is not null && File.Exists(provenanceTempPath))
-            {
-                try { File.Delete(provenanceTempPath); } catch { /* Best-effort cleanup. */ }
             }
         }
     }
