@@ -733,6 +733,7 @@ public sealed class RoslynLanguageConstructFixturesTests
                 public fixed byte Bytes[16];
 
                 public readonly int Length => _length;
+                public readonly int this[int index] => index;
                 public int MutableLength => _length;
                 public int MixedAccessors
                 {
@@ -749,7 +750,8 @@ public sealed class RoslynLanguageConstructFixturesTests
         Assert.Equal("public fixed byte Bytes[16]", bufferField.Signature);
         Assert.Equal("public fixed byte Bytes[16]", bufferField.CanonicalSignature);
 
-        Assert.Equal("public int Length { readonly get; }", packet.Members.Single(m => m.Name == "Length").Signature);
+        Assert.Equal("public readonly int Length { get; }", packet.Members.Single(m => m.Name == "Length").Signature);
+        Assert.Equal("public readonly int this[int index] { get; }", packet.Members.Single(m => m.Kind == ApiMemberKind.Indexer).Signature);
         Assert.Equal("public int MutableLength { get; }", packet.Members.Single(m => m.Name == "MutableLength").Signature);
         Assert.Equal("public int MixedAccessors { readonly get; set; }", packet.Members.Single(m => m.Name == "MixedAccessors").Signature);
     }

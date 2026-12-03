@@ -374,6 +374,28 @@ internal static class RoslynSymbolFormatter
             isExplicit,
             includeInterfaceImplementationModifiers);
 
+        var emitStructReadOnly = owningType.TypeKind == TypeKind.Struct && !owningType.IsReadOnly && !property.IsStatic;
+        var getAcc = property.GetMethod is not null && !isExplicit
+            ? resolveAccessorAccessibility(property.GetMethod, owningType)
+            : null;
+        var setAcc = property.SetMethod is not null && !isExplicit
+            ? resolveAccessorAccessibility(property.SetMethod, owningType)
+            : null;
+
+        var hasGet = property.GetMethod is not null && (isExplicit || getAcc is not null);
+        var hasSet = property.SetMethod is not null && (isExplicit || setAcc is not null);
+        var getIsReadOnly = emitStructReadOnly && hasGet && property.GetMethod!.IsReadOnly;
+        var setIsReadOnly = emitStructReadOnly && hasSet && property.SetMethod!.IsReadOnly;
+        var propertyLevelReadOnly = emitStructReadOnly &&
+            (hasGet || hasSet) &&
+            (!hasGet || getIsReadOnly) &&
+            (!hasSet || setIsReadOnly);
+
+        if (propertyLevelReadOnly)
+        {
+            sb.Append("readonly ");
+        }
+
         if (property.IsRequired)
         {
             sb.Append("required ");
@@ -417,42 +439,33 @@ internal static class RoslynSymbolFormatter
             }
         }
 
-        var emitAccessorReadOnly = owningType.TypeKind == TypeKind.Struct && !owningType.IsReadOnly && !property.IsStatic;
         var accessors = new List<string>();
-        if (property.GetMethod is not null)
+        if (hasGet)
         {
-            var readonlyPrefix = emitAccessorReadOnly && property.GetMethod.IsReadOnly ? "readonly " : string.Empty;
+            var readonlyPrefix = !propertyLevelReadOnly && getIsReadOnly ? "readonly " : string.Empty;
             if (isExplicit)
             {
                 accessors.Add($"{readonlyPrefix}get;");
             }
             else
             {
-                var getAcc = resolveAccessorAccessibility(property.GetMethod, owningType);
-                if (getAcc is not null)
-                {
-                    var accPrefix = getAcc.Value != accessibility ? $"{FormatAccessibility(getAcc.Value)} " : string.Empty;
-                    accessors.Add($"{accPrefix}{readonlyPrefix}get;");
-                }
+                var accPrefix = getAcc!.Value != accessibility ? $"{FormatAccessibility(getAcc.Value)} " : string.Empty;
+                accessors.Add($"{accPrefix}{readonlyPrefix}get;");
             }
         }
 
-        if (property.SetMethod is not null)
+        if (hasSet)
         {
-            var setterKeyword = property.SetMethod.IsInitOnly ? "init" : "set";
-            var readonlyPrefix = emitAccessorReadOnly && property.SetMethod.IsReadOnly ? "readonly " : string.Empty;
+            var setterKeyword = property.SetMethod!.IsInitOnly ? "init" : "set";
+            var readonlyPrefix = !propertyLevelReadOnly && setIsReadOnly ? "readonly " : string.Empty;
             if (isExplicit)
             {
                 accessors.Add($"{readonlyPrefix}{setterKeyword};");
             }
             else
             {
-                var setAcc = resolveAccessorAccessibility(property.SetMethod, owningType);
-                if (setAcc is not null)
-                {
-                    var accPrefix = setAcc.Value != accessibility ? $"{FormatAccessibility(setAcc.Value)} " : string.Empty;
-                    accessors.Add($"{accPrefix}{readonlyPrefix}{setterKeyword};");
-                }
+                var accPrefix = setAcc!.Value != accessibility ? $"{FormatAccessibility(setAcc.Value)} " : string.Empty;
+                accessors.Add($"{accPrefix}{readonlyPrefix}{setterKeyword};");
             }
         }
 
