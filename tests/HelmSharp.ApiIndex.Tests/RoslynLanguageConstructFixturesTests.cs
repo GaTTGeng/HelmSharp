@@ -545,4 +545,42 @@ public sealed class RoslynLanguageConstructFixturesTests
         var undocumented = service.Members.Single(m => m.Name == "Undocumented");
         Assert.Null(undocumented.XmlDocumentation);
     }
+
+    [Fact]
+    public void KeywordIdentifiers_EscapesReservedKeywordsInDeclarationSignatures()
+    {
+        const string source = """
+            namespace Sample.Keywords;
+
+            public enum @enum
+            {
+                @default = 0,
+                @operator = 1
+            }
+
+            public sealed class @class<@params>
+            {
+                public string? @namespace { get; init; }
+                public void @event(string? @namespace = null, @enum @object = @enum.@default) { }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        var enumType = Assert.Single(inventory.Types, t => t.Kind == ApiTypeKind.Enum);
+        Assert.Equal("public enum @enum", enumType.Signature);
+        Assert.Equal(
+            ["@default = 0", "@operator = 1"],
+            enumType.Members.Select(m => m.Signature).ToArray());
+
+        var classType = Assert.Single(inventory.Types, t => t.Kind == ApiTypeKind.Class);
+        Assert.Equal("public sealed class @class<@params>", classType.Signature);
+        Assert.Equal("public string? @namespace { get; init; }", classType.Members.Single(m => m.Kind == ApiMemberKind.Property).Signature);
+        Assert.Equal(
+            "public void @event(string? @namespace = null, @enum @object = @enum.@default)",
+            classType.Members.Single(m => m.Kind == ApiMemberKind.Method).Signature);
+        Assert.Equal(
+            "public void @event(string? @namespace = null, Sample.Keywords.@enum @object = Sample.Keywords.@enum.@default)",
+            classType.Members.Single(m => m.Kind == ApiMemberKind.Method).CanonicalSignature);
+    }
 }

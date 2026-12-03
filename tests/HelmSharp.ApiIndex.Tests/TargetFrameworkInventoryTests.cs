@@ -213,4 +213,54 @@ public sealed class TargetFrameworkInventoryTests
         Assert.Equal(["net8.0"], Assert.Single(currentProps, m => m.CanonicalSignature == "public Sample.V1.Result Current { get; }").TargetFrameworks);
         Assert.Equal(["net10.0"], Assert.Single(currentProps, m => m.CanonicalSignature == "public Sample.V2.Result Current { get; }").TargetFrameworks);
     }
+
+    [Fact]
+    public void MultiTfm_InterfaceAbstractVsDefaultImplementation_PreservesDistinctVariants()
+    {
+        const string source = """
+            namespace Sample.MultiTfm;
+
+            public interface IRunner
+            {
+            #if NET8_0
+                void Execute();
+                string Label { get; }
+            #else
+                void Execute() { }
+                string Label => "default";
+            #endif
+            }
+            """;
+
+        var c8 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/IRunner.cs", ["NET8_0"]);
+        var c10 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/IRunner.cs", ["NET10_0", "NET10_0_OR_GREATER"]);
+
+        var inventory = RoslynApiInventoryBuilder.Build(
+            "Sample",
+            "src/Sample/Sample.csproj",
+            [
+                new TargetCompilation("net8.0", c8),
+                new TargetCompilation("net10.0", c10)
+            ]);
+
+        var runner = Assert.Single(inventory.Types, t => t.Name == "IRunner");
+
+        var executeVariants = runner.Members.Where(m => m.Name == "Execute").ToArray();
+        Assert.Equal(2, executeVariants.Length);
+
+        var abstractExecute = Assert.Single(executeVariants, m => m.IsAbstract);
+        Assert.False(abstractExecute.IsVirtual);
+        Assert.Equal(["net8.0"], abstractExecute.TargetFrameworks);
+        Assert.Equal("public abstract void Execute()", abstractExecute.CanonicalSignature);
+
+        var defaultExecute = Assert.Single(executeVariants, m => !m.IsAbstract);
+        Assert.True(defaultExecute.IsVirtual);
+        Assert.Equal(["net10.0"], defaultExecute.TargetFrameworks);
+        Assert.Equal("public virtual void Execute()", defaultExecute.CanonicalSignature);
+
+        var labelVariants = runner.Members.Where(m => m.Name == "Label").ToArray();
+        Assert.Equal(2, labelVariants.Length);
+        Assert.Equal(["net8.0"], Assert.Single(labelVariants, m => m.IsAbstract).TargetFrameworks);
+        Assert.Equal(["net10.0"], Assert.Single(labelVariants, m => !m.IsAbstract && m.IsVirtual).TargetFrameworks);
+    }
 }

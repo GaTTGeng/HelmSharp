@@ -473,7 +473,8 @@ public static class RoslynApiInventoryBuilder
             owningType,
             accessibility,
             ResolvePubliclyConsumableMemberAccessibility,
-            RoslynSymbolFormatter.QualifiedTypeFormat);
+            RoslynSymbolFormatter.QualifiedTypeFormat,
+            includeInterfaceImplementationModifiers: true);
 
         return new ApiMemberSymbol(
             Id: GetSymbolId(property),
@@ -545,7 +546,7 @@ public static class RoslynApiInventoryBuilder
             Kind: ApiMemberKind.Event,
             Accessibility: accessibility,
             Signature: RoslynSymbolFormatter.FormatEventSignature(evt, owningType, accessibility, RoslynSymbolFormatter.ShortTypeFormat),
-            CanonicalSignature: RoslynSymbolFormatter.FormatEventSignature(evt, owningType, accessibility, RoslynSymbolFormatter.QualifiedTypeFormat),
+            CanonicalSignature: RoslynSymbolFormatter.FormatEventSignature(evt, owningType, accessibility, RoslynSymbolFormatter.QualifiedTypeFormat, includeInterfaceImplementationModifiers: true),
             IsStatic: evt.IsStatic,
             IsAbstract: evt.IsAbstract,
             IsVirtual: evt.IsVirtual,
@@ -637,7 +638,7 @@ public static class RoslynApiInventoryBuilder
             Kind: kind.Value,
             Accessibility: accessibility,
             Signature: RoslynSymbolFormatter.FormatMethodSignature(method, owningType, accessibility, RoslynSymbolFormatter.ShortTypeFormat),
-            CanonicalSignature: RoslynSymbolFormatter.FormatMethodSignature(method, owningType, accessibility, RoslynSymbolFormatter.QualifiedTypeFormat),
+            CanonicalSignature: RoslynSymbolFormatter.FormatMethodSignature(method, owningType, accessibility, RoslynSymbolFormatter.QualifiedTypeFormat, includeInterfaceImplementationModifiers: true),
             IsStatic: method.IsStatic,
             IsAbstract: method.IsAbstract,
             IsVirtual: method.IsVirtual,

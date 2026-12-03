@@ -105,6 +105,13 @@ public sealed class HelmHookDeletePolicyRegressionTests
         });
 
         Assert.DoesNotContain(inventory.Types, t => t.Name is "HelmHook" or "HelmHookExecutor");
+
+        // Verify keyword parameter escaping on real public API declarations (e.g. @namespace).
+        var helmClientInterface = Assert.Single(inventory.Types, t => t.Name == "IHelmClient");
+        var uninstallOverloads = helmClientInterface.Members.Where(m => m.Name == "UninstallAsync").ToArray();
+        Assert.NotEmpty(uninstallOverloads);
+        Assert.Contains(uninstallOverloads, m => m.Signature.Contains("string? @namespace", StringComparison.Ordinal));
+        Assert.DoesNotContain(uninstallOverloads, m => m.Signature.Contains("string? namespace", StringComparison.Ordinal));
     }
 
     [Fact]
