@@ -2777,15 +2777,20 @@ public class HelmClient : IHelmClient
             }
 
             var chart = await HelmChartLoader.LoadAsync(archivePath, options.ArchiveLimits, cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(chart.Name) || string.IsNullOrWhiteSpace(chart.Version))
-                return Fail("Chart.yaml must define non-empty name and version fields.");
-
-            var normalizedTag = OciChartReference.NormalizeVersion(chart.Version);
-            var targetReference = $"{remote}/{chart.Name}:{normalizedTag}";
-            _ = OciChartReference.Parse(targetReference);
-
             var maxChartBytes = options.ArchiveLimits?.MaxCompressedBytes ?? OciChartContentValidator.ChartLimit;
             var archiveBytes = await ReadBoundedPushFileAsync(archivePath, maxChartBytes, cancellationToken).ConfigureAwait(false);
+
+            // Validate the archived Chart.yaml directly so HelmChartLoader's filename fallback
+            // cannot invent a chart name when Chart.yaml omits it.
+            var (declaredName, declaredVersion, _) = OciRegistryClient.ReadChartMetadataFromArchive(
+                archiveBytes,
+                maxDecompressedBytes: options.ArchiveLimits?.MaxTotalExtractedBytes ?? 200L * 1024 * 1024,
+                maxEntries: options.ArchiveLimits?.MaxEntryCount ?? 10_000);
+
+            var normalizedTag = OciChartReference.NormalizeVersion(declaredVersion);
+            var targetReference = $"{remote}/{declaredName}:{normalizedTag}";
+            _ = OciChartReference.Parse(targetReference);
+
             var configBytes = BuildHelmOciConfigBytes(chart);
 
             byte[]? provenanceBytes = null;
@@ -2810,8 +2815,8 @@ public class HelmClient : IHelmClient
                 targetReference,
                 archiveBytes,
                 configBytes,
-                chart.Name,
-                chart.Version,
+                declaredName,
+                declaredVersion,
                 provenanceBytes,
                 explicitCredential: null,
                 maxChartBytes: maxChartBytes,

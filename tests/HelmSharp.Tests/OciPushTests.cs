@@ -385,6 +385,14 @@ public sealed class OciPushTests : IDisposable
         Assert.False(malformedResult.Succeeded);
         Assert.Empty(malformedResult.StandardOutput);
         Assert.NotEmpty(malformedResult.StandardError);
+
+        // 4. Valid .tgz archive whose Chart.yaml defines version but omits name (must not use filename fallback).
+        var missingNameTgz = Path.Combine(_tempDir, "demo.tgz");
+        CreateCustomChartArchive(missingNameTgz, "demo", "apiVersion: v2\nversion: 1.0.0\n");
+        var missingNameResult = await client.PushAsync(missingNameTgz, "oci://127.0.0.1:1/team");
+        Assert.False(missingNameResult.Succeeded);
+        Assert.Empty(missingNameResult.StandardOutput);
+        Assert.Contains("name and version", missingNameResult.StandardError, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
