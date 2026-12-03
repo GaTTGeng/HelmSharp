@@ -642,4 +642,56 @@ public sealed class RoslynLanguageConstructFixturesTests
         Assert.Contains("public static explicit operator short(Number value)", conversions);
         Assert.Contains("public static explicit operator checked short(Number value)", conversions);
     }
+
+    [Fact]
+    public void ExplicitStaticInterfaceImplAndNonFiniteFloatingPointConstants_FormatsValidCSharpSignatures()
+    {
+        const string source = """
+            namespace Sample.EdgeCases;
+
+            public interface IFactory
+            {
+                static abstract int Create();
+                static abstract string Tag { get; }
+            }
+
+            public sealed class WidgetFactory : IFactory
+            {
+                public const double MaxBound = double.PositiveInfinity;
+                public const float UnsetRatio = float.NaN;
+
+                static int IFactory.Create() => 0;
+                static string IFactory.Tag => "widget";
+
+                public void Configure(
+                    double upper = double.PositiveInfinity,
+                    double lower = double.NegativeInfinity,
+                    double fallback = double.NaN,
+                    float singleUpper = float.PositiveInfinity,
+                    float singleLower = float.NegativeInfinity,
+                    float singleFallback = float.NaN) { }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+        var factory = Assert.Single(inventory.Types, t => t.Name == "WidgetFactory");
+
+        Assert.Equal("public const double MaxBound = double.PositiveInfinity", factory.Members.Single(m => m.Name == "MaxBound").Signature);
+        Assert.Equal("public const float UnsetRatio = float.NaN", factory.Members.Single(m => m.Name == "UnsetRatio").Signature);
+
+        var create = factory.Members.Single(m => m.Name == "IFactory.Create");
+        Assert.True(create.IsStatic);
+        Assert.True(create.IsExplicitInterfaceImplementation);
+        Assert.Equal("static int IFactory.Create()", create.Signature);
+        Assert.Equal("static int Sample.EdgeCases.IFactory.Create()", create.CanonicalSignature);
+
+        var tag = factory.Members.Single(m => m.Name == "IFactory.Tag");
+        Assert.True(tag.IsStatic);
+        Assert.Equal("static string IFactory.Tag { get; }", tag.Signature);
+
+        var configure = factory.Members.Single(m => m.Name == "Configure");
+        Assert.Equal(
+            "public void Configure(double upper = double.PositiveInfinity, double lower = double.NegativeInfinity, double fallback = double.NaN, float singleUpper = float.PositiveInfinity, float singleLower = float.NegativeInfinity, float singleFallback = float.NaN)",
+            configure.Signature);
+    }
 }

@@ -590,6 +590,11 @@ internal static class RoslynSymbolFormatter
     {
         if (isExplicit)
         {
+            if (isStatic)
+            {
+                sb.Append("static ");
+            }
+
             return;
         }
 
@@ -836,8 +841,14 @@ internal static class RoslynSymbolFormatter
             bool b => b ? "true" : "false",
             string s => $"\"{EscapeString(s)}\"",
             char c => $"'{EscapeChar(c)}'",
-            float f => f.ToString("R", CultureInfo.InvariantCulture) + "f",
-            double d => d.ToString("R", CultureInfo.InvariantCulture),
+            float f => float.IsNaN(f) ? "float.NaN"
+                : float.IsPositiveInfinity(f) ? "float.PositiveInfinity"
+                : float.IsNegativeInfinity(f) ? "float.NegativeInfinity"
+                : f.ToString("R", CultureInfo.InvariantCulture) + "f",
+            double d => double.IsNaN(d) ? "double.NaN"
+                : double.IsPositiveInfinity(d) ? "double.PositiveInfinity"
+                : double.IsNegativeInfinity(d) ? "double.NegativeInfinity"
+                : d.ToString("R", CultureInfo.InvariantCulture),
             decimal m => m.ToString(CultureInfo.InvariantCulture) + "m",
             IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
             _ => value.ToString()
