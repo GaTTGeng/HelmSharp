@@ -561,6 +561,8 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         return output.ToArray();
     }
 
+    private const long MaxArchiveDecompressedBytes = 200L * 1024 * 1024;
+
     private static (string Name, string Version, byte[] ConfigBytes) ReadChartMetadataFromArchive(byte[] chartArchiveBytes)
     {
         try
@@ -569,27 +571,60 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             using var gzip = new GZipStream(memory, CompressionMode.Decompress);
             using var tar = new TarReader(gzip);
 
+            (string Name, string Version, byte[] ConfigBytes)? metadata = null;
+            long totalDecompressed = 0;
+            var drainBuffer = new byte[8192];
+
             TarEntry? entry;
             while ((entry = tar.GetNextEntry()) is not null)
             {
-                if (entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
-                    continue;
+                var isRegularFile = entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile;
+                var isTopLevelChartYaml = false;
+                if (isRegularFile)
+                {
+                    var normalized = entry.Name.Replace('\\', '/').TrimStart('/');
+                    while (normalized.StartsWith("./", StringComparison.Ordinal))
+                        normalized = normalized[2..];
 
-                var normalized = entry.Name.Replace('\\', '/').TrimStart('/');
-                while (normalized.StartsWith("./", StringComparison.Ordinal))
-                    normalized = normalized[2..];
+                    var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                    isTopLevelChartYaml = parts.Length == 2 && string.Equals(parts[1], "Chart.yaml", StringComparison.Ordinal);
+                }
 
-                var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
-                if (parts.Length != 2 || !string.Equals(parts[1], "Chart.yaml", StringComparison.Ordinal))
-                    continue;
+                if (isTopLevelChartYaml && metadata is null)
+                {
+                    if (entry.DataStream is null)
+                        throw new InvalidDataException("Chart archive contains an unreadable Chart.yaml entry.");
 
-                if (entry.DataStream is null)
-                    throw new InvalidDataException("Chart archive contains an unreadable Chart.yaml entry.");
+                    var chartYamlBytes = ReadBoundedSync(entry.DataStream, OciChartContentValidator.MetadataLimit);
+                    totalDecompressed += chartYamlBytes.LongLength;
+                    if (totalDecompressed > MaxArchiveDecompressedBytes)
+                        throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
 
-                var chartYamlBytes = ReadBoundedSync(entry.DataStream, OciChartContentValidator.MetadataLimit);
-                var chartYamlText = Encoding.UTF8.GetString(chartYamlBytes);
-                return ParseChartYamlMetadata(chartYamlText);
+                    var chartYamlText = Encoding.UTF8.GetString(chartYamlBytes);
+                    metadata = ParseChartYamlMetadata(chartYamlText);
+                }
+                else if (entry.DataStream is not null)
+                {
+                    int read;
+                    while ((read = entry.DataStream.Read(drainBuffer, 0, drainBuffer.Length)) != 0)
+                    {
+                        totalDecompressed += read;
+                        if (totalDecompressed > MaxArchiveDecompressedBytes)
+                            throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
+                    }
+                }
             }
+
+            // Drain any remaining gzip padding/trailer so truncated or corrupt gzip streams are rejected.
+            int trailingRead;
+            while ((trailingRead = gzip.Read(drainBuffer, 0, drainBuffer.Length)) != 0)
+            {
+                totalDecompressed += trailingRead;
+                if (totalDecompressed > MaxArchiveDecompressedBytes)
+                    throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
+            }
+
+            return metadata ?? throw new InvalidDataException("Chart archive does not contain a top-level Chart.yaml.");
         }
         catch (InvalidDataException)
         {
@@ -597,10 +632,8 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         }
         catch (Exception ex)
         {
-            throw new InvalidDataException("Unable to read Chart.yaml from chart archive.", ex);
+            throw new InvalidDataException("Unable to validate chart archive.", ex);
         }
-
-        throw new InvalidDataException("Chart archive does not contain a top-level Chart.yaml.");
     }
 
     private static byte[] ReadBoundedSync(Stream stream, int maxBytes)

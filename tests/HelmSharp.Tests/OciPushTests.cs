@@ -238,6 +238,35 @@ public sealed class OciPushTests : IDisposable
         Assert.Equal("quoted \"desc\" # inside", configDoc.RootElement.GetProperty("description").GetString());
     }
 
+    [Fact]
+    public async Task OciRegistryClient_PushChartAsync_TruncatedArchiveAfterChartYaml_RejectedBeforeNetworkIo()
+    {
+        await using var registry = LocalPushRegistryServer.Start();
+        var validTgzPath = Path.Combine(_tempDir, "valid-before-truncate.tgz");
+        var extraPayload = new byte[16 * 1024];
+        new Random(7).NextBytes(extraPayload);
+        CreateCustomChartArchive(
+            validTgzPath,
+            "corruptchart",
+            "apiVersion: v2\nname: corruptchart\nversion: 1.0.0\n",
+            extraPayload);
+
+        // Truncate the archive mid-way through the second entry after Chart.yaml.
+        var fullBytes = await File.ReadAllBytesAsync(validTgzPath);
+        var truncatedTgzPath = Path.Combine(_tempDir, "truncated.tgz");
+        await File.WriteAllBytesAsync(truncatedTgzPath, fullBytes[..(fullBytes.Length / 2)]);
+
+        var transportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false };
+        using var client = new OciRegistryClient(transportOptions);
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => client.PushChartAsync($"oci://{registry.Authority}/team/corruptchart:1.0.0", truncatedTgzPath));
+
+        Assert.Equal(0, registry.BlobUploadPutCount);
+        Assert.Equal(0, registry.ManifestPutCount);
+        Assert.Null(registry.GetManifest("team/corruptchart", "1.0.0"));
+    }
+
     private static void CreateCustomChartArchive(string outputPath, string chartDir, string chartYaml, byte[]? extraPayload = null)
     {
         using var fileStream = File.Create(outputPath);
