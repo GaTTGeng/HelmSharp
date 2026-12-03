@@ -19,7 +19,14 @@ internal static class OciChartContentValidator
     internal sealed record Manifest(Descriptor Config, Descriptor Chart, Descriptor? Provenance);
     internal sealed record Content(string Name, string Version, byte[] Chart, byte[]? Provenance);
 
-    internal static async Task<Manifest> ReadManifestAsync(Stream stream, string? expectedDigest, CancellationToken cancellationToken)
+    internal static Task<Manifest> ReadManifestAsync(Stream stream, string? expectedDigest, CancellationToken cancellationToken)
+        => ReadManifestAsync(stream, expectedDigest, responseContentType: null, cancellationToken);
+
+    internal static async Task<Manifest> ReadManifestAsync(
+        Stream stream,
+        string? expectedDigest,
+        string? responseContentType,
+        CancellationToken cancellationToken)
     {
         var bytes = await ReadBoundedAsync(stream, MetadataLimit, cancellationToken);
         if (expectedDigest is not null)
@@ -28,8 +35,20 @@ internal static class OciChartContentValidator
         {
             using var json = JsonDocument.Parse(bytes);
             var root = json.RootElement;
-            if (root.GetProperty("schemaVersion").GetInt32() != 2 || root.GetProperty("mediaType").GetString() != ManifestType)
+            if (root.GetProperty("schemaVersion").GetInt32() != 2)
                 throw Invalid();
+
+            if (root.TryGetProperty("mediaType", out var mediaTypeElement))
+            {
+                if (mediaTypeElement.GetString() != ManifestType)
+                    throw Invalid();
+            }
+            else if (responseContentType is not null &&
+                     !string.Equals(responseContentType, ManifestType, StringComparison.Ordinal))
+            {
+                throw Invalid();
+            }
+
             var config = ParseDescriptor(root.GetProperty("config"), ConfigType, MetadataLimit);
             Descriptor? chart = null, provenance = null;
             foreach (var layer in root.GetProperty("layers").EnumerateArray())

@@ -216,6 +216,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             manifest = await OciChartContentValidator.ReadManifestAsync(
                 manifestResponse.Content,
                 parsed.Digest,
+                manifestResponse.ContentType,
                 cancellationToken).ConfigureAwait(false);
         }
 
