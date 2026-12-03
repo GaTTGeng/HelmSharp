@@ -1,0 +1,548 @@
+namespace HelmSharp.ApiIndex.Tests;
+
+public sealed class RoslynLanguageConstructFixturesTests
+{
+    [Fact]
+    public void NamespacesAndAccessibility_IncludesOnlyPubliclyConsumableTypesAndMembers()
+    {
+        const string source = """
+            public class GlobalPublicType
+            {
+                public int Value { get; }
+            }
+
+            namespace Sample.Alpha
+            {
+                public class UnsealedService
+                {
+                    public void PublicMethod() { }
+                    protected void ProtectedMethod() { }
+                    protected internal void ProtectedInternalMethod() { }
+                    internal void InternalMethod() { }
+                    private protected void PrivateProtectedMethod() { }
+                    private void PrivateMethod() { }
+                }
+
+                public sealed class SealedService : UnsealedService
+                {
+                    public void SealedPublicMethod() { }
+                    internal void SealedInternalMethod() { }
+                    private void SealedPrivateMethod() { }
+                }
+
+                internal class InternalService
+                {
+                    public void ShouldNotAppear() { }
+                }
+
+                file class FileLocalService
+                {
+                    public void ShouldNotAppear() { }
+                }
+            }
+
+            namespace Sample.Alpha.Beta
+            {
+                public struct ValueHolder
+                {
+                    public int Count { get; init; }
+                    internal int HiddenCount { get; init; }
+                }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        Assert.Equal(
+            ["GlobalPublicType", "Sample.Alpha.SealedService", "Sample.Alpha.UnsealedService", "Sample.Alpha.Beta.ValueHolder"],
+            inventory.Types.Select(t => t.FullName).ToArray());
+
+        var globalType = Assert.Single(inventory.Types, t => t.FullName == "GlobalPublicType");
+        Assert.Equal(string.Empty, globalType.Namespace);
+
+        var unsealed = Assert.Single(inventory.Types, t => t.FullName == "Sample.Alpha.UnsealedService");
+        Assert.Equal(
+            ["ProtectedInternalMethod", "ProtectedMethod", "PublicMethod"],
+            unsealed.Members.Select(m => m.Name).ToArray());
+        Assert.Equal(ApiAccessibility.ProtectedInternal, unsealed.Members.Single(m => m.Name == "ProtectedInternalMethod").Accessibility);
+        Assert.Equal(ApiAccessibility.Protected, unsealed.Members.Single(m => m.Name == "ProtectedMethod").Accessibility);
+        Assert.Equal(ApiAccessibility.Public, unsealed.Members.Single(m => m.Name == "PublicMethod").Accessibility);
+
+        var sealedType = Assert.Single(inventory.Types, t => t.FullName == "Sample.Alpha.SealedService");
+        Assert.Equal(["SealedPublicMethod"], sealedType.Members.Select(m => m.Name).ToArray());
+
+        var structType = Assert.Single(inventory.Types, t => t.FullName == "Sample.Alpha.Beta.ValueHolder");
+        Assert.Equal("Sample.Alpha.Beta", structType.Namespace);
+        Assert.Equal(ApiTypeKind.Struct, structType.Kind);
+        Assert.Equal(["Count"], structType.Members.Select(m => m.Name).ToArray());
+    }
+
+    [Fact]
+    public void NestedTypes_RespectContainingTypeAccessibilityAndSealedness()
+    {
+        const string source = """
+            namespace Sample.Nesting;
+
+            public class OuterUnsealed
+            {
+                public class PublicNested
+                {
+                    public enum DeepEnum { First, Second }
+                }
+
+                protected class ProtectedNested
+                {
+                    public int Code => 1;
+                }
+
+                protected internal class ProtectedInternalNested { }
+                internal class InternalNested { public int X => 1; }
+                private protected class PrivateProtectedNested { public int X => 1; }
+                private class PrivateNested { public int X => 1; }
+            }
+
+            public sealed class OuterSealed
+            {
+                public class AllowedNested { }
+                internal class ExcludedNested { }
+            }
+
+            internal class InternalOuter
+            {
+                public class PublicInsideInternal
+                {
+                    public void InvisibleToExternalCallers() { }
+                }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        Assert.Equal(
+            [
+                "Sample.Nesting.OuterSealed",
+                "Sample.Nesting.OuterSealed.AllowedNested",
+                "Sample.Nesting.OuterUnsealed",
+                "Sample.Nesting.OuterUnsealed.ProtectedInternalNested",
+                "Sample.Nesting.OuterUnsealed.ProtectedNested",
+                "Sample.Nesting.OuterUnsealed.PublicNested",
+                "Sample.Nesting.OuterUnsealed.PublicNested.DeepEnum"
+            ],
+            inventory.Types.Select(t => t.FullName).ToArray());
+
+        var deepEnum = Assert.Single(inventory.Types, t => t.FullName == "Sample.Nesting.OuterUnsealed.PublicNested.DeepEnum");
+        Assert.Equal("OuterUnsealed.PublicNested.DeepEnum", deepEnum.Name);
+        Assert.Equal(["First", "Second"], deepEnum.Members.Select(m => m.Name).ToArray());
+    }
+
+    [Fact]
+    public void Generics_PreservesTypeParametersVarianceAndConstraints()
+    {
+        const string source = """
+            using System;
+
+            namespace Sample.Generics;
+
+            public interface IMapper<in TSource, out TResult>
+                where TSource : class?
+                where TResult : notnull
+            {
+                TResult Map(TSource source);
+            }
+
+            public sealed class Repository<TKey, TEntity>
+                where TKey : unmanaged, IEquatable<TKey>
+                where TEntity : class, new()
+            {
+                public TEntity Create<TContext>(TKey key, TContext context)
+                    where TContext : struct
+                    => new();
+            }
+
+            public delegate TOut Transformer<in TIn, out TOut>(TIn input) where TIn : notnull;
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        var mapper = Assert.Single(inventory.Types, t => t.Name.StartsWith("IMapper<", StringComparison.Ordinal));
+        Assert.Equal(ApiTypeKind.Interface, mapper.Kind);
+        Assert.Equal("public interface IMapper<in TSource, out TResult> where TSource : class? where TResult : notnull", mapper.Signature);
+        Assert.Equal(2, mapper.TypeParameters.Count);
+        Assert.Equal(ApiVariance.In, mapper.TypeParameters[0].Variance);
+        Assert.Equal(["class?"], mapper.TypeParameters[0].Constraints);
+        Assert.Equal(ApiVariance.Out, mapper.TypeParameters[1].Variance);
+        Assert.Equal(["notnull"], mapper.TypeParameters[1].Constraints);
+
+        var repo = Assert.Single(inventory.Types, t => t.Name.StartsWith("Repository<", StringComparison.Ordinal));
+        Assert.Equal(
+            "public sealed class Repository<TKey, TEntity> where TKey : unmanaged, IEquatable<TKey> where TEntity : class, new()",
+            repo.Signature);
+
+        var createMethod = Assert.Single(repo.Members, m => m.Name == "Create");
+        Assert.Equal(
+            "public TEntity Create<TContext>(TKey key, TContext context) where TContext : struct",
+            createMethod.Signature);
+
+        var del = Assert.Single(inventory.Types, t => t.Kind == ApiTypeKind.Delegate);
+        Assert.Equal("public delegate TOut Transformer<in TIn, out TOut>(TIn input) where TIn : notnull", del.Signature);
+    }
+
+    [Fact]
+    public void Records_IncludesPrimaryConstructorAndPositionalPropertiesAndExcludesSynthesizedBoilerplate()
+    {
+        const string source = """
+            namespace Sample.Records;
+
+            public record ReleaseSummary(string Name, int Revision)
+            {
+                public override string ToString() => $"{Name}:{Revision}";
+                public bool IsFirst => Revision == 1;
+            }
+
+            public readonly record struct ChartCoordinate(string Name, string Version);
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        var summary = Assert.Single(inventory.Types, t => t.Name == "ReleaseSummary");
+        Assert.Equal(ApiTypeKind.RecordClass, summary.Kind);
+        Assert.Equal("public record ReleaseSummary", summary.Signature);
+
+        // Primary constructor, positional properties, explicit property, and explicit ToString override are included.
+        Assert.Contains(summary.Members, m => m.Kind == ApiMemberKind.Constructor && m.Signature == "public ReleaseSummary(string Name, int Revision)");
+        Assert.Contains(summary.Members, m => m.Kind == ApiMemberKind.Property && m.Name == "Name");
+        Assert.Contains(summary.Members, m => m.Kind == ApiMemberKind.Property && m.Name == "Revision");
+        Assert.Contains(summary.Members, m => m.Kind == ApiMemberKind.Property && m.Name == "IsFirst");
+        Assert.Contains(summary.Members, m => m.Kind == ApiMemberKind.Method && m.Name == "ToString" && m.IsOverride);
+
+        // Synthesized record boilerplate is excluded.
+        Assert.DoesNotContain(summary.Members, m => m.Name is "<Clone>$" or "EqualityContract" or "PrintMembers" or "Equals" or "GetHashCode" or "Deconstruct");
+        Assert.DoesNotContain(summary.Members, m => m.Kind == ApiMemberKind.Operator);
+
+        var coord = Assert.Single(inventory.Types, t => t.Name == "ChartCoordinate");
+        Assert.Equal(ApiTypeKind.RecordStruct, coord.Kind);
+        Assert.True(coord.IsReadOnly);
+        Assert.Equal("public readonly record struct ChartCoordinate", coord.Signature);
+        Assert.Contains(coord.Members, m => m.Kind == ApiMemberKind.Constructor && m.Signature == "public ChartCoordinate(string Name, string Version)");
+        Assert.Contains(coord.Members, m => m.Name == "Name");
+        Assert.Contains(coord.Members, m => m.Name == "Version");
+    }
+
+    [Fact]
+    public void Enums_CapturesUnderlyingTypeValuesAndExcludesSyntheticValueField()
+    {
+        const string source = """
+            using System;
+
+            namespace Sample.Enums;
+
+            [Flags]
+            public enum SyncFlags : byte
+            {
+                None = 0,
+                CreateNamespace = 1,
+                Atomic = 2
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        var syncFlags = Assert.Single(inventory.Types);
+        Assert.Equal(ApiTypeKind.Enum, syncFlags.Kind);
+        Assert.Equal("byte", syncFlags.EnumUnderlyingType);
+        Assert.Equal("public enum SyncFlags : byte", syncFlags.Signature);
+
+        Assert.Equal(
+            ["Atomic = 2", "CreateNamespace = 1", "None = 0"],
+            syncFlags.Members.Select(m => m.Signature).ToArray());
+
+        Assert.DoesNotContain(syncFlags.Members, m => m.Name == "value__");
+    }
+
+    [Fact]
+    public void Interfaces_CapturesInheritanceDefaultAndStaticAbstractMembers()
+    {
+        const string source = """
+            using System;
+
+            namespace Sample.Interfaces;
+
+            public interface IBaseStore
+            {
+                string Scope { get; }
+                event EventHandler? Changed;
+            }
+
+            public interface IVersionedStore : IBaseStore
+            {
+                static abstract string DefaultScope { get; }
+                static virtual int MaxRetries => 3;
+                string GetLabel() => Scope;
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        var derived = Assert.Single(inventory.Types, t => t.Name == "IVersionedStore");
+        Assert.Equal(ApiTypeKind.Interface, derived.Kind);
+        Assert.Equal("public interface IVersionedStore : IBaseStore", derived.Signature);
+        Assert.Equal(["Sample.Interfaces.IBaseStore"], derived.Interfaces);
+
+        Assert.Contains(derived.Members, m => m.Signature == "public static abstract string DefaultScope { get; }");
+        Assert.Contains(derived.Members, m => m.Signature == "public static virtual int MaxRetries { get; }");
+        Assert.Contains(derived.Members, m => m.Signature == "public string GetLabel()");
+    }
+
+    [Fact]
+    public void Overloads_PreservesAllConstructorMethodGenericAndIndexerOverloads()
+    {
+        const string source = """
+            namespace Sample.Overloads;
+
+            public sealed class Parser
+            {
+                public Parser() { }
+                public Parser(string source) { }
+
+                public string this[int index] => string.Empty;
+                public string this[string key] => key;
+
+                public bool TryParse(string input, out int value) { value = 0; return false; }
+                public bool TryParse(string input, ref int value, in int fallback, params string[] tags) => false;
+                public T Parse<T>(string input, T? defaultValue = default) => defaultValue!;
+                public string Parse(string input, bool trim = true) => input;
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+        var parser = Assert.Single(inventory.Types);
+
+        var ctors = parser.Members.Where(m => m.Kind == ApiMemberKind.Constructor).Select(m => m.Signature).ToArray();
+        Assert.Equal(["public Parser()", "public Parser(string source)"], ctors);
+
+        var indexers = parser.Members.Where(m => m.Kind == ApiMemberKind.Indexer).Select(m => m.Signature).ToArray();
+        Assert.Equal(
+            ["public string this[int index] { get; }", "public string this[string key] { get; }"],
+            indexers);
+
+        var methods = parser.Members.Where(m => m.Kind == ApiMemberKind.Method).Select(m => m.Signature).ToArray();
+        Assert.Equal(
+            [
+                "public T Parse<T>(string input, T? defaultValue = default)",
+                "public string Parse(string input, bool trim = true)",
+                "public bool TryParse(string input, out int value)",
+                "public bool TryParse(string input, ref int value, in int fallback, params string[] tags)"
+            ],
+            methods);
+    }
+
+    [Fact]
+    public void Inheritance_TracksBaseTypeOverridesSealedProtectionAndExcludesInternalInterfaces()
+    {
+        const string source = """
+            namespace Sample.Inheritance;
+
+            public interface IPublicContract
+            {
+                string Tag { get; }
+            }
+
+            internal interface IInternalContract
+            {
+                void InternalOperation();
+            }
+
+            public abstract class PublicBase
+            {
+                public abstract string Describe();
+                public virtual int Priority => 0;
+                protected virtual void OnInitialized() { }
+            }
+
+            public class PublicDerived : PublicBase, IPublicContract, IInternalContract
+            {
+                public sealed override string Describe() => "derived";
+                public override int Priority => 10;
+                protected override void OnInitialized() { }
+                public string Tag => "public";
+                void IInternalContract.InternalOperation() { }
+            }
+
+            public sealed class SealedDerived : PublicBase
+            {
+                public override string Describe() => "sealed";
+                protected override void OnInitialized() { }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        Assert.DoesNotContain(inventory.Types, t => t.Name == "IInternalContract");
+
+        var derived = Assert.Single(inventory.Types, t => t.Name == "PublicDerived");
+        Assert.Equal("Sample.Inheritance.PublicBase", derived.BaseType);
+        Assert.Equal(["Sample.Inheritance.IPublicContract"], derived.Interfaces);
+        Assert.Equal("public class PublicDerived : PublicBase, IPublicContract", derived.Signature);
+
+        var describe = Assert.Single(derived.Members, m => m.Name == "Describe");
+        Assert.True(describe.IsOverride);
+        Assert.True(describe.IsSealed);
+        Assert.Equal("M:Sample.Inheritance.PublicBase.Describe", describe.OverriddenMemberId);
+        Assert.Equal("public sealed override string Describe()", describe.Signature);
+
+        // Unsealed derived class retains protected override.
+        Assert.Contains(derived.Members, m => m.Name == "OnInitialized" && m.Accessibility == ApiAccessibility.Protected);
+        // Explicit implementation of internal interface is excluded.
+        Assert.DoesNotContain(derived.Members, m => m.Name.Contains("InternalOperation", StringComparison.Ordinal));
+
+        // Sealed derived class excludes protected override because no external type can subclass it.
+        var sealedDerived = Assert.Single(inventory.Types, t => t.Name == "SealedDerived");
+        Assert.Equal(["Describe"], sealedDerived.Members.Select(m => m.Name).ToArray());
+    }
+
+    [Fact]
+    public void ExtensionMethods_CapturesExtensionFlagReceiverTypeAndSignature()
+    {
+        const string source = """
+            using System.Collections.Generic;
+
+            namespace Sample.Extensions;
+
+            public static class StringAndSequenceExtensions
+            {
+                public static bool IsBlank(this string? value) => string.IsNullOrWhiteSpace(value);
+                public static IReadOnlyList<T> Materialize<T>(this IEnumerable<T> source) => new List<T>(source);
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        var extClass = Assert.Single(inventory.Types);
+        Assert.True(extClass.IsStatic);
+        Assert.Equal("public static class StringAndSequenceExtensions", extClass.Signature);
+
+        var isBlank = Assert.Single(extClass.Members, m => m.Name == "IsBlank");
+        Assert.True(isBlank.IsExtensionMethod);
+        Assert.Equal("string?", isBlank.ExtendedType);
+        Assert.Equal("public static bool IsBlank(this string? value)", isBlank.Signature);
+
+        var materialize = Assert.Single(extClass.Members, m => m.Name == "Materialize");
+        Assert.True(materialize.IsExtensionMethod);
+        Assert.Equal("IEnumerable<T>", materialize.ExtendedType);
+        Assert.Equal("public static IReadOnlyList<T> Materialize<T>(this IEnumerable<T> source)", materialize.Signature);
+    }
+
+    [Fact]
+    public void PropertiesEventsAndNullability_PreservesAccessorAccessibilityAndNullableAnnotations()
+    {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+
+            namespace Sample.Members;
+
+            public class ObservableConfig
+            {
+                public required string Endpoint { get; init; }
+                public string? OptionalToken { get; private set; }
+                public int RetryLimit { get; protected set; }
+                public Dictionary<string, IReadOnlyList<string?>?>? Headers { get; set; }
+                public DateTimeOffset? LastUpdatedAt { get; internal set; }
+
+                public event EventHandler<string?>? Updated;
+                public event Action<int>? CustomEvent
+                {
+                    add { }
+                    remove { }
+                }
+
+                public T? FindOrDefault<T>(string? key) => default;
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+        var config = Assert.Single(inventory.Types);
+
+        Assert.Equal(
+            "public required string Endpoint { get; init; }",
+            config.Members.Single(m => m.Name == "Endpoint").Signature);
+
+        // Private setter is omitted from the publicly consumable signature.
+        Assert.Equal(
+            "public string? OptionalToken { get; }",
+            config.Members.Single(m => m.Name == "OptionalToken").Signature);
+
+        // Protected setter on an unsealed class is preserved.
+        Assert.Equal(
+            "public int RetryLimit { get; protected set; }",
+            config.Members.Single(m => m.Name == "RetryLimit").Signature);
+
+        // Internal setter is omitted.
+        Assert.Equal(
+            "public DateTimeOffset? LastUpdatedAt { get; }",
+            config.Members.Single(m => m.Name == "LastUpdatedAt").Signature);
+
+        // Deep nested nullable reference type annotations are preserved.
+        Assert.Equal(
+            "public Dictionary<string, IReadOnlyList<string?>?>? Headers { get; set; }",
+            config.Members.Single(m => m.Name == "Headers").Signature);
+
+        Assert.Equal(
+            "public event EventHandler<string?>? Updated",
+            config.Members.Single(m => m.Name == "Updated").Signature);
+
+        Assert.Equal(
+            "public event Action<int>? CustomEvent",
+            config.Members.Single(m => m.Name == "CustomEvent").Signature);
+
+        Assert.Equal(
+            "public T? FindOrDefault<T>(string? key)",
+            config.Members.Single(m => m.Name == "FindOrDefault").Signature);
+    }
+
+    [Fact]
+    public void XmlDocumentation_ParsesAuthoredTagsAndLeavesMissingDocsNull()
+    {
+        const string source = """
+            using System;
+
+            namespace Sample.Docs;
+
+            /// <summary>
+            /// Documented service for <see cref="Execute{T}(string)"/>.
+            /// </summary>
+            /// <remarks>Thread-safe after construction.</remarks>
+            public sealed class DocumentedService
+            {
+                /// <summary>Executes <paramref name="command"/>.</summary>
+                /// <typeparam name="T">The result type.</typeparam>
+                /// <param name="command">The command name.</param>
+                /// <returns>A default <typeparamref name="T"/> value.</returns>
+                /// <exception cref="ArgumentNullException">Thrown when <paramref name="command"/> is <see langword="null"/>.</exception>
+                public T? Execute<T>(string command) => default;
+
+                public void Undocumented() { }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+        var service = Assert.Single(inventory.Types);
+
+        Assert.NotNull(service.XmlDocumentation);
+        Assert.Equal("Documented service for Sample.Docs.DocumentedService.Execute``1(System.String).", service.XmlDocumentation!.Summary);
+        Assert.Equal("Thread-safe after construction.", service.XmlDocumentation.Remarks);
+
+        var execute = service.Members.Single(m => m.Name == "Execute");
+        Assert.NotNull(execute.XmlDocumentation);
+        Assert.Equal("Executes command.", execute.XmlDocumentation!.Summary);
+        Assert.Equal("A default T value.", execute.XmlDocumentation.Returns);
+        Assert.Equal([new ApiNamedDocumentation("T", "The result type.")], execute.XmlDocumentation.TypeParameters);
+        Assert.Equal([new ApiNamedDocumentation("command", "The command name.")], execute.XmlDocumentation.Parameters);
+        Assert.Equal(
+            [new ApiExceptionDocumentation("System.ArgumentNullException", "Thrown when command is null.")],
+            execute.XmlDocumentation.Exceptions);
+
+        var undocumented = service.Members.Single(m => m.Name == "Undocumented");
+        Assert.Null(undocumented.XmlDocumentation);
+    }
+}

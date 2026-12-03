@@ -1,0 +1,816 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.CodeAnalysis;
+
+namespace HelmSharp.ApiIndex;
+
+/// <summary>
+/// Formats Roslyn symbols into canonical, deterministic C# signatures preserving generics,
+/// constraints, nullability annotations, modifiers, and publicly consumable accessors.
+/// </summary>
+internal static class RoslynSymbolFormatter
+{
+    public static readonly SymbolDisplayFormat ShortTypeFormat = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypes,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions:
+            SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers |
+            SymbolDisplayMiscellaneousOptions.UseSpecialTypes |
+            SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier |
+            SymbolDisplayMiscellaneousOptions.UseErrorTypeSymbolName);
+
+    public static readonly SymbolDisplayFormat QualifiedTypeFormat = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions:
+            SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers |
+            SymbolDisplayMiscellaneousOptions.UseSpecialTypes |
+            SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier |
+            SymbolDisplayMiscellaneousOptions.UseErrorTypeSymbolName);
+
+    public static string FormatTypeReference(ITypeSymbol type)
+    {
+        return type.ToDisplayString(ShortTypeFormat);
+    }
+
+    public static string FormatQualifiedTypeReference(ITypeSymbol type)
+    {
+        return type.ToDisplayString(QualifiedTypeFormat);
+    }
+
+    public static string FormatAccessibility(ApiAccessibility accessibility) => accessibility switch
+    {
+        ApiAccessibility.Public => "public",
+        ApiAccessibility.Protected => "protected",
+        ApiAccessibility.ProtectedInternal => "protected internal",
+        _ => throw new ArgumentOutOfRangeException(nameof(accessibility), accessibility, null)
+    };
+
+    public static IReadOnlyList<ApiTypeParameter> ExtractTypeParameters(IReadOnlyList<ITypeParameterSymbol> typeParameters)
+    {
+        if (typeParameters.Count == 0)
+        {
+            return Array.Empty<ApiTypeParameter>();
+        }
+
+        var list = new List<ApiTypeParameter>(typeParameters.Count);
+        foreach (var tp in typeParameters)
+        {
+            var variance = tp.Variance switch
+            {
+                VarianceKind.In => ApiVariance.In,
+                VarianceKind.Out => ApiVariance.Out,
+                _ => ApiVariance.None
+            };
+
+            list.Add(new ApiTypeParameter(tp.Name, variance, ExtractConstraints(tp)));
+        }
+
+        return list;
+    }
+
+    public static IReadOnlyList<string> ExtractConstraints(ITypeParameterSymbol tp)
+    {
+        var constraints = new List<string>();
+
+        if (tp.HasUnmanagedTypeConstraint)
+        {
+            constraints.Add("unmanaged");
+        }
+        else if (tp.HasValueTypeConstraint)
+        {
+            constraints.Add("struct");
+        }
+        else if (tp.HasReferenceTypeConstraint)
+        {
+            constraints.Add(tp.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated
+                ? "class?"
+                : "class");
+        }
+        else if (tp.HasNotNullConstraint)
+        {
+            constraints.Add("notnull");
+        }
+
+        foreach (var constraintType in tp.ConstraintTypes)
+        {
+            constraints.Add(FormatTypeReference(constraintType));
+        }
+
+        if (tp.HasConstructorConstraint)
+        {
+            constraints.Add("new()");
+        }
+
+        if (tp.AllowsRefLikeType)
+        {
+            constraints.Add("allows ref struct");
+        }
+
+        return constraints;
+    }
+
+    public static string FormatTypeSignature(
+        INamedTypeSymbol type,
+        ApiTypeKind kind,
+        ApiAccessibility accessibility,
+        string? baseTypeShort,
+        IReadOnlyList<string> interfacesShort,
+        string? enumUnderlyingType)
+    {
+        if (kind == ApiTypeKind.Delegate)
+        {
+            return FormatDelegateSignature(type, accessibility);
+        }
+
+        var sb = new StringBuilder();
+        sb.Append(FormatAccessibility(accessibility));
+        sb.Append(' ');
+
+        if (type.IsStatic)
+        {
+            sb.Append("static ");
+        }
+        else
+        {
+            if (type.IsAbstract && kind is ApiTypeKind.Class or ApiTypeKind.RecordClass)
+            {
+                sb.Append("abstract ");
+            }
+
+            if (type.IsSealed && kind is ApiTypeKind.Class or ApiTypeKind.RecordClass)
+            {
+                sb.Append("sealed ");
+            }
+        }
+
+        if (type.IsReadOnly && kind is ApiTypeKind.Struct or ApiTypeKind.RecordStruct)
+        {
+            sb.Append("readonly ");
+        }
+
+        if (type.IsRefLikeType)
+        {
+            sb.Append("ref ");
+        }
+
+        sb.Append(kind switch
+        {
+            ApiTypeKind.Class => "class",
+            ApiTypeKind.RecordClass => "record",
+            ApiTypeKind.Struct => "struct",
+            ApiTypeKind.RecordStruct => "record struct",
+            ApiTypeKind.Interface => "interface",
+            ApiTypeKind.Enum => "enum",
+            _ => "class"
+        });
+
+        sb.Append(' ');
+        sb.Append(FormatTypeDisplayName(type));
+
+        if (kind == ApiTypeKind.Enum)
+        {
+            if (!string.IsNullOrEmpty(enumUnderlyingType) && !string.Equals(enumUnderlyingType, "int", StringComparison.Ordinal))
+            {
+                sb.Append(" : ");
+                sb.Append(enumUnderlyingType);
+            }
+
+            return sb.ToString();
+        }
+
+        var baseList = new List<string>();
+        if (!string.IsNullOrEmpty(baseTypeShort))
+        {
+            baseList.Add(baseTypeShort);
+        }
+
+        baseList.AddRange(interfacesShort);
+
+        if (baseList.Count > 0)
+        {
+            sb.Append(" : ");
+            sb.Append(string.Join(", ", baseList));
+        }
+
+        AppendWhereClauses(sb, type.TypeParameters);
+
+        return sb.ToString();
+    }
+
+    private static string FormatDelegateSignature(INamedTypeSymbol type, ApiAccessibility accessibility)
+    {
+        var sb = new StringBuilder();
+        sb.Append(FormatAccessibility(accessibility));
+        sb.Append(" delegate ");
+
+        var invoke = type.DelegateInvokeMethod;
+        if (invoke is not null)
+        {
+            sb.Append(FormatReturnPrefix(invoke));
+            sb.Append(FormatTypeReference(invoke.ReturnType));
+            sb.Append(' ');
+        }
+
+        sb.Append(FormatTypeDisplayName(type));
+        sb.Append('(');
+        if (invoke is not null)
+        {
+            sb.Append(FormatParameterList(invoke.Parameters, isExtensionMethod: false));
+        }
+
+        sb.Append(')');
+        AppendWhereClauses(sb, type.TypeParameters);
+        return sb.ToString();
+    }
+
+    public static string FormatTypeDisplayName(INamedTypeSymbol type)
+    {
+        var sb = new StringBuilder();
+        sb.Append(type.Name);
+        AppendTypeParameterList(sb, type.TypeParameters);
+        return sb.ToString();
+    }
+
+    public static string FormatNestedTypeName(INamedTypeSymbol type)
+    {
+        var parts = new Stack<string>();
+        var current = type;
+        while (current is not null)
+        {
+            parts.Push(FormatTypeDisplayName(current));
+            current = current.ContainingType;
+        }
+
+        return string.Join(".", parts);
+    }
+
+    public static string FormatEnumMemberSignature(IFieldSymbol field)
+    {
+        var value = field.HasConstantValue
+            ? Convert.ToString(field.ConstantValue, CultureInfo.InvariantCulture)
+            : null;
+        return value is null ? field.Name : $"{field.Name} = {value}";
+    }
+
+    public static string FormatFieldSignature(IFieldSymbol field, ApiAccessibility accessibility)
+    {
+        var sb = new StringBuilder();
+        sb.Append(FormatAccessibility(accessibility));
+        sb.Append(' ');
+
+        if (field.IsConst)
+        {
+            sb.Append("const ");
+        }
+        else
+        {
+            if (field.IsStatic)
+            {
+                sb.Append("static ");
+            }
+
+            if (field.IsRequired)
+            {
+                sb.Append("required ");
+            }
+
+            if (field.IsReadOnly)
+            {
+                sb.Append("readonly ");
+            }
+
+            if (field.IsVolatile)
+            {
+                sb.Append("volatile ");
+            }
+        }
+
+        sb.Append(FormatTypeReference(field.Type));
+        sb.Append(' ');
+        sb.Append(field.Name);
+
+        if (field.IsConst && field.HasConstantValue)
+        {
+            var value = FormatConstantValue(field.ConstantValue, field.Type);
+            if (value is not null)
+            {
+                sb.Append(" = ");
+                sb.Append(value);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    public static string FormatPropertySignature(
+        IPropertySymbol property,
+        INamedTypeSymbol owningType,
+        ApiAccessibility accessibility,
+        Func<IMethodSymbol, INamedTypeSymbol, ApiAccessibility?> resolveAccessorAccessibility)
+    {
+        var sb = new StringBuilder();
+
+        var isExplicit = property.ExplicitInterfaceImplementations.Length > 0;
+        if (!isExplicit)
+        {
+            sb.Append(FormatAccessibility(accessibility));
+            sb.Append(' ');
+        }
+
+        AppendMemberModifiers(
+            sb,
+            owningType,
+            property.IsStatic,
+            property.IsAbstract,
+            property.IsVirtual,
+            property.IsOverride,
+            property.IsSealed,
+            isExplicit);
+
+        if (property.IsRequired)
+        {
+            sb.Append("required ");
+        }
+
+        if (property.ReturnsByRefReadonly)
+        {
+            sb.Append("ref readonly ");
+        }
+        else if (property.ReturnsByRef)
+        {
+            sb.Append("ref ");
+        }
+
+        sb.Append(FormatTypeReference(property.Type));
+        sb.Append(' ');
+
+        if (property.IsIndexer)
+        {
+            if (isExplicit)
+            {
+                sb.Append(FormatTypeReference(property.ExplicitInterfaceImplementations[0].ContainingType));
+                sb.Append('.');
+            }
+
+            sb.Append("this[");
+            sb.Append(FormatParameterList(property.Parameters, isExtensionMethod: false));
+            sb.Append(']');
+        }
+        else
+        {
+            if (isExplicit)
+            {
+                sb.Append(FormatTypeReference(property.ExplicitInterfaceImplementations[0].ContainingType));
+                sb.Append('.');
+                sb.Append(property.ExplicitInterfaceImplementations[0].Name);
+            }
+            else
+            {
+                sb.Append(property.Name);
+            }
+        }
+
+        var accessors = new List<string>();
+        if (property.GetMethod is not null)
+        {
+            if (isExplicit)
+            {
+                accessors.Add("get;");
+            }
+            else
+            {
+                var getAcc = resolveAccessorAccessibility(property.GetMethod, owningType);
+                if (getAcc is not null)
+                {
+                    var prefix = getAcc.Value != accessibility ? $"{FormatAccessibility(getAcc.Value)} " : string.Empty;
+                    accessors.Add($"{prefix}get;");
+                }
+            }
+        }
+
+        if (property.SetMethod is not null)
+        {
+            var setterKeyword = property.SetMethod.IsInitOnly ? "init" : "set";
+            if (isExplicit)
+            {
+                accessors.Add($"{setterKeyword};");
+            }
+            else
+            {
+                var setAcc = resolveAccessorAccessibility(property.SetMethod, owningType);
+                if (setAcc is not null)
+                {
+                    var prefix = setAcc.Value != accessibility ? $"{FormatAccessibility(setAcc.Value)} " : string.Empty;
+                    accessors.Add($"{prefix}{setterKeyword};");
+                }
+            }
+        }
+
+        sb.Append(" { ");
+        sb.Append(string.Join(" ", accessors));
+        sb.Append(" }");
+
+        return sb.ToString();
+    }
+
+    public static string FormatEventSignature(IEventSymbol evt, INamedTypeSymbol owningType, ApiAccessibility accessibility)
+    {
+        var sb = new StringBuilder();
+        var isExplicit = evt.ExplicitInterfaceImplementations.Length > 0;
+        if (!isExplicit)
+        {
+            sb.Append(FormatAccessibility(accessibility));
+            sb.Append(' ');
+        }
+
+        AppendMemberModifiers(
+            sb,
+            owningType,
+            evt.IsStatic,
+            evt.IsAbstract,
+            evt.IsVirtual,
+            evt.IsOverride,
+            evt.IsSealed,
+            isExplicit);
+
+        sb.Append("event ");
+        sb.Append(FormatTypeReference(evt.Type));
+        sb.Append(' ');
+
+        if (isExplicit)
+        {
+            sb.Append(FormatTypeReference(evt.ExplicitInterfaceImplementations[0].ContainingType));
+            sb.Append('.');
+            sb.Append(evt.ExplicitInterfaceImplementations[0].Name);
+        }
+        else
+        {
+            sb.Append(evt.Name);
+        }
+
+        return sb.ToString();
+    }
+
+    public static string FormatMethodSignature(IMethodSymbol method, INamedTypeSymbol owningType, ApiAccessibility accessibility)
+    {
+        var sb = new StringBuilder();
+        var isExplicit = method.ExplicitInterfaceImplementations.Length > 0;
+
+        if (!isExplicit)
+        {
+            sb.Append(FormatAccessibility(accessibility));
+            sb.Append(' ');
+        }
+
+        if (method.MethodKind == MethodKind.Constructor)
+        {
+            sb.Append(owningType.Name);
+            sb.Append('(');
+            sb.Append(FormatParameterList(method.Parameters, isExtensionMethod: false));
+            sb.Append(')');
+            return sb.ToString();
+        }
+
+        AppendMemberModifiers(
+            sb,
+            owningType,
+            method.IsStatic,
+            method.IsAbstract,
+            method.IsVirtual,
+            method.IsOverride,
+            method.IsSealed,
+            isExplicit);
+
+        if (method.IsReadOnly && owningType.TypeKind == TypeKind.Struct && !owningType.IsReadOnly)
+        {
+            sb.Append("readonly ");
+        }
+
+        if (method.MethodKind == MethodKind.Conversion)
+        {
+            var convKind = method.Name == "op_Implicit" ? "implicit" : "explicit";
+            sb.Append(convKind);
+            sb.Append(" operator ");
+            sb.Append(FormatTypeReference(method.ReturnType));
+            sb.Append('(');
+            sb.Append(FormatParameterList(method.Parameters, isExtensionMethod: false));
+            sb.Append(')');
+            return sb.ToString();
+        }
+
+        sb.Append(FormatReturnPrefix(method));
+        sb.Append(FormatTypeReference(method.ReturnType));
+        sb.Append(' ');
+
+        if (method.MethodKind == MethodKind.UserDefinedOperator)
+        {
+            sb.Append("operator ");
+            sb.Append(FormatOperatorToken(method.Name));
+        }
+        else if (isExplicit)
+        {
+            var ifaceMethod = method.ExplicitInterfaceImplementations[0];
+            sb.Append(FormatTypeReference(ifaceMethod.ContainingType));
+            sb.Append('.');
+            sb.Append(ifaceMethod.Name);
+            AppendTypeParameterList(sb, method.TypeParameters);
+        }
+        else
+        {
+            sb.Append(method.Name);
+            AppendTypeParameterList(sb, method.TypeParameters);
+        }
+
+        sb.Append('(');
+        sb.Append(FormatParameterList(method.Parameters, method.IsExtensionMethod));
+        sb.Append(')');
+        AppendWhereClauses(sb, method.TypeParameters);
+
+        return sb.ToString();
+    }
+
+    public static string FormatOperatorDisplayName(IMethodSymbol method)
+    {
+        if (method.MethodKind == MethodKind.Conversion)
+        {
+            var convKind = method.Name == "op_Implicit" ? "implicit" : "explicit";
+            return $"{convKind} operator {FormatTypeReference(method.ReturnType)}";
+        }
+
+        return $"operator {FormatOperatorToken(method.Name)}";
+    }
+
+    private static void AppendMemberModifiers(
+        StringBuilder sb,
+        INamedTypeSymbol owningType,
+        bool isStatic,
+        bool isAbstract,
+        bool isVirtual,
+        bool isOverride,
+        bool isSealed,
+        bool isExplicit)
+    {
+        if (isExplicit)
+        {
+            return;
+        }
+
+        if (isStatic)
+        {
+            sb.Append("static ");
+            if (owningType.TypeKind == TypeKind.Interface)
+            {
+                if (isAbstract)
+                {
+                    sb.Append("abstract ");
+                }
+                else if (isVirtual)
+                {
+                    sb.Append("virtual ");
+                }
+            }
+
+            return;
+        }
+
+        if (owningType.TypeKind == TypeKind.Interface)
+        {
+            return;
+        }
+
+        if (isOverride)
+        {
+            if (isSealed)
+            {
+                sb.Append("sealed ");
+            }
+
+            sb.Append("override ");
+        }
+        else if (isAbstract)
+        {
+            sb.Append("abstract ");
+        }
+        else if (isVirtual)
+        {
+            sb.Append("virtual ");
+        }
+    }
+
+    private static string FormatReturnPrefix(IMethodSymbol method)
+    {
+        if (method.ReturnsByRefReadonly)
+        {
+            return "ref readonly ";
+        }
+
+        if (method.ReturnsByRef)
+        {
+            return "ref ";
+        }
+
+        return string.Empty;
+    }
+
+    private static void AppendTypeParameterList(StringBuilder sb, IReadOnlyList<ITypeParameterSymbol> typeParameters)
+    {
+        if (typeParameters.Count == 0)
+        {
+            return;
+        }
+
+        sb.Append('<');
+        for (var i = 0; i < typeParameters.Count; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            var tp = typeParameters[i];
+            if (tp.Variance == VarianceKind.In)
+            {
+                sb.Append("in ");
+            }
+            else if (tp.Variance == VarianceKind.Out)
+            {
+                sb.Append("out ");
+            }
+
+            sb.Append(tp.Name);
+        }
+
+        sb.Append('>');
+    }
+
+    private static void AppendWhereClauses(StringBuilder sb, IReadOnlyList<ITypeParameterSymbol> typeParameters)
+    {
+        foreach (var tp in typeParameters)
+        {
+            var constraints = ExtractConstraints(tp);
+            if (constraints.Count == 0)
+            {
+                continue;
+            }
+
+            sb.Append(" where ");
+            sb.Append(tp.Name);
+            sb.Append(" : ");
+            sb.Append(string.Join(", ", constraints));
+        }
+    }
+
+    private static string FormatParameterList(IReadOnlyList<IParameterSymbol> parameters, bool isExtensionMethod)
+    {
+        if (parameters.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>(parameters.Count);
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var p = parameters[i];
+            var sb = new StringBuilder();
+
+            if (isExtensionMethod && i == 0)
+            {
+                sb.Append("this ");
+            }
+
+            if ((p.ScopedKind == ScopedKind.ScopedRef && p.RefKind != RefKind.Out) ||
+                p.ScopedKind == ScopedKind.ScopedValue)
+            {
+                sb.Append("scoped ");
+            }
+
+            switch (p.RefKind)
+            {
+                case RefKind.Ref:
+                    sb.Append("ref ");
+                    break;
+                case RefKind.Out:
+                    sb.Append("out ");
+                    break;
+                case RefKind.In:
+                    sb.Append("in ");
+                    break;
+                case RefKind.RefReadOnlyParameter:
+                    sb.Append("ref readonly ");
+                    break;
+            }
+
+            if (p.IsParams)
+            {
+                sb.Append("params ");
+            }
+
+            sb.Append(FormatTypeReference(p.Type));
+            sb.Append(' ');
+            sb.Append(p.Name);
+
+            if (p.HasExplicitDefaultValue)
+            {
+                sb.Append(" = ");
+                sb.Append(FormatConstantValue(p.ExplicitDefaultValue, p.Type) ?? "default");
+            }
+
+            parts.Add(sb.ToString());
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    private static string? FormatConstantValue(object? value, ITypeSymbol type)
+    {
+        if (value is null)
+        {
+            return (type.IsValueType && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T) ||
+                   (type.TypeKind == TypeKind.TypeParameter && !type.IsReferenceType)
+                ? "default"
+                : "null";
+        }
+
+        if (type.TypeKind == TypeKind.Enum)
+        {
+            if (type is INamedTypeSymbol enumType)
+            {
+                foreach (var member in enumType.GetMembers().OfType<IFieldSymbol>())
+                {
+                    if (member.HasConstantValue && Equals(member.ConstantValue, value))
+                    {
+                        return $"{enumType.Name}.{member.Name}";
+                    }
+                }
+            }
+
+            return Convert.ToString(value, CultureInfo.InvariantCulture);
+        }
+
+        return value switch
+        {
+            bool b => b ? "true" : "false",
+            string s => $"\"{EscapeString(s)}\"",
+            char c => $"'{EscapeChar(c)}'",
+            float f => f.ToString("R", CultureInfo.InvariantCulture) + "f",
+            double d => d.ToString("R", CultureInfo.InvariantCulture),
+            decimal m => m.ToString(CultureInfo.InvariantCulture) + "m",
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.ToString()
+        };
+    }
+
+    private static string EscapeString(string value)
+    {
+        return value
+            .Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal)
+            .Replace("\r", "\\r", StringComparison.Ordinal)
+            .Replace("\n", "\\n", StringComparison.Ordinal)
+            .Replace("\t", "\\t", StringComparison.Ordinal);
+    }
+
+    private static string EscapeChar(char value) => value switch
+    {
+        '\\' => "\\\\",
+        '\'' => "\\'",
+        '\r' => "\\r",
+        '\n' => "\\n",
+        '\t' => "\\t",
+        '\0' => "\\0",
+        _ => value.ToString()
+    };
+
+    private static string FormatOperatorToken(string metadataName) => metadataName switch
+    {
+        "op_Addition" => "+",
+        "op_Subtraction" => "-",
+        "op_Multiply" => "*",
+        "op_Division" => "/",
+        "op_Modulus" => "%",
+        "op_BitwiseAnd" => "&",
+        "op_BitwiseOr" => "|",
+        "op_ExclusiveOr" => "^",
+        "op_LeftShift" => "<<",
+        "op_RightShift" => ">>",
+        "op_UnsignedRightShift" => ">>>",
+        "op_Equality" => "==",
+        "op_Inequality" => "!=",
+        "op_LessThan" => "<",
+        "op_GreaterThan" => ">",
+        "op_LessThanOrEqual" => "<=",
+        "op_GreaterThanOrEqual" => ">=",
+        "op_UnaryPlus" => "+",
+        "op_UnaryNegation" => "-",
+        "op_LogicalNot" => "!",
+        "op_OnesComplement" => "~",
+        "op_Increment" => "++",
+        "op_Decrement" => "--",
+        "op_True" => "true",
+        "op_False" => "false",
+        _ => metadataName
+    };
+}
