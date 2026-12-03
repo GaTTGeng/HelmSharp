@@ -732,12 +732,10 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             throw new InvalidDataException("Invalid Chart.yaml YAML syntax.", ex);
         }
 
+        var resolvedRoot = ResolveYamlMapping(root, maxDepth: 16);
         var fields = new Dictionary<string, object>(StringComparer.Ordinal);
-        foreach (var (keyNode, valueNode) in root.Children)
+        foreach (var (key, valueNode) in resolvedRoot)
         {
-            if (keyNode is not YamlScalarNode { Value: { Length: > 0 } key })
-                continue;
-
             if (key is "name" or "version" or "apiVersion" or "appVersion" or "description" or "type" or "kubeVersion" or "home" or "icon")
             {
                 if (valueNode is YamlScalarNode scalar && !IsYamlNull(scalar) && scalar.Value is not null)
@@ -767,6 +765,50 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         return (name, version, configBytes);
     }
 
+    private static Dictionary<string, YamlNode> ResolveYamlMapping(YamlMappingNode mapping, int maxDepth)
+    {
+        if (maxDepth <= 0)
+            throw new InvalidDataException("Chart.yaml metadata exceeds maximum nesting depth.");
+
+        var result = new Dictionary<string, YamlNode>(StringComparer.Ordinal);
+
+        // Apply merge keys (<<) first so explicit keys always take precedence.
+        foreach (var (keyNode, valueNode) in mapping.Children)
+        {
+            if (keyNode is not YamlScalarNode { Value: "<<" })
+                continue;
+
+            if (valueNode is YamlMappingNode mergeMapping)
+            {
+                foreach (var (k, v) in ResolveYamlMapping(mergeMapping, maxDepth - 1))
+                    result[k] = v;
+            }
+            else if (valueNode is YamlSequenceNode mergeSequence)
+            {
+                foreach (var item in mergeSequence.Children)
+                {
+                    if (item is YamlMappingNode itemMapping)
+                    {
+                        foreach (var (k, v) in ResolveYamlMapping(itemMapping, maxDepth - 1))
+                            result[k] = v;
+                    }
+                }
+            }
+        }
+
+        // Apply explicit keys (highest precedence).
+        foreach (var (keyNode, valueNode) in mapping.Children)
+        {
+            if (keyNode is YamlScalarNode { Value: "<<" })
+                continue;
+
+            if (keyNode is YamlScalarNode { Value: { Length: > 0 } key })
+                result[key] = valueNode;
+        }
+
+        return result;
+    }
+
     private static bool IsYamlNull(YamlScalarNode scalar)
         => scalar.Style == ScalarStyle.Plain &&
            (scalar.Value is null ||
@@ -791,11 +833,8 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
     private static Dictionary<string, object?> ConvertYamlMapping(YamlMappingNode mapping, int maxDepth)
     {
         var result = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var (keyNode, valueNode) in mapping.Children)
-        {
-            if (keyNode is YamlScalarNode { Value: { Length: > 0 } key })
-                result[key] = ConvertYamlNode(valueNode, maxDepth);
-        }
+        foreach (var (key, valueNode) in ResolveYamlMapping(mapping, maxDepth))
+            result[key] = ConvertYamlNode(valueNode, maxDepth);
 
         return result;
     }

@@ -408,6 +408,33 @@ public sealed class OciPushTests : IDisposable
         Assert.NotNull(registry.GetManifest("team/flow-chart", "1.2.3"));
     }
 
+    [Fact]
+    public async Task OciRegistryClient_PushChartAsync_YamlMergeKeys_ResolvedWithExplicitPrecedence()
+    {
+        await using var registry = LocalPushRegistryServer.Start();
+        var tgzPath = Path.Combine(_tempDir, "merged-chart-2.0.0.tgz");
+        CreateCustomChartArchive(
+            tgzPath,
+            "merged-chart",
+            "metadata: &meta\n  name: merged-chart\n  version: 1.0.0\n  description: from-anchor\n<<: *meta\nversion: 2.0.0\n");
+
+        var transportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false };
+        using var client = new OciRegistryClient(transportOptions);
+
+        var result = await client.PushChartAsync($"oci://{registry.Authority}/team/merged-chart", tgzPath);
+
+        Assert.Equal("merged-chart", result.ChartName);
+        Assert.Equal("2.0.0", result.ChartVersion);
+        Assert.Equal($"oci://{registry.Authority}/team/merged-chart:2.0.0", result.Reference);
+
+        var published = registry.GetManifest("team/merged-chart", "2.0.0");
+        Assert.NotNull(published);
+        using var manifestDoc = JsonDocument.Parse(published!.Bytes);
+        var configDigest = manifestDoc.RootElement.GetProperty("config").GetProperty("digest").GetString()!;
+        using var configDoc = JsonDocument.Parse(registry.GetBlob(configDigest)!);
+        Assert.Equal("from-anchor", configDoc.RootElement.GetProperty("description").GetString());
+    }
+
     private static void CreateCustomChartArchive(string outputPath, string chartDir, string chartYaml, byte[]? extraPayload = null)
     {
         using var fileStream = File.Create(outputPath);
