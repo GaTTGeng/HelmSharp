@@ -8,6 +8,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Implement scoped OCI repository tag listing (`IOciRegistryClient.ListTagsAsync`) in `OciRegistryClient` over `OciRegistryTransport` with normalized repository validation, RFC 8288 `Link`-header pagination, cross-repository isolation, cursor loop detection, bounded page/tag limits, and deterministic lexical ordering (#325).
 - Implement Helm OCI chart blob upload (config, chart archive, and optional sibling `.tgz.prov` provenance) and manifest publication in `OciRegistryClient` (`PushAsync`, `PushChartAsync`, `OciChartPushResult`) and `HelmClient.PushAsync`, adding `OciRegistryErrorKind.Conflict` and `OciRegistryErrorKind.UnsupportedMediaType`, digest-based blob deduplication, and explicit registry acknowledgement verification (#324).
 - Add `OciRegistryClient` implementing `IOciRegistryClient.PullAsync` and wire validated OCI tag and digest chart pulls into `HelmChartRepository` and `HelmClient` with atomic staging, partial-output cleanup, `HelmChartArchiveLimits` enforcement, and `OciRegistryTransportOptions` forwarding (#322).
 - Add cancellable OCI registry HTTP and authentication transport (`OciRegistryTransport`, `OciRegistryTransportOptions`, `OciRegistryRequest`, `OciRegistryResponse`, `OciRegistryException`) with Bearer/Basic challenge handling, cross-host redirect credential isolation, TLS/custom CA/mTLS/proxy policy, response byte limits, and redacted error translation (#320).

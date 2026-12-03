@@ -6,7 +6,7 @@
 dotnet add package HelmSharp.Registry --version 2.0.1
 ```
 
-`OciRegistryClient` 实现了 `IOciRegistryClient`，提供凭据登录/登出、经过校验的 OCI Chart 拉取（`PullAsync`）以及 OCI Chart 推送（`PushAsync` / `PushChartAsync`）。`ListTagsAsync` 暂不支持，调用时会明确抛出 `NotSupportedException`。在实现集成前，查看[兼容性边界](../helm-compatibility.md)和[生成的 Registry API](../api/generated/registry.md)。
+`OciRegistryClient` 实现了 `IOciRegistryClient`，提供凭据登录/登出、经过校验的 OCI Chart 拉取（`PullAsync`）、OCI Chart 推送（`PushAsync` / `PushChartAsync`）以及作用域限定的 OCI 标签列举（`ListTagsAsync`）。在实现集成前，查看[兼容性边界](../helm-compatibility.md)和[生成的 Registry API](../api/generated/registry.md)。
 
 OCI Chart 拉取会在发送任何注册表请求前校验引用：接受 `oci://host[:port]/repository/chart`，后面可选 OCI 标签或小写 `sha256`/`sha512` 摘要（标签与摘要不能同时存在）。仓库路径必须为小写，标签须符合 OCI 字符规则。单独传入的版本会将 SemVer 构建元数据中的 `+` 转换为 `_`；若引用中已有标签，版本必须与标签原文一致；摘要引用不能同时指定版本。
 
@@ -16,7 +16,7 @@ OCI Chart 拉取会在发送任何注册表请求前校验引用：接受 `oci:/
 
 - **支持的制品**：OCI Image Manifest v1（`schemaVersion: 2`、`mediaType: application/vnd.oci.image.manifest.v1+json`），包含 Helm Chart 配置（`application/vnd.cncf.helm.config.v1+json`，具有非空 `name` 和 `version`）、恰好一个 Chart 内容层（`application/vnd.cncf.helm.chart.content.v1.tar+gzip`）以及可选的来源证明层（`application/vnd.cncf.helm.chart.provenance.v1.prov`）。标签拉取和摘要拉取（`@sha256:...` / `@sha512:...`）均会在写入磁盘前严格校验精确长度与摘要。
 - **原子暂存与归档安全**：由 Chart 配置派生的归档文件名会在下载 Chart 层前校验路径穿越。`OciRegistryClient.PullAsync` 通过临时文件原子写入 `.tgz`（存在时同步写入 `.tgz.prov`），失败或取消时清理所有半成品。`HelmChartRepository` 与 `HelmClient` 还会复用 `HelmChartArchiveLimits`（下载前检查压缩大小，解压时检查总大小、单条目大小、条目数与压缩比）及 `HelmArchivePath` 路径穿越检查，确保恶意归档或解压炸弹不会落盘或逃逸目标目录。
-- **不支持的拉取情况**：OCI Image Index / 多制品清单、Docker v2 schema 2 清单、未知或重复层、缺失或非法的配置元数据以及 OCI 标签列举（`ListTagsAsync`）均会明确拒绝。
+- **不支持的拉取情况**：OCI Image Index / 多制品清单、Docker v2 schema 2 清单、未知或重复层以及缺失或非法的配置元数据均会明确拒绝。
 
 ## OCI Chart 推送
 
@@ -24,6 +24,13 @@ OCI Chart 拉取会在发送任何注册表请求前校验引用：接受 `oci:/
 
 - **上传格式与确认要求**：在发起网络 I/O 前校验目标 `oci://` 引用（拒绝摘要目标、非法引用及损坏归档），依次上传 Helm Chart 配置 blob（`application/vnd.cncf.helm.config.v1+json`）、Chart 归档层（`application/vnd.cncf.helm.chart.content.v1.tar+gzip`）及可选同级 `.tgz.prov` 来源证明层（`application/vnd.cncf.helm.chart.provenance.v1.prov`），最后发布 OCI Image Manifest v1（`application/vnd.oci.image.manifest.v1+json`）。仅当注册表明确确认清单发布（`201 Created` 或 `200 OK`）且返回的 `Docker-Content-Digest`（若存在）与上传摘要一致时才视为成功，并通过 `OciChartPushResult` 返回发布标签引用、清单摘要及不可变摘要引用（`oci://host/repo@sha256:...`）。`HelmClient.PushAsync` 会将 Chart 目录打包至临时目录并在结束后清理，绝不会在仅完成本地打包时报告成功。
 - **幂等性与标签替换策略**：Blob 上传按 SHA-256 摘要幂等去重（通过 `HEAD /v2/{repo}/blobs/{digest}` 复用已存在的 blob）。清单 `PUT` 遵循 Helm CLI 与 OCI Distribution Spec 语义：允许替换标签的注册表会就地更新可变标签；遇到不可变标签冲突（`409 Conflict` → `OciRegistryErrorKind.Conflict`）、不支持的媒体类型（`415 Unsupported Media Type` → `OciRegistryErrorKind.UnsupportedMediaType`）、限流（`429`）、认证失败（`401`/`403`）、部分上传失败、跨主机上传 `Location` 或取消操作时均明确失败并输出脱敏诊断信息。
+
+## OCI 标签列举
+
+`OciRegistryClient.ListTagsAsync` 通过 `OciRegistryTransport` 列举规范化 `oci://host[:port]/repository` 引用（不含标签与摘要）的已发布标签：
+
+- **作用域分页与确定性输出**：请求 `GET /v2/{repository}/tags/list`，校验每页 JSON 响应中的 `"name"` 与请求仓库完全匹配且包含合法 OCI 标签名（兼容空数组 `[]` 与 `null`），按 RFC 8288 跟随同源、同协议且同仓库路径的 `Link`（`rel="next"`）分页链接，并返回去重、按字典序确定性排列的完整标签列表。
+- **安全边界与错误处理**：在发起网络 I/O 前拒绝非法引用，拒绝格式错误或跨源/跨仓库的 `Link` 头，检测重复页 URL 与重复 `last` 游标，限制最大页数、最大标签总数及单页响应大小，并安全传播 `OciRegistryException`（`401`/`403`/`404`/`429` 含 `RetryAfter`）与调用方 `CancellationToken` 取消。
 
 ## 注册表凭据解析
 

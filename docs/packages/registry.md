@@ -6,7 +6,7 @@
 dotnet add package HelmSharp.Registry --version 2.0.1
 ```
 
-`OciRegistryClient` implements `IOciRegistryClient` for credential login/logout, validated OCI chart pulls (`PullAsync`), and OCI chart uploads (`PushAsync` / `PushChartAsync`). `ListTagsAsync` is not yet supported and fails explicitly with `NotSupportedException`. Check the [compatibility boundary](../helm-compatibility.md) and the [generated Registry API](../api/generated/registry.md) before building an integration.
+`OciRegistryClient` implements `IOciRegistryClient` for credential login/logout, validated OCI chart pulls (`PullAsync`), OCI chart uploads (`PushAsync` / `PushChartAsync`), and scoped OCI tag listing (`ListTagsAsync`). Check the [compatibility boundary](../helm-compatibility.md) and the [generated Registry API](../api/generated/registry.md) before building an integration.
 
 OCI chart pull validates references before sending any registry request: it accepts `oci://host[:port]/repository/chart` with an optional OCI tag or lowercase `sha256`/`sha512` digest (tags and digests cannot be combined). Repository components must be lowercase; tags use OCI tag characters. A separate version converts SemVer build metadata's `+` to `_`; if a tag is already present in the reference, the version must match it literally, and a version cannot be combined with a digest reference.
 
@@ -16,7 +16,7 @@ OCI chart pull validates references before sending any registry request: it acce
 
 - **Supported artifacts**: OCI Image Manifest v1 (`schemaVersion: 2`, `mediaType: application/vnd.oci.image.manifest.v1+json`) with a Helm chart config (`application/vnd.cncf.helm.config.v1+json` containing non-empty `name` and `version`), exactly one chart layer (`application/vnd.cncf.helm.chart.content.v1.tar+gzip`), and an optional provenance layer (`application/vnd.cncf.helm.chart.provenance.v1.prov`). Both tag pulls and digest pulls (`@sha256:...` / `@sha512:...`) are verified by exact content length and digest before writing output.
 - **Atomic staging and archive safety**: Metadata filenames derived from chart config are validated against path traversal before the chart layer is downloaded. `OciRegistryClient.PullAsync` stages `.tgz` (and `.tgz.prov` when present) via temporary files and cleans up partial output on failure or cancellation. `HelmChartRepository` and `HelmClient` additionally enforce `HelmChartArchiveLimits` (compressed size before download, decompressed size, per-entry size, entry count, and compression ratio) and `HelmArchivePath` zip-slip checks before committing `.tgz` archives or `--untar` extractions.
-- **Unsupported pull cases**: OCI Image Index / multi-artifact manifests, Docker v2 schema 2 manifests, unknown or duplicate layers, missing/invalid config metadata, and OCI tag listing (`ListTagsAsync`) are rejected explicitly.
+- **Unsupported pull cases**: OCI Image Index / multi-artifact manifests, Docker v2 schema 2 manifests, unknown or duplicate layers, and missing/invalid config metadata are rejected explicitly.
 
 ## OCI chart push
 
@@ -24,6 +24,13 @@ OCI chart pull validates references before sending any registry request: it acce
 
 - **Upload format and acknowledgement**: Validates the destination `oci://` reference (rejecting digest targets, malformed references, and invalid archives before network I/O), uploads the Helm chart config blob (`application/vnd.cncf.helm.config.v1+json`), chart archive layer (`application/vnd.cncf.helm.chart.content.v1.tar+gzip`), and optional sibling `.tgz.prov` provenance layer (`application/vnd.cncf.helm.chart.provenance.v1.prov`), and publishes the OCI Image Manifest v1 (`application/vnd.oci.image.manifest.v1+json`). Push succeeds only after the registry acknowledges manifest publication (`201 Created` or `200 OK`) with a matching `Docker-Content-Digest` when reported, returning `OciChartPushResult` with the published tag reference, manifest digest, and immutable resolved digest reference (`oci://host/repo@sha256:...`). `HelmClient.PushAsync` packages chart directories into a temporary directory that is always cleaned up and never reports success after local-only packaging.
 - **Idempotency and tag replacement policy**: Blob uploads are idempotent by SHA-256 digest (`HEAD /v2/{repo}/blobs/{digest}` reuses already-present blobs without re-uploading). Manifest `PUT` follows Helm CLI and OCI Distribution Spec semantics: mutable tags are updated in place when the registry allows replacement, while immutable-tag conflicts (`409 Conflict` → `OciRegistryErrorKind.Conflict`), unsupported media types (`415 Unsupported Media Type` → `OciRegistryErrorKind.UnsupportedMediaType`), rate limits (`429`), authentication failures (`401`/`403`), partial upload failures, foreign upload `Location` headers, and cancellations fail explicitly with redacted diagnostics.
+
+## OCI tag listing
+
+`OciRegistryClient.ListTagsAsync` lists tags for a normalized `oci://host[:port]/repository` reference (without a tag or digest) over `OciRegistryTransport`:
+
+- **Scoped pagination and deterministic output**: Requests `GET /v2/{repository}/tags/list`, validates that every page's JSON `"name"` matches the requested repository and contains valid OCI tag names (accepting empty `[]` and `null` tag lists), follows RFC 8288 `Link` headers with `rel="next"` constrained to the exact same origin, scheme, and repository path, and returns deduplicated tags in deterministic ordinal order.
+- **Safety bounds and error handling**: Rejects malformed references before network I/O, rejects malformed or cross-origin/cross-repository `Link` headers, detects repeated page URLs and repeated `last` cursors, bounds total pages, tag count, and per-page byte size, and propagates `OciRegistryException` (`401`/`403`/`404`/`429` with `RetryAfter`) and caller `CancellationToken` cancellations safely.
 
 ## Registry credential resolution
 

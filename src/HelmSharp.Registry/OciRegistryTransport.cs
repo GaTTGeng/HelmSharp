@@ -59,6 +59,8 @@ public sealed class OciRegistryTransport : IDisposable
 
     internal bool AllowPlainHttp => _options.AllowPlainHttp;
 
+    internal long MaxResponseBytes => _options.MaxResponseBytes;
+
     /// <summary>
     /// Sends an OCI registry request, handling supported authentication challenges, safe redirects,
     /// response byte limits, cancellation, and redacted error translation.

@@ -839,12 +839,420 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         return result;
     }
 
-    /// <inheritdoc />
+    internal const int DefaultMaxTagListPages = 1_000;
+    internal const int DefaultMaxTagListTags = 100_000;
+
+    /// <summary>
+    /// Lists all tags published for a normalized OCI repository over <see cref="OciRegistryTransport"/>
+    /// with bounded <c>Link</c>-header pagination and deterministic lexical ordering.
+    /// </summary>
+    /// <param name="repository">Normalized OCI repository reference (for example, <c>oci://registry.example/team/chart</c>) without a tag or digest.</param>
+    /// <param name="cancellationToken">Token used to cancel tag listing requests.</param>
+    /// <returns>Deduplicated, ordinally sorted tags belonging to the requested repository.</returns>
     public Task<IReadOnlyList<string>> ListTagsAsync(string repository, CancellationToken cancellationToken = default)
+        => ListTagsAsync(repository, DefaultMaxTagListPages, DefaultMaxTagListTags, explicitCredential: null, cancellationToken);
+
+    internal async Task<IReadOnlyList<string>> ListTagsAsync(
+        string repository,
+        int maxPages,
+        int maxTags,
+        RegistryCredential? explicitCredential = null,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(repository);
+        if (maxPages <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxPages), "Maximum tag list pages must be positive.");
+        if (maxTags <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxTags), "Maximum tag count must be positive.");
         cancellationToken.ThrowIfCancellationRequested();
-        throw new NotSupportedException("OCI tag listing is not yet supported.");
+
+        var parsed = ParseRepositoryReference(repository);
+        var expectedPath = $"/v2/{parsed.Repository}/tags/list";
+        var scheme = _transport.AllowPlainHttp ? Uri.UriSchemeHttp : Uri.UriSchemeHttps;
+        var baseUri = new Uri($"{scheme}://{parsed.Registry}{expectedPath}", UriKind.Absolute);
+        var pageMaxBytes = Math.Min(_transport.MaxResponseBytes, OciChartContentValidator.MetadataLimit);
+
+        var tags = new HashSet<string>(StringComparer.Ordinal);
+        var visitedPaths = new HashSet<string>(StringComparer.Ordinal) { expectedPath };
+        var seenLastCursors = new HashSet<string>(StringComparer.Ordinal);
+        var currentPathAndQuery = expectedPath;
+        var pageCount = 0;
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (++pageCount > maxPages)
+                throw new InvalidDataException($"OCI tag listing exceeded the maximum allowed page count ({maxPages}).");
+
+            var request = new OciRegistryRequest(HttpMethod.Get, parsed.Registry, currentPathAndQuery)
+            {
+                AcceptMediaTypes = ["application/json"],
+                ExplicitCredential = explicitCredential,
+                MaxResponseBytes = pageMaxBytes
+            };
+
+            string? nextPathAndQuery;
+            using (var response = await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false))
+            {
+                if (response.StatusCode != HttpStatusCode.OK)
+                {
+                    throw new OciRegistryException(
+                        OciRegistryErrorKind.Unknown,
+                        $"OCI registry returned unexpected HTTP {(int)response.StatusCode} for tag listing.",
+                        response.StatusCode);
+                }
+
+                var payload = await response.ReadContentAsBytesAsync(cancellationToken).ConfigureAwait(false);
+                ParseTagListPage(payload, parsed.Repository, tags, maxTags);
+
+                nextPathAndQuery = ResolveNextTagListLink(
+                    response.LinkHeaders,
+                    baseUri,
+                    expectedPath,
+                    visitedPaths,
+                    seenLastCursors);
+            }
+
+            if (nextPathAndQuery is null)
+                break;
+
+            currentPathAndQuery = nextPathAndQuery;
+        }
+
+        var result = tags.ToArray();
+        Array.Sort(result, StringComparer.Ordinal);
+        return Array.AsReadOnly(result);
+    }
+
+    private static OciChartReference ParseRepositoryReference(string repository)
+    {
+        var parsed = OciChartReference.Parse(repository);
+        if (parsed.Tag is not null || parsed.Digest is not null)
+            throw new ArgumentException("OCI tag listing repository cannot specify a tag or digest.", nameof(repository));
+
+        return parsed;
+    }
+
+    private static void ParseTagListPage(
+        byte[] payload,
+        string expectedRepository,
+        HashSet<string> tags,
+        int maxTags)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(payload);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("OCI tag list response is not valid JSON.", ex);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException("OCI tag list response must be a JSON object.");
+
+            if (!root.TryGetProperty("name", out var nameElement) ||
+                nameElement.ValueKind != JsonValueKind.String ||
+                !string.Equals(nameElement.GetString(), expectedRepository, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("OCI tag list response repository name does not match the requested repository.");
+            }
+
+            if (!root.TryGetProperty("tags", out var tagsElement))
+                throw new InvalidDataException("OCI tag list response is missing the 'tags' field.");
+
+            if (tagsElement.ValueKind == JsonValueKind.Null)
+                return;
+
+            if (tagsElement.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("OCI tag list response 'tags' field must be an array or null.");
+
+            foreach (var entry in tagsElement.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.String)
+                    throw new InvalidDataException("OCI tag list response contains a non-string tag entry.");
+
+                var tag = entry.GetString();
+                if (tag is null || !OciChartReference.IsValidTag(tag))
+                    throw new InvalidDataException("OCI tag list response contains an invalid tag name.");
+
+                if (tags.Add(tag) && tags.Count > maxTags)
+                    throw new InvalidDataException($"OCI tag listing exceeded the maximum allowed tag count ({maxTags}).");
+            }
+        }
+    }
+
+    private static string? ResolveNextTagListLink(
+        IReadOnlyList<string> linkHeaders,
+        Uri baseUri,
+        string expectedPath,
+        HashSet<string> visitedPaths,
+        HashSet<string> seenLastCursors)
+    {
+        if (linkHeaders.Count == 0)
+            return null;
+
+        var nextUriReference = ExtractNextLinkUriReference(linkHeaders);
+        if (nextUriReference is null)
+            return null;
+
+        if (string.IsNullOrWhiteSpace(nextUriReference) ||
+            nextUriReference.StartsWith("//", StringComparison.Ordinal) ||
+            nextUriReference.IndexOfAny(['\\', '#']) >= 0 ||
+            nextUriReference.Any(char.IsControl))
+        {
+            throw new InvalidDataException("OCI tag list response contained a malformed pagination Link target.");
+        }
+
+        Uri resolvedUri;
+        if (nextUriReference.StartsWith('/') || nextUriReference.StartsWith('?'))
+        {
+            if (!Uri.TryCreate(baseUri, nextUriReference, out resolvedUri!))
+                throw new InvalidDataException("OCI tag list response contained a malformed pagination Link target.");
+        }
+        else if (Uri.TryCreate(nextUriReference, UriKind.Absolute, out var absoluteUri) && !absoluteUri.IsFile)
+        {
+            resolvedUri = absoluteUri;
+        }
+        else if (Uri.TryCreate(nextUriReference, UriKind.Relative, out var relativeUri) &&
+                 Uri.TryCreate(baseUri, relativeUri, out var combinedUri))
+        {
+            resolvedUri = combinedUri;
+        }
+        else
+        {
+            throw new InvalidDataException("OCI tag list response contained a malformed pagination Link target.");
+        }
+
+        if (!string.Equals(resolvedUri.Scheme, baseUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(resolvedUri.IdnHost, baseUri.IdnHost, StringComparison.OrdinalIgnoreCase) ||
+            resolvedUri.Port != baseUri.Port ||
+            resolvedUri.UserInfo.Length != 0 ||
+            resolvedUri.Fragment.Length != 0)
+        {
+            throw new InvalidDataException("OCI tag list pagination Link targeted a disallowed origin or scheme.");
+        }
+
+        if (!string.Equals(resolvedUri.AbsolutePath, expectedPath, StringComparison.Ordinal))
+            throw new InvalidDataException("OCI tag list pagination Link targeted a different repository path.");
+
+        var nextPathAndQuery = resolvedUri.PathAndQuery;
+        if (resolvedUri.Query.Length <= 1)
+            throw new InvalidDataException("OCI tag list pagination Link did not advance the pagination cursor.");
+
+        if (!visitedPaths.Add(nextPathAndQuery))
+            throw new InvalidDataException("OCI tag list pagination Link repeated a previously requested page.");
+
+        var lastCursor = ExtractLastCursor(resolvedUri.Query);
+        if (lastCursor is not null && !seenLastCursors.Add(lastCursor))
+            throw new InvalidDataException("OCI tag list pagination Link repeated a previously seen cursor.");
+
+        return nextPathAndQuery;
+    }
+
+    private static string? ExtractNextLinkUriReference(IReadOnlyList<string> linkHeaders)
+    {
+        string? nextUri = null;
+        foreach (var header in linkHeaders)
+        {
+            if (string.IsNullOrWhiteSpace(header) || header.Any(char.IsControl))
+                throw new InvalidDataException("OCI tag list response contained a malformed Link header.");
+
+            var index = 0;
+            while (true)
+            {
+                SkipOptionalWhitespace(header, ref index);
+                if (index >= header.Length || header[index] != '<')
+                    throw new InvalidDataException("OCI tag list response contained a malformed Link header.");
+
+                index++;
+                var uriStart = index;
+                var uriEnd = header.IndexOf('>', uriStart);
+                if (uriEnd < 0)
+                    throw new InvalidDataException("OCI tag list response contained a malformed Link header.");
+
+                var uriReference = header[uriStart..uriEnd].Trim();
+                if (uriReference.Length == 0)
+                    throw new InvalidDataException("OCI tag list response contained an empty Link target.");
+
+                index = uriEnd + 1;
+
+                string? relValue = null;
+                while (true)
+                {
+                    SkipOptionalWhitespace(header, ref index);
+                    if (index >= header.Length || header[index] == ',')
+                        break;
+
+                    if (header[index] != ';')
+                        throw new InvalidDataException("OCI tag list response contained a malformed Link header.");
+
+                    index++;
+                    SkipOptionalWhitespace(header, ref index);
+
+                    var nameStart = index;
+                    while (index < header.Length && IsLinkTokenChar(header[index]))
+                        index++;
+
+                    if (index == nameStart)
+                        throw new InvalidDataException("OCI tag list response contained a malformed Link parameter.");
+
+                    var paramName = header[nameStart..index];
+                    SkipOptionalWhitespace(header, ref index);
+
+                    string? paramValue = null;
+                    if (index < header.Length && header[index] == '=')
+                    {
+                        index++;
+                        SkipOptionalWhitespace(header, ref index);
+                        if (index >= header.Length)
+                            throw new InvalidDataException("OCI tag list response contained a malformed Link parameter.");
+
+                        if (header[index] == '"')
+                        {
+                            index++;
+                            var sb = new StringBuilder();
+                            var closed = false;
+                            while (index < header.Length)
+                            {
+                                var ch = header[index++];
+                                if (ch == '\\')
+                                {
+                                    if (index >= header.Length)
+                                        throw new InvalidDataException("OCI tag list response contained a malformed Link parameter.");
+                                    sb.Append(header[index++]);
+                                }
+                                else if (ch == '"')
+                                {
+                                    closed = true;
+                                    break;
+                                }
+                                else
+                                {
+                                    sb.Append(ch);
+                                }
+                            }
+
+                            if (!closed)
+                                throw new InvalidDataException("OCI tag list response contained an unterminated quoted Link parameter.");
+
+                            paramValue = sb.ToString();
+                        }
+                        else
+                        {
+                            var valueStart = index;
+                            while (index < header.Length && header[index] != ';' && header[index] != ',' && !char.IsWhiteSpace(header[index]))
+                                index++;
+
+                            if (index == valueStart)
+                                throw new InvalidDataException("OCI tag list response contained an empty Link parameter value.");
+
+                            paramValue = header[valueStart..index];
+                        }
+                    }
+
+                    if (string.Equals(paramName, "rel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (paramValue is null)
+                            throw new InvalidDataException("OCI tag list response contained a Link 'rel' parameter without a value.");
+
+                        relValue ??= paramValue;
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(relValue))
+                    throw new InvalidDataException("OCI tag list response contained a Link header without a 'rel' parameter.");
+
+                if (HasNextRelation(relValue))
+                {
+                    if (nextUri is not null)
+                        throw new InvalidDataException("OCI tag list response contained multiple 'next' Link headers.");
+                    nextUri = uriReference;
+                }
+
+                if (index >= header.Length)
+                    break;
+
+                if (header[index] != ',')
+                    throw new InvalidDataException("OCI tag list response contained a malformed Link header.");
+
+                index++;
+            }
+        }
+
+        return nextUri;
+    }
+
+    private static string? ExtractLastCursor(string query)
+    {
+        var trimmed = query.StartsWith('?') ? query[1..] : query;
+        string? lastCursor = null;
+        foreach (var pair in trimmed.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = pair.IndexOf('=');
+            var rawKey = eq >= 0 ? pair[..eq] : pair;
+            string key;
+            try
+            {
+                key = Uri.UnescapeDataString(rawKey);
+            }
+            catch (UriFormatException ex)
+            {
+                throw new InvalidDataException("OCI tag list pagination Link contained a malformed query parameter.", ex);
+            }
+
+            if (!string.Equals(key, "last", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (lastCursor is not null)
+                throw new InvalidDataException("OCI tag list pagination Link contained duplicate 'last' cursors.");
+
+            if (eq < 0)
+                throw new InvalidDataException("OCI tag list pagination Link contained an empty 'last' cursor.");
+
+            string decodedValue;
+            try
+            {
+                decodedValue = Uri.UnescapeDataString(pair[(eq + 1)..]);
+            }
+            catch (UriFormatException ex)
+            {
+                throw new InvalidDataException("OCI tag list pagination Link contained a malformed 'last' cursor.", ex);
+            }
+
+            if (string.IsNullOrEmpty(decodedValue))
+                throw new InvalidDataException("OCI tag list pagination Link contained an empty 'last' cursor.");
+
+            lastCursor = decodedValue;
+        }
+
+        return lastCursor;
+    }
+
+    private static void SkipOptionalWhitespace(string value, ref int index)
+    {
+        while (index < value.Length && (value[index] == ' ' || value[index] == '\t'))
+            index++;
+    }
+
+    private static bool IsLinkTokenChar(char ch)
+        => ch is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9')
+            or '!' or '#' or '$' or '%' or '&' or '\'' or '*' or '+' or '-' or '.' or '^' or '_' or '`' or '|' or '~';
+
+    private static bool HasNextRelation(string relValue)
+    {
+        foreach (var token in relValue.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(token, "next", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>Disposes the underlying transport when owned by this client.</summary>
