@@ -877,11 +877,31 @@ internal static class RoslynSymbolFormatter
                 : $"({enumPrefix}){numericValue}";
         }
 
+        var isBoxedTarget =
+            effectiveType.SpecialType is SpecialType.System_Object or SpecialType.System_ValueType ||
+            effectiveType.TypeKind is TypeKind.Interface or TypeKind.Dynamic;
+
         return value switch
         {
             bool b => b ? "true" : "false",
             string s => $"\"{EscapeString(s)}\"",
             char c => $"'{EscapeChar(c)}'",
+            sbyte sb => isBoxedTarget
+                ? $"(sbyte){sb.ToString(CultureInfo.InvariantCulture)}"
+                : sb.ToString(CultureInfo.InvariantCulture),
+            byte by => isBoxedTarget
+                ? $"(byte){by.ToString(CultureInfo.InvariantCulture)}"
+                : by.ToString(CultureInfo.InvariantCulture),
+            short sh => isBoxedTarget
+                ? $"(short){sh.ToString(CultureInfo.InvariantCulture)}"
+                : sh.ToString(CultureInfo.InvariantCulture),
+            ushort ush => isBoxedTarget
+                ? $"(ushort){ush.ToString(CultureInfo.InvariantCulture)}"
+                : ush.ToString(CultureInfo.InvariantCulture),
+            int i => i.ToString(CultureInfo.InvariantCulture),
+            uint ui => ui.ToString(CultureInfo.InvariantCulture) + "U",
+            long l => l.ToString(CultureInfo.InvariantCulture) + "L",
+            ulong ul => ul.ToString(CultureInfo.InvariantCulture) + "UL",
             float f => float.IsNaN(f) ? "float.NaN"
                 : float.IsPositiveInfinity(f) ? "float.PositiveInfinity"
                 : float.IsNegativeInfinity(f) ? "float.NegativeInfinity"
@@ -889,11 +909,19 @@ internal static class RoslynSymbolFormatter
             double d => double.IsNaN(d) ? "double.NaN"
                 : double.IsPositiveInfinity(d) ? "double.PositiveInfinity"
                 : double.IsNegativeInfinity(d) ? "double.NegativeInfinity"
-                : d.ToString("R", CultureInfo.InvariantCulture),
+                : FormatDoubleLiteral(d, isBoxedTarget),
             decimal m => m.ToString(CultureInfo.InvariantCulture) + "m",
             IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
             _ => value.ToString()
         };
+    }
+
+    private static string FormatDoubleLiteral(double value, bool isBoxedTarget)
+    {
+        var text = value.ToString("R", CultureInfo.InvariantCulture);
+        return isBoxedTarget || (!text.Contains('.') && !text.Contains('E') && !text.Contains('e'))
+            ? text + "d"
+            : text;
     }
 
     private static string EscapeString(string value)

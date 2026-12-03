@@ -310,4 +310,48 @@ public sealed class TargetFrameworkInventoryTests
         Assert.Equal(["net10.0"], concreteOverride.TargetFrameworks);
         Assert.Equal("public override void Execute()", concreteOverride.Signature);
     }
+
+    [Fact]
+    public void MultiTfm_BoxedNumericParameterDefaults_PreservesDistinctLiteralTypes()
+    {
+        const string source = """
+            using System.Runtime.InteropServices;
+
+            namespace Sample.MultiTfm;
+
+            public sealed class BoxedDefaults
+            {
+            #if NET8_0
+                public void Run(
+                    [Optional, DefaultParameterValue(1L)] object value,
+                    [Optional, DefaultParameterValue((byte)1)] object small) { }
+            #else
+                public void Run(
+                    [Optional, DefaultParameterValue(1d)] object value,
+                    [Optional, DefaultParameterValue((short)1)] object small) { }
+            #endif
+            }
+            """;
+
+        var c8 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/BoxedDefaults.cs", ["NET8_0"]);
+        var c10 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/BoxedDefaults.cs", ["NET10_0", "NET10_0_OR_GREATER"]);
+
+        var inventory = RoslynApiInventoryBuilder.Build(
+            "Sample",
+            "src/Sample/Sample.csproj",
+            [
+                new TargetCompilation("net8.0", c8),
+                new TargetCompilation("net10.0", c10)
+            ]);
+
+        var type = Assert.Single(inventory.Types, t => t.Name == "BoxedDefaults");
+        var variants = type.Members.Where(m => m.Name == "Run").ToArray();
+        Assert.Equal(2, variants.Length);
+
+        var net8Variant = Assert.Single(variants, m => m.Signature == "public void Run(object value = 1L, object small = (byte)1)");
+        Assert.Equal(["net8.0"], net8Variant.TargetFrameworks);
+
+        var net10Variant = Assert.Single(variants, m => m.Signature == "public void Run(object value = 1d, object small = (short)1)");
+        Assert.Equal(["net10.0"], net10Variant.TargetFrameworks);
+    }
 }
