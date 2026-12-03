@@ -634,7 +634,11 @@ internal static class RoslynSymbolFormatter
 
         if (isOverride)
         {
-            if (isSealed)
+            if (isAbstract)
+            {
+                sb.Append("abstract ");
+            }
+            else if (isSealed)
             {
                 sb.Append("sealed ");
             }
@@ -794,10 +798,18 @@ internal static class RoslynSymbolFormatter
                 : "null";
         }
 
-        if (type.TypeKind == TypeKind.Enum)
+        var effectiveType = type is INamedTypeSymbol
+            {
+                OriginalDefinition.SpecialType: SpecialType.System_Nullable_T,
+                TypeArguments.Length: 1
+            } nullableType
+            ? nullableType.TypeArguments[0]
+            : type;
+
+        if (effectiveType.TypeKind == TypeKind.Enum)
         {
-            var enumPrefix = FormatTypeReference(type, typeFormat);
-            if (type is INamedTypeSymbol enumType)
+            var enumPrefix = FormatTypeReference(effectiveType, typeFormat);
+            if (effectiveType is INamedTypeSymbol enumType)
             {
                 foreach (var member in enumType.GetMembers().OfType<IFieldSymbol>())
                 {

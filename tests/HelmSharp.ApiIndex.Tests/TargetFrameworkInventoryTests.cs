@@ -263,4 +263,51 @@ public sealed class TargetFrameworkInventoryTests
         Assert.Equal(["net8.0"], Assert.Single(labelVariants, m => m.IsAbstract).TargetFrameworks);
         Assert.Equal(["net10.0"], Assert.Single(labelVariants, m => !m.IsAbstract && m.IsVirtual).TargetFrameworks);
     }
+
+    [Fact]
+    public void MultiTfm_AbstractOverrideVsConcreteOverride_PreservesDistinctVariants()
+    {
+        const string source = """
+            namespace Sample.MultiTfm;
+
+            public class BaseRunner
+            {
+                public virtual void Execute() { }
+            }
+
+            public abstract class DerivedRunner : BaseRunner
+            {
+            #if NET8_0
+                public abstract override void Execute();
+            #else
+                public override void Execute() { }
+            #endif
+            }
+            """;
+
+        var c8 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/DerivedRunner.cs", ["NET8_0"]);
+        var c10 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/DerivedRunner.cs", ["NET10_0", "NET10_0_OR_GREATER"]);
+
+        var inventory = RoslynApiInventoryBuilder.Build(
+            "Sample",
+            "src/Sample/Sample.csproj",
+            [
+                new TargetCompilation("net8.0", c8),
+                new TargetCompilation("net10.0", c10)
+            ]);
+
+        var derived = Assert.Single(inventory.Types, t => t.Name == "DerivedRunner");
+        var variants = derived.Members.Where(m => m.Name == "Execute").ToArray();
+        Assert.Equal(2, variants.Length);
+
+        var abstractOverride = Assert.Single(variants, m => m.IsAbstract);
+        Assert.True(abstractOverride.IsOverride);
+        Assert.Equal(["net8.0"], abstractOverride.TargetFrameworks);
+        Assert.Equal("public abstract override void Execute()", abstractOverride.Signature);
+
+        var concreteOverride = Assert.Single(variants, m => !m.IsAbstract);
+        Assert.True(concreteOverride.IsOverride);
+        Assert.Equal(["net10.0"], concreteOverride.TargetFrameworks);
+        Assert.Equal("public override void Execute()", concreteOverride.Signature);
+    }
 }

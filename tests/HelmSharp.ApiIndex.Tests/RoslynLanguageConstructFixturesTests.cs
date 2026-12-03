@@ -605,7 +605,12 @@ public sealed class RoslynLanguageConstructFixturesTests
                 public int Value { get; }
                 public Number(int value) => Value = value;
 
-                public void Run(RunOptions options = RunOptions.Alpha | RunOptions.Beta, RunOptions negative = (RunOptions)(-1)) { }
+                public void Run(
+                    RunOptions options = RunOptions.Alpha | RunOptions.Beta,
+                    RunOptions negative = (RunOptions)(-1),
+                    RunOptions? nullableNamed = RunOptions.Alpha,
+                    RunOptions? nullableCombined = RunOptions.Alpha | RunOptions.Beta,
+                    RunOptions? nullableNull = null) { }
 
                 public static Number operator +(Number left, Number right) => new(left.Value + right.Value);
                 public static Number operator checked +(Number left, Number right) => new(checked(left.Value + right.Value));
@@ -621,10 +626,10 @@ public sealed class RoslynLanguageConstructFixturesTests
 
         var run = number.Members.Single(m => m.Name == "Run");
         Assert.Equal(
-            "public void Run(RunOptions options = (RunOptions)3, RunOptions negative = (RunOptions)(-1))",
+            "public void Run(RunOptions options = (RunOptions)3, RunOptions negative = (RunOptions)(-1), RunOptions? nullableNamed = RunOptions.Alpha, RunOptions? nullableCombined = (RunOptions)3, RunOptions? nullableNull = null)",
             run.Signature);
         Assert.Equal(
-            "public void Run(Sample.OperatorsAndEnums.RunOptions options = (Sample.OperatorsAndEnums.RunOptions)3, Sample.OperatorsAndEnums.RunOptions negative = (Sample.OperatorsAndEnums.RunOptions)(-1))",
+            "public void Run(Sample.OperatorsAndEnums.RunOptions options = (Sample.OperatorsAndEnums.RunOptions)3, Sample.OperatorsAndEnums.RunOptions negative = (Sample.OperatorsAndEnums.RunOptions)(-1), Sample.OperatorsAndEnums.RunOptions? nullableNamed = Sample.OperatorsAndEnums.RunOptions.Alpha, Sample.OperatorsAndEnums.RunOptions? nullableCombined = (Sample.OperatorsAndEnums.RunOptions)3, Sample.OperatorsAndEnums.RunOptions? nullableNull = null)",
             run.CanonicalSignature);
 
         var operators = number.Members.Where(m => m.Kind == ApiMemberKind.Operator).Select(m => m.Signature).ToArray();
