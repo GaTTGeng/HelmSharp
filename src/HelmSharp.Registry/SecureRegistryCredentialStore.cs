@@ -48,6 +48,23 @@ public sealed class SecureRegistryCredentialStore : IRegistryCredentialStore
         return payload is null ? null : RegistryCredentialPayloadCodec.Deserialize(payload);
     }
 
+    internal async Task<RegistryCredential?> TryGetIfAvailableAsync(string authority, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var normalized = NormalizeOrThrow(authority);
+
+        try
+        {
+            var payload = await ExecuteWithFallbackAsync(
+                backend => backend.ReadSecretAsync(normalized, cancellationToken)).ConfigureAwait(false);
+            return payload is null ? null : RegistryCredentialPayloadCodec.Deserialize(payload);
+        }
+        catch (RegistryCredentialStoreException ex) when (ex.Message == UnavailableMessage)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Saves or replaces the credential for the normalized registry authority.</summary>
     /// <param name="authority">Registry hostname or bracketed IPv6 address, optionally with a port.</param>
     /// <param name="credential">Credential to store for the normalized authority.</param>

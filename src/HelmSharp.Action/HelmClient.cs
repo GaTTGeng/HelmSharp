@@ -2441,10 +2441,7 @@ public class HelmClient : IHelmClient
     {
         ArgumentNullException.ThrowIfNull(request);
         var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        using var repo = _createChartRepository(new HelmRepositoryOptions
-        {
-            ArchiveLimits = options.ArchiveLimits
-        });
+        using var repo = _createChartRepository(CreateRepositoryOptions(options));
         var path = await repo.PullChartAsync(request, cancellationToken);
         return Ok($"Chart pulled to: {path}");
     }
@@ -3389,7 +3386,7 @@ public class HelmClient : IHelmClient
     /// references are pulled first. Remote "repo/chart" shorthand is returned unchanged for
     /// downstream resolution.
     /// </summary>
-    private static async Task<string> ResolveChartPathAsync(
+    private async Task<string> ResolveChartPathAsync(
         string chartRef,
         string? version,
         HelmExecutionOptions options,
@@ -3403,15 +3400,21 @@ public class HelmClient : IHelmClient
         if (chartRef.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
             chartRef.StartsWith("oci://", StringComparison.OrdinalIgnoreCase))
         {
-            using var repo = new HelmChartRepository(new HelmRepositoryOptions
-            {
-                ArchiveLimits = options.ArchiveLimits
-            });
+            using var repo = _createChartRepository(CreateRepositoryOptions(options));
             return await repo.PullChartAsync(chartRef, version, cancellationToken);
         }
 
         return chartRef;
     }
+
+    private static HelmRepositoryOptions CreateRepositoryOptions(HelmExecutionOptions options)
+        => new()
+        {
+            ArchiveLimits = options.ArchiveLimits,
+            OciTransportOptions = options.OciRegistryTransportOptions,
+            RegistryCredentialProvider = options.RegistryCredentialStore
+                ?? (IRegistryCredentialProvider)new DefaultRegistryCredentialProvider()
+        };
 
     /// <summary>
     /// Validates an upgrade/install request: required fields, mutually exclusive flags

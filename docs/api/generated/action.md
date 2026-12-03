@@ -132,6 +132,7 @@ Use this page as a member index. Start with the package guide for usage recommen
 - `KubernetesContext`
 - `KubeVersion`
 - `MaxHistory`
+- `OciRegistryTransportOptions`
 - `RegistryConfigPath`
 - `RegistryCredentialStore`
 - `ServerSideApply`

@@ -83,5 +83,11 @@ public class HelmExecutionOptions
     /// Defaults to <c>~/.helmsharp/registry/config.json</c> when omitted.
     /// </summary>
     public string? RegistryConfigPath { get; set; }
+
+    /// <summary>
+    /// Optional OCI registry transport options (TLS, custom CA, client certificates, proxy,
+    /// plain HTTP, redirects, and timeouts) used for <c>oci://</c> chart pulls.
+    /// </summary>
+    public OciRegistryTransportOptions? OciRegistryTransportOptions { get; set; }
 }
 // ReSharper restore UnusedAutoPropertyAccessor.Global

@@ -24,6 +24,30 @@ public sealed class OciChartContentValidatorTests
     }
 
     [Fact]
+    public async Task ValidManifestWithoutJsonMediaType_AcceptsOciContentTypeAndRejectsWrongContentType()
+    {
+        var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = 2,
+            config = Descriptor(OciChartContentValidator.ConfigType, Config),
+            layers = new[] { Descriptor(OciChartContentValidator.ChartType, Chart) }
+        });
+
+        var manifest = await OciChartContentValidator.ReadManifestAsync(
+            Stream(manifestBytes),
+            Digest(manifestBytes),
+            OciChartContentValidator.ManifestType,
+            CancellationToken.None);
+        Assert.Equal(Digest(Chart), manifest.Chart.Digest);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => OciChartContentValidator.ReadManifestAsync(
+            Stream(manifestBytes),
+            null,
+            "application/vnd.docker.distribution.manifest.v2+json",
+            CancellationToken.None));
+    }
+
+    [Fact]
     public async Task InvalidManifest_RejectsMissingDuplicateAndUnknownLayers()
     {
         var chart = Descriptor(OciChartContentValidator.ChartType, Chart);

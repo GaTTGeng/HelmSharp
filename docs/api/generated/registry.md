@@ -38,6 +38,21 @@ Use this page as a member index. Start with the package guide for usage recommen
 | Kind | `interface` |
 | Source | `src/HelmSharp.Registry/IRegistryCredentialStore.cs` |
 
+## OciRegistryClient
+
+| Field | Value |
+| --- | --- |
+| Kind | `class` |
+| Source | `src/HelmSharp.Registry/OciRegistryClient.cs` |
+
+### Methods
+- `Dispose(...)`
+- `ListTagsAsync(...)`
+- `LoginAsync(...)`
+- `LogoutAsync(...)`
+- `PullAsync(...)`
+- `PushAsync(...)`
+
 ## OciRegistryErrorKind
 
 | Field | Value |

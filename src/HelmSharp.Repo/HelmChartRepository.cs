@@ -26,6 +26,7 @@ public sealed class HelmChartRepository : IDisposable
     private readonly string _cacheDir;
     private readonly string _repositoryConfigPath;
     private readonly HelmChartArchiveLimits _archiveLimits;
+    private readonly Lazy<OciRegistryClient> _ociRegistryClient;
 
     /// <summary>
     /// Creates a repository client using Helm-compatible environment settings and defaults.
@@ -46,7 +47,7 @@ public sealed class HelmChartRepository : IDisposable
     /// </summary>
     /// <param name="options">Cache/config locations and Helm environment overrides.</param>
     public HelmChartRepository(HelmRepositoryOptions options)
-        : this(options, new HttpClientHandler(), CreateConfiguredRepositoryHandler)
+        : this(options, new HttpClientHandler(), CreateConfiguredRepositoryHandler, useInjectedHandlerForOci: false)
     {
     }
 
@@ -54,6 +55,15 @@ public sealed class HelmChartRepository : IDisposable
         HelmRepositoryOptions options,
         HttpMessageHandler httpMessageHandler,
         Func<HelmRepository, HttpMessageHandler>? createRepositoryHandler = null)
+        : this(options, httpMessageHandler, createRepositoryHandler, useInjectedHandlerForOci: true)
+    {
+    }
+
+    private HelmChartRepository(
+        HelmRepositoryOptions options,
+        HttpMessageHandler httpMessageHandler,
+        Func<HelmRepository, HttpMessageHandler>? createRepositoryHandler,
+        bool useInjectedHandlerForOci)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(httpMessageHandler);
@@ -69,6 +79,22 @@ public sealed class HelmChartRepository : IDisposable
         _httpClient = new HttpClient(httpMessageHandler);
         _createRepositoryHandler = createRepositoryHandler ?? CreateConfiguredRepositoryHandler;
         _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("helmsharp", ProductVersion));
+
+        var ociOptions = options.OciTransportOptions;
+        var ociCredentialProvider = options.RegistryCredentialProvider;
+        _ociRegistryClient = new Lazy<OciRegistryClient>(
+            () => useInjectedHandlerForOci
+                ? new OciRegistryClient(
+                    httpMessageHandler,
+                    ociOptions,
+                    ociCredentialProvider,
+                    downloadDirectory: _cacheDir,
+                    disposeHandler: false)
+                : new OciRegistryClient(
+                    ociOptions,
+                    ociCredentialProvider,
+                    downloadDirectory: _cacheDir),
+            LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>Gets the directory used for downloaded charts and repository indexes.</summary>
@@ -98,7 +124,7 @@ public sealed class HelmChartRepository : IDisposable
         if (Directory.Exists(chartRef) || File.Exists(chartRef))
             return chartRef;
         if (chartRef.StartsWith("oci://", StringComparison.OrdinalIgnoreCase))
-            return await PullFromOciAsync(chartRef, version, cancellationToken);
+            return await PullFromOciToCacheAsync(chartRef, version, cancellationToken);
         if (chartRef.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             chartRef.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
@@ -137,7 +163,7 @@ public sealed class HelmChartRepository : IDisposable
 
         // OCI reference
         if (chartRef.StartsWith("oci://", StringComparison.OrdinalIgnoreCase))
-            return await PullFromOciAsync(chartRef, request.Version, cancellationToken);
+            return await PullFromOciAsync(request, cancellationToken);
 
         // HTTP/HTTPS URL, explicit repository URL, or configured repo/name reference.
         if (chartRef.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
@@ -833,56 +859,103 @@ public sealed class HelmChartRepository : IDisposable
         return ResolveChartVersion(index, chartName, versionConstraint, exactVersion);
     }
 
-    private async Task<string> PullFromOciAsync(
+    private async Task<string> PullFromOciToCacheAsync(
         string ociRef,
         string? version,
         CancellationToken cancellationToken)
     {
-        var reference = OciChartReference.Parse(ociRef);
-        var versionTag = version is null ? null : OciChartReference.NormalizeVersion(version);
-        if (reference.Digest is not null)
-            throw new NotSupportedException("OCI digest pulls require artifact validation, which is not yet supported.");
-        // Helm compares the literal version and tag before normalizing build metadata.
-        if (version is not null && reference.Tag is not null && !string.Equals(version, reference.Tag, StringComparison.Ordinal))
-            throw new ArgumentException("OCI chart reference and version specify different tags.");
-        var registry = reference.Registry;
-        var repo = reference.Repository;
-        var tag = reference.Tag ?? versionTag ?? "latest";
+        var pulled = await _ociRegistryClient.Value.PullContentAsync(
+            ociRef,
+            version,
+            explicitCredential: null,
+            maxChartBytes: _archiveLimits.MaxCompressedBytes,
+            validateChartCompressedSize: EnforceCompressedInputLimit,
+            cancellationToken).ConfigureAwait(false);
 
-        var manifestUrl = $"https://{registry}/v2/{repo}/manifests/{tag}";
-        var request = new HttpRequestMessage(HttpMethod.Get, manifestUrl);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.oci.image.manifest.v1+json"));
+        return await ExtractChartToCacheAsync(pulled.ChartArchive, cancellationToken).ConfigureAwait(false);
+    }
 
-        var response = await _httpClient.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
+    private async Task<string> PullFromOciAsync(
+        HelmPullRequest request,
+        CancellationToken cancellationToken)
+    {
+        RegistryCredential? explicitCredential = null;
+        if (request.Username is not null || request.Password is not null)
+            explicitCredential = new RegistryCredential(request.Username ?? string.Empty, request.Password ?? string.Empty);
 
-        var manifestJson = await response.Content.ReadAsStringAsync(cancellationToken);
-        var manifest = JsonSerializer.Deserialize<JsonElement>(manifestJson);
+        var pulled = await _ociRegistryClient.Value.PullContentAsync(
+            request.ChartReference,
+            request.Version,
+            explicitCredential,
+            maxChartBytes: _archiveLimits.MaxCompressedBytes,
+            validateChartCompressedSize: EnforceCompressedInputLimit,
+            cancellationToken).ConfigureAwait(false);
 
-        // Find the chart layer: Helm OCI charts store the packaged chart as the
-        // single tar+gzip layer; config layers are skipped by the mediaType filter.
-        if (!manifest.TryGetProperty("layers", out var layers))
-            throw new InvalidOperationException("OCI manifest has no layers");
+        // Validate the chart archive against decompression budgets and zip-slip rules before
+        // committing any output file to destination or extraction directories.
+        var (archiveFiles, chartRoot) = await ReadValidatedArchiveEntriesAsync(
+            pulled.ChartArchive,
+            _archiveLimits,
+            cancellationToken).ConfigureAwait(false);
 
-        JsonElement chartLayer = default;
-        foreach (var layer in layers.EnumerateArray())
+        var destination = Path.GetFullPath(string.IsNullOrWhiteSpace(request.Destination)
+            ? Directory.GetCurrentDirectory()
+            : request.Destination);
+        var archiveFileName = OciRegistryClient.BuildSafeArchiveFileName(pulled.Name, pulled.Version);
+        var archivePath = OciRegistryClient.ResolveSafeArchivePath(destination, archiveFileName);
+        var provenancePath = pulled.Provenance is null
+            ? null
+            : OciRegistryClient.ResolveSafeArchivePath(destination, archiveFileName + ".prov");
+
+        if (!request.Untar)
         {
-            if (layer.TryGetProperty("mediaType", out var mediaType) &&
-                mediaType.GetString()?.Contains("tar", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                chartLayer = layer;
-                break;
-            }
+            Directory.CreateDirectory(destination);
+            await OciRegistryClient.StageChartFilesAtomicallyAsync(
+                archivePath,
+                pulled.ChartArchive,
+                provenancePath,
+                pulled.Provenance,
+                cancellationToken).ConfigureAwait(false);
+            return archivePath;
         }
 
-        if (chartLayer.ValueKind == JsonValueKind.Undefined)
-            throw new InvalidOperationException("No chart layer found in OCI manifest");
+        var extractionRoot = Path.GetFullPath(string.IsNullOrWhiteSpace(request.UntarDirectory)
+            ? destination
+            : request.UntarDirectory);
+        var archiveRoot = chartRoot ?? pulled.Name;
+        var extractDirectory = HelmArchivePath.ResolveSafeDestination(extractionRoot, archiveRoot);
 
-        var digest = chartLayer.GetProperty("digest").GetString()
-                     ?? throw new InvalidOperationException("Layer has no digest");
+        Directory.CreateDirectory(destination);
+        Directory.CreateDirectory(extractionRoot);
 
-        var blobUrl = $"https://{registry}/v2/{repo}/blobs/{digest}";
-        return await DownloadAndExtractChartAsync(blobUrl, username: null, password: null, cancellationToken);
+        var tempExtractDirectory = Path.Combine(extractionRoot, $".tmp-extract-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempExtractDirectory);
+        try
+        {
+            await WriteValidatedArchiveEntriesAsync(
+                archiveFiles,
+                chartRoot,
+                tempExtractDirectory,
+                cancellationToken).ConfigureAwait(false);
+
+            await OciRegistryClient.StageChartFilesAtomicallyAsync(
+                archivePath,
+                pulled.ChartArchive,
+                provenancePath,
+                pulled.Provenance,
+                cancellationToken,
+                extractDirectory,
+                tempExtractDirectory).ConfigureAwait(false);
+
+            return extractDirectory;
+        }
+        finally
+        {
+            if (Directory.Exists(tempExtractDirectory))
+            {
+                try { Directory.Delete(tempExtractDirectory, recursive: true); } catch { /* Best-effort cleanup. */ }
+            }
+        }
     }
 
     private async Task<string> DownloadAndExtractChartAsync(
@@ -892,7 +965,13 @@ public sealed class HelmChartRepository : IDisposable
         CancellationToken cancellationToken)
     {
         var chartBytes = await DownloadChartArchiveAsync(url, username, password, cancellationToken);
+        return await ExtractChartToCacheAsync(chartBytes, cancellationToken);
+    }
 
+    private async Task<string> ExtractChartToCacheAsync(
+        byte[] chartBytes,
+        CancellationToken cancellationToken)
+    {
         // Cache key is the content hash of the archive plus the active limit profile, so the
         // same chart bytes under different budgets never share an extraction directory. A
         // cache populated under looser limits must not be accepted by a stricter client.
@@ -1126,6 +1205,23 @@ public sealed class HelmChartRepository : IDisposable
         HelmChartArchiveLimits archiveLimits,
         CancellationToken cancellationToken)
     {
+        var (archiveFiles, chartRoot) = await ReadValidatedArchiveEntriesAsync(
+            chartBytes,
+            archiveLimits,
+            cancellationToken).ConfigureAwait(false);
+        await WriteValidatedArchiveEntriesAsync(
+            archiveFiles,
+            chartRoot,
+            extractDir,
+            cancellationToken).ConfigureAwait(false);
+        return chartRoot;
+    }
+
+    private static async Task<(List<ArchiveFileEntry> Files, string? ChartRoot)> ReadValidatedArchiveEntriesAsync(
+        byte[] chartBytes,
+        HelmChartArchiveLimits archiveLimits,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(archiveLimits);
         var budget = new ChartArchiveBudget(archiveLimits);
         await using var memoryStream = new MemoryStream(chartBytes, writable: false);
@@ -1152,6 +1248,22 @@ public sealed class HelmChartRepository : IDisposable
         }
 
         var chartRoot = HelmArchivePath.FindChartRoot(archiveFiles.Select(fileEntry => fileEntry.Name));
+        foreach (var fileEntry in archiveFiles)
+        {
+            var entryPath = HelmArchivePath.GetChartRelativePath(fileEntry.Name, chartRoot);
+            if (string.IsNullOrWhiteSpace(entryPath))
+                throw new InvalidDataException($"Chart archive entry '{fileEntry.Name}' has no path below the chart root.");
+        }
+
+        return (archiveFiles, chartRoot);
+    }
+
+    private static async Task WriteValidatedArchiveEntriesAsync(
+        IReadOnlyList<ArchiveFileEntry> archiveFiles,
+        string? chartRoot,
+        string extractDir,
+        CancellationToken cancellationToken)
+    {
         // Track files written so a failure after the first write can remove partial
         // extraction output; callers also delete the temp directory on failure.
         var writtenFiles = new List<string>();
@@ -1186,8 +1298,6 @@ public sealed class HelmChartRepository : IDisposable
             }
             throw;
         }
-
-        return chartRoot;
     }
 
     private sealed record ArchiveFileEntry(string Name, byte[] Content);
@@ -1748,9 +1858,11 @@ public sealed class HelmChartRepository : IDisposable
         return $"oci://{registry}/{repository}:{tag}";
     }
 
-    /// <summary>Disposes the underlying HTTP client.</summary>
+    /// <summary>Disposes the underlying HTTP client and OCI registry client.</summary>
     public void Dispose()
     {
+        if (_ociRegistryClient.IsValueCreated)
+            _ociRegistryClient.Value.Dispose();
         _httpClient.Dispose();
     }
 }

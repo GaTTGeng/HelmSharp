@@ -201,6 +201,17 @@ internal static class HelmCliRunner
         return RunAsync(arguments, CommandTimeout, cancellationToken);
     }
 
+    public static Task<HelmCliResult> PushOciPlainHttpAsync(string chartTgzPath, string remote, CancellationToken cancellationToken)
+        => RunAsync(
+            [
+                "push",
+                NormalizeHelmPath(chartTgzPath),
+                remote,
+                "--plain-http"
+            ],
+            CommandTimeout,
+            cancellationToken);
+
     public static Task<HelmCliResult> DependencyListAsync(
         string chartPath,
         CancellationToken cancellationToken)

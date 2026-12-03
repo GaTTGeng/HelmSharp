@@ -1,4 +1,5 @@
 using HelmSharp.Chart;
+using HelmSharp.Registry;
 
 namespace HelmSharp.Repo;
 
@@ -30,4 +31,15 @@ public sealed class HelmRepositoryOptions
     /// them only for trusted chart sources.
     /// </summary>
     public HelmChartArchiveLimits? ArchiveLimits { get; init; }
+
+    /// <summary>
+    /// Gets or sets optional OCI registry transport options (TLS, custom CA, client certificates,
+    /// proxy, plain HTTP, redirects, and timeouts) used for <c>oci://</c> chart pulls.
+    /// </summary>
+    public OciRegistryTransportOptions? OciTransportOptions { get; init; }
+
+    /// <summary>
+    /// Gets or sets an optional credential provider used when authenticating to <c>oci://</c> registries.
+    /// </summary>
+    public IRegistryCredentialProvider? RegistryCredentialProvider { get; init; }
 }

@@ -6,9 +6,17 @@
 dotnet add package HelmSharp.Registry --version 2.0.1
 ```
 
-`IOciRegistryClient` 是集成接缝，不代表已具备完整 Helm OCI 行为。不要因为这个包存在，就假定 OCI 认证、推送、拉取或凭据对齐可用。在实现集成前，查看[兼容性边界](../helm-compatibility.md)和[生成的 Registry API](../api/generated/registry.md)。
+`OciRegistryClient` 实现了 `IOciRegistryClient`，提供凭据登录/登出与经过校验的 OCI Chart 拉取（`PullAsync`）。`PushAsync` 和 `ListTagsAsync` 暂不支持，调用时会明确抛出 `NotSupportedException`。在实现集成前，查看[兼容性边界](../helm-compatibility.md)和[生成的 Registry API](../api/generated/registry.md)。
 
-现有仓库拉取入口会在发送注册表请求前校验 OCI 引用。它接受 `oci://host[:port]/repository/chart`，后面可选 OCI 标签。仓库路径必须为小写，标签须符合 OCI 字符规则。单独传入的版本会将 SemVer 构建元数据中的 `+` 转换为 `_`；若引用中已有标签，版本必须与标签的原文一致。小写的 `sha256` 或 `sha512` 摘要可以被解析，但拉取入口会拒绝此类引用，直至支持制品校验。此校验不代表已完整支持注册表拉取或制品校验。
+OCI Chart 拉取会在发送任何注册表请求前校验引用：接受 `oci://host[:port]/repository/chart`，后面可选 OCI 标签或小写 `sha256`/`sha512` 摘要（标签与摘要不能同时存在）。仓库路径必须为小写，标签须符合 OCI 字符规则。单独传入的版本会将 SemVer 构建元数据中的 `+` 转换为 `_`；若引用中已有标签，版本必须与标签原文一致；摘要引用不能同时指定版本。
+
+## OCI Chart 拉取
+
+`OciRegistryClient.PullAsync`、`HelmChartRepository.PullChartAsync` 与 `HelmClient.PullAsync` / `TemplateAsync` / `UpgradeInstallAsync` 共用经过校验的 OCI 拉取流水线：
+
+- **支持的制品**：OCI Image Manifest v1（`schemaVersion: 2`、`mediaType: application/vnd.oci.image.manifest.v1+json`），包含 Helm Chart 配置（`application/vnd.cncf.helm.config.v1+json`，具有非空 `name` 和 `version`）、恰好一个 Chart 内容层（`application/vnd.cncf.helm.chart.content.v1.tar+gzip`）以及可选的来源证明层（`application/vnd.cncf.helm.chart.provenance.v1.prov`）。标签拉取和摘要拉取（`@sha256:...` / `@sha512:...`）均会在写入磁盘前严格校验精确长度与摘要。
+- **原子暂存与归档安全**：由 Chart 配置派生的归档文件名会在下载 Chart 层前校验路径穿越。`OciRegistryClient.PullAsync` 通过临时文件原子写入 `.tgz`（存在时同步写入 `.tgz.prov`），失败或取消时清理所有半成品。`HelmChartRepository` 与 `HelmClient` 还会复用 `HelmChartArchiveLimits`（下载前检查压缩大小，解压时检查总大小、单条目大小、条目数与压缩比）及 `HelmArchivePath` 路径穿越检查，确保恶意归档或解压炸弹不会落盘或逃逸目标目录。
+- **不支持的拉取情况**：OCI Image Index / 多制品清单、Docker v2 schema 2 清单、未知或重复层、缺失或非法的配置元数据、OCI 推送（`PushAsync`）以及 OCI 标签列举（`ListTagsAsync`）均会明确拒绝。
 
 ## 注册表凭据解析
 
