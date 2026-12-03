@@ -3,9 +3,7 @@
 HelmSharp 以托管代码支持传统 HTTP Chart 仓库工作流：打包 Chart、生成 `index.yaml`、管理隔离的仓库状态、拉取归档和解析依赖。运行时不需要 Helm CLI。
 
 ::: warning 本文范围
-OCI 认证和推拉对齐不属于本文工作流。Chart 签名与签名验证请参见 [Chart 溯源与签名](chart-provenance.md)。在此基础上建设生产 Chart 仓库服务前，请先查看[兼容性](../helm-compatibility.md)。
-
-在支持 OCI 上传之前，`PushAsync` 会返回失败，不会打包或上传 Chart。
+本文介绍传统 HTTP Chart 仓库工作流。OCI 注册表认证、经过校验的 OCI 推拉与作用域限定的标签列举请参见 [HelmSharp.Registry](../packages/registry.md) 与 [OCI 兼容性契约](../helm-compatibility.md#oci-注册表推送、拉取、标签列举与互操作契约)。Chart 签名与签名验证请参见 [Chart 溯源与签名](chart-provenance.md)。
 :::
 
 ## 打包 Chart

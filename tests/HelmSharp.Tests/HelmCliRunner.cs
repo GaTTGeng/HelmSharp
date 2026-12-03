@@ -190,6 +190,9 @@ internal static class HelmCliRunner
         return RunAsync(arguments, CommandTimeout, cancellationToken);
     }
 
+    public static Task<HelmCliResult> GetVersionShortAsync(CancellationToken cancellationToken)
+        => RunAsync(["version", "--short"], AvailabilityTimeout, cancellationToken);
+
     public static Task<HelmCliResult> PullOciPlainHttpAsync(string chartRef, string? version, CancellationToken cancellationToken)
     {
         var arguments = new List<string> { "pull", chartRef, "--plain-http" };
@@ -201,7 +204,43 @@ internal static class HelmCliRunner
         return RunAsync(arguments, CommandTimeout, cancellationToken);
     }
 
+    public static Task<HelmCliResult> PullOciPlainHttpAsync(
+        string chartRef,
+        string destination,
+        string? version,
+        CancellationToken cancellationToken,
+        HelmCliHome? home = null,
+        bool prov = false)
+    {
+        var arguments = new List<string>
+        {
+            "pull",
+            chartRef,
+            "--destination",
+            NormalizeHelmPath(destination),
+            "--plain-http"
+        };
+        if (version is not null)
+        {
+            arguments.Add("--version");
+            arguments.Add(version);
+        }
+        if (prov)
+        {
+            arguments.Add("--prov");
+        }
+
+        return RunAsync(arguments, CommandTimeout, cancellationToken, home);
+    }
+
     public static Task<HelmCliResult> PushOciPlainHttpAsync(string chartTgzPath, string remote, CancellationToken cancellationToken)
+        => PushOciPlainHttpAsync(chartTgzPath, remote, cancellationToken, home: null);
+
+    public static Task<HelmCliResult> PushOciPlainHttpAsync(
+        string chartTgzPath,
+        string remote,
+        CancellationToken cancellationToken,
+        HelmCliHome? home)
         => RunAsync(
             [
                 "push",
@@ -210,7 +249,29 @@ internal static class HelmCliRunner
                 "--plain-http"
             ],
             CommandTimeout,
-            cancellationToken);
+            cancellationToken,
+            home);
+
+    public static Task<HelmCliResult> RegistryLoginPlainHttpAsync(
+        string host,
+        string username,
+        string password,
+        HelmCliHome home,
+        CancellationToken cancellationToken)
+        => RunAsync(
+            [
+                "registry",
+                "login",
+                host,
+                "--username",
+                username,
+                "--password-stdin",
+                "--plain-http"
+            ],
+            CommandTimeout,
+            cancellationToken,
+            home,
+            stdinInput: password + "\n");
 
     public static Task<HelmCliResult> DependencyListAsync(
         string chartPath,
@@ -268,7 +329,8 @@ internal static class HelmCliRunner
         IReadOnlyCollection<string> arguments,
         TimeSpan timeout,
         CancellationToken cancellationToken,
-        HelmCliHome? home = null)
+        HelmCliHome? home = null,
+        string? stdinInput = null)
     {
         var ownedHome = home is null ? new HelmCliHome() : null;
         home ??= ownedHome!;
@@ -277,6 +339,7 @@ internal static class HelmCliRunner
         process.StartInfo = new ProcessStartInfo
         {
             FileName = "helm",
+            RedirectStandardInput = stdinInput is not null,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -303,6 +366,13 @@ internal static class HelmCliRunner
         {
             if (!process.Start())
                 throw new InvalidOperationException("Failed to start Helm CLI.");
+
+            if (stdinInput is not null)
+            {
+                await process.StandardInput.WriteAsync(stdinInput.AsMemory(), linkedSource.Token);
+                await process.StandardInput.FlushAsync(linkedSource.Token);
+                process.StandardInput.Close();
+            }
 
             var stdout = process.StandardOutput.ReadToEndAsync(linkedSource.Token);
             var stderr = process.StandardError.ReadToEndAsync(linkedSource.Token);
