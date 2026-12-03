@@ -829,7 +829,7 @@ public sealed class OciPushTests : IDisposable
 
                 if (!IsAuthorized(request, response))
                 {
-                    response.Close();
+                    CloseEmptyResponse(response);
                     return;
                 }
 
@@ -861,9 +861,13 @@ public sealed class OciPushTests : IDisposable
                                 response.ContentType = "application/json";
                                 response.ContentLength64 = errBytes.Length;
                                 await response.OutputStream.WriteAsync(errBytes, cancellationToken);
+                                response.Close();
+                            }
+                            else
+                            {
+                                CloseEmptyResponse(response);
                             }
 
-                            response.Close();
                             return;
                         }
 
@@ -888,7 +892,7 @@ public sealed class OciPushTests : IDisposable
                         response.StatusCode = (int)HttpStatusCode.Created;
                         response.Headers["Docker-Content-Digest"] = ManifestDigestHeaderOverride ?? digest;
                         response.Headers["Location"] = $"/v2/{repo}/manifests/{digest}";
-                        response.Close();
+                        CloseEmptyResponse(response);
                         return;
                     }
 
@@ -897,7 +901,7 @@ public sealed class OciPushTests : IDisposable
                         if (!_manifests.TryGetValue((repo, reference), out var manifest))
                         {
                             response.StatusCode = (int)HttpStatusCode.NotFound;
-                            response.Close();
+                            CloseEmptyResponse(response);
                             return;
                         }
 
@@ -927,7 +931,7 @@ public sealed class OciPushTests : IDisposable
                         response.StatusCode = (int)HttpStatusCode.Accepted;
                         response.Headers["Location"] = UploadLocationOverride ?? $"/v2/{repo}/blobs/uploads/{newId}";
                         response.Headers["Docker-Upload-UUID"] = newId;
-                        response.Close();
+                        CloseEmptyResponse(response);
                         return;
                     }
 
@@ -943,7 +947,7 @@ public sealed class OciPushTests : IDisposable
                             if (FailBlobPutOnAttempt == attempt)
                             {
                                 response.StatusCode = (int)HttpStatusCode.InternalServerError;
-                                response.Close();
+                                CloseEmptyResponse(response);
                                 return;
                             }
 
@@ -954,7 +958,7 @@ public sealed class OciPushTests : IDisposable
                                 !string.Equals(digestQuery, computedDigest, StringComparison.OrdinalIgnoreCase))
                             {
                                 response.StatusCode = (int)HttpStatusCode.BadRequest;
-                                response.Close();
+                                CloseEmptyResponse(response);
                                 return;
                             }
 
@@ -962,7 +966,7 @@ public sealed class OciPushTests : IDisposable
                             response.StatusCode = (int)HttpStatusCode.Created;
                             response.Headers["Docker-Content-Digest"] = computedDigest;
                             response.Headers["Location"] = $"/v2/{repo}/blobs/{computedDigest}";
-                            response.Close();
+                            CloseEmptyResponse(response);
                             return;
                         }
                     }
@@ -977,7 +981,7 @@ public sealed class OciPushTests : IDisposable
                     if (!_blobs.TryGetValue(digest, out var blobBytes))
                     {
                         response.StatusCode = (int)HttpStatusCode.NotFound;
-                        response.Close();
+                        CloseEmptyResponse(response);
                         return;
                     }
 
@@ -992,7 +996,7 @@ public sealed class OciPushTests : IDisposable
                 }
 
                 response.StatusCode = (int)HttpStatusCode.NotFound;
-                response.Close();
+                CloseEmptyResponse(response);
             }
             catch
             {
@@ -1008,7 +1012,7 @@ public sealed class OciPushTests : IDisposable
             if (!MatchesBasicHeader(request.Headers["Authorization"]))
             {
                 response.StatusCode = (int)HttpStatusCode.Unauthorized;
-                response.Close();
+                CloseEmptyResponse(response);
                 return;
             }
 
@@ -1017,6 +1021,15 @@ public sealed class OciPushTests : IDisposable
             response.ContentType = "application/json";
             response.ContentLength64 = tokenBytes.Length;
             await response.OutputStream.WriteAsync(tokenBytes, cancellationToken);
+            response.Close();
+        }
+
+        private static void CloseEmptyResponse(HttpListenerResponse response)
+        {
+            // Explicit zero Content-Length disables HttpListener's default chunked transfer-encoding,
+            // preventing stray "0\r\n\r\n" terminators on reused HTTP/1.1 keep-alive connections.
+            response.SendChunked = false;
+            response.ContentLength64 = 0;
             response.Close();
         }
 
