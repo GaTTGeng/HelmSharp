@@ -30,9 +30,9 @@ internal static class RoslynSymbolFormatter
             SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier |
             SymbolDisplayMiscellaneousOptions.UseErrorTypeSymbolName);
 
-    public static string FormatTypeReference(ITypeSymbol type)
+    public static string FormatTypeReference(ITypeSymbol type, SymbolDisplayFormat? format = null)
     {
-        return type.ToDisplayString(ShortTypeFormat);
+        return type.ToDisplayString(format ?? ShortTypeFormat);
     }
 
     public static string FormatQualifiedTypeReference(ITypeSymbol type)
@@ -71,7 +71,7 @@ internal static class RoslynSymbolFormatter
         return list;
     }
 
-    public static IReadOnlyList<string> ExtractConstraints(ITypeParameterSymbol tp)
+    public static IReadOnlyList<string> ExtractConstraints(ITypeParameterSymbol tp, SymbolDisplayFormat? typeFormat = null)
     {
         var constraints = new List<string>();
 
@@ -96,7 +96,7 @@ internal static class RoslynSymbolFormatter
 
         foreach (var constraintType in tp.ConstraintTypes)
         {
-            constraints.Add(FormatTypeReference(constraintType));
+            constraints.Add(FormatTypeReference(constraintType, typeFormat));
         }
 
         if (tp.HasConstructorConstraint)
@@ -116,13 +116,14 @@ internal static class RoslynSymbolFormatter
         INamedTypeSymbol type,
         ApiTypeKind kind,
         ApiAccessibility accessibility,
-        string? baseTypeShort,
-        IReadOnlyList<string> interfacesShort,
-        string? enumUnderlyingType)
+        string? baseTypeName,
+        IReadOnlyList<string> interfaceNames,
+        string? enumUnderlyingType,
+        SymbolDisplayFormat? typeFormat = null)
     {
         if (kind == ApiTypeKind.Delegate)
         {
-            return FormatDelegateSignature(type, accessibility);
+            return FormatDelegateSignature(type, accessibility, typeFormat);
         }
 
         var sb = new StringBuilder();
@@ -182,12 +183,12 @@ internal static class RoslynSymbolFormatter
         }
 
         var baseList = new List<string>();
-        if (!string.IsNullOrEmpty(baseTypeShort))
+        if (!string.IsNullOrEmpty(baseTypeName))
         {
-            baseList.Add(baseTypeShort);
+            baseList.Add(baseTypeName);
         }
 
-        baseList.AddRange(interfacesShort);
+        baseList.AddRange(interfaceNames);
 
         if (baseList.Count > 0)
         {
@@ -195,12 +196,15 @@ internal static class RoslynSymbolFormatter
             sb.Append(string.Join(", ", baseList));
         }
 
-        AppendWhereClauses(sb, type.TypeParameters);
+        AppendWhereClauses(sb, type.TypeParameters, typeFormat);
 
         return sb.ToString();
     }
 
-    private static string FormatDelegateSignature(INamedTypeSymbol type, ApiAccessibility accessibility)
+    private static string FormatDelegateSignature(
+        INamedTypeSymbol type,
+        ApiAccessibility accessibility,
+        SymbolDisplayFormat? typeFormat = null)
     {
         var sb = new StringBuilder();
         sb.Append(FormatAccessibility(accessibility));
@@ -210,7 +214,7 @@ internal static class RoslynSymbolFormatter
         if (invoke is not null)
         {
             sb.Append(FormatReturnPrefix(invoke));
-            sb.Append(FormatTypeReference(invoke.ReturnType));
+            sb.Append(FormatTypeReference(invoke.ReturnType, typeFormat));
             sb.Append(' ');
         }
 
@@ -218,11 +222,11 @@ internal static class RoslynSymbolFormatter
         sb.Append('(');
         if (invoke is not null)
         {
-            sb.Append(FormatParameterList(invoke.Parameters, isExtensionMethod: false));
+            sb.Append(FormatParameterList(invoke.Parameters, isExtensionMethod: false, typeFormat));
         }
 
         sb.Append(')');
-        AppendWhereClauses(sb, type.TypeParameters);
+        AppendWhereClauses(sb, type.TypeParameters, typeFormat);
         return sb.ToString();
     }
 
@@ -255,7 +259,10 @@ internal static class RoslynSymbolFormatter
         return value is null ? field.Name : $"{field.Name} = {value}";
     }
 
-    public static string FormatFieldSignature(IFieldSymbol field, ApiAccessibility accessibility)
+    public static string FormatFieldSignature(
+        IFieldSymbol field,
+        ApiAccessibility accessibility,
+        SymbolDisplayFormat? typeFormat = null)
     {
         var sb = new StringBuilder();
         sb.Append(FormatAccessibility(accessibility));
@@ -288,13 +295,13 @@ internal static class RoslynSymbolFormatter
             }
         }
 
-        sb.Append(FormatTypeReference(field.Type));
+        sb.Append(FormatTypeReference(field.Type, typeFormat));
         sb.Append(' ');
         sb.Append(field.Name);
 
         if (field.IsConst && field.HasConstantValue)
         {
-            var value = FormatConstantValue(field.ConstantValue, field.Type);
+            var value = FormatConstantValue(field.ConstantValue, field.Type, typeFormat);
             if (value is not null)
             {
                 sb.Append(" = ");
@@ -309,7 +316,8 @@ internal static class RoslynSymbolFormatter
         IPropertySymbol property,
         INamedTypeSymbol owningType,
         ApiAccessibility accessibility,
-        Func<IMethodSymbol, INamedTypeSymbol, ApiAccessibility?> resolveAccessorAccessibility)
+        Func<IMethodSymbol, INamedTypeSymbol, ApiAccessibility?> resolveAccessorAccessibility,
+        SymbolDisplayFormat? typeFormat = null)
     {
         var sb = new StringBuilder();
 
@@ -344,26 +352,26 @@ internal static class RoslynSymbolFormatter
             sb.Append("ref ");
         }
 
-        sb.Append(FormatTypeReference(property.Type));
+        sb.Append(FormatTypeReference(property.Type, typeFormat));
         sb.Append(' ');
 
         if (property.IsIndexer)
         {
             if (isExplicit)
             {
-                sb.Append(FormatTypeReference(property.ExplicitInterfaceImplementations[0].ContainingType));
+                sb.Append(FormatTypeReference(property.ExplicitInterfaceImplementations[0].ContainingType, typeFormat));
                 sb.Append('.');
             }
 
             sb.Append("this[");
-            sb.Append(FormatParameterList(property.Parameters, isExtensionMethod: false));
+            sb.Append(FormatParameterList(property.Parameters, isExtensionMethod: false, typeFormat));
             sb.Append(']');
         }
         else
         {
             if (isExplicit)
             {
-                sb.Append(FormatTypeReference(property.ExplicitInterfaceImplementations[0].ContainingType));
+                sb.Append(FormatTypeReference(property.ExplicitInterfaceImplementations[0].ContainingType, typeFormat));
                 sb.Append('.');
                 sb.Append(property.ExplicitInterfaceImplementations[0].Name);
             }
@@ -416,7 +424,11 @@ internal static class RoslynSymbolFormatter
         return sb.ToString();
     }
 
-    public static string FormatEventSignature(IEventSymbol evt, INamedTypeSymbol owningType, ApiAccessibility accessibility)
+    public static string FormatEventSignature(
+        IEventSymbol evt,
+        INamedTypeSymbol owningType,
+        ApiAccessibility accessibility,
+        SymbolDisplayFormat? typeFormat = null)
     {
         var sb = new StringBuilder();
         var isExplicit = evt.ExplicitInterfaceImplementations.Length > 0;
@@ -437,12 +449,12 @@ internal static class RoslynSymbolFormatter
             isExplicit);
 
         sb.Append("event ");
-        sb.Append(FormatTypeReference(evt.Type));
+        sb.Append(FormatTypeReference(evt.Type, typeFormat));
         sb.Append(' ');
 
         if (isExplicit)
         {
-            sb.Append(FormatTypeReference(evt.ExplicitInterfaceImplementations[0].ContainingType));
+            sb.Append(FormatTypeReference(evt.ExplicitInterfaceImplementations[0].ContainingType, typeFormat));
             sb.Append('.');
             sb.Append(evt.ExplicitInterfaceImplementations[0].Name);
         }
@@ -454,7 +466,11 @@ internal static class RoslynSymbolFormatter
         return sb.ToString();
     }
 
-    public static string FormatMethodSignature(IMethodSymbol method, INamedTypeSymbol owningType, ApiAccessibility accessibility)
+    public static string FormatMethodSignature(
+        IMethodSymbol method,
+        INamedTypeSymbol owningType,
+        ApiAccessibility accessibility,
+        SymbolDisplayFormat? typeFormat = null)
     {
         var sb = new StringBuilder();
         var isExplicit = method.ExplicitInterfaceImplementations.Length > 0;
@@ -469,7 +485,7 @@ internal static class RoslynSymbolFormatter
         {
             sb.Append(owningType.Name);
             sb.Append('(');
-            sb.Append(FormatParameterList(method.Parameters, isExtensionMethod: false));
+            sb.Append(FormatParameterList(method.Parameters, isExtensionMethod: false, typeFormat));
             sb.Append(')');
             return sb.ToString();
         }
@@ -494,15 +510,15 @@ internal static class RoslynSymbolFormatter
             var convKind = method.Name == "op_Implicit" ? "implicit" : "explicit";
             sb.Append(convKind);
             sb.Append(" operator ");
-            sb.Append(FormatTypeReference(method.ReturnType));
+            sb.Append(FormatTypeReference(method.ReturnType, typeFormat));
             sb.Append('(');
-            sb.Append(FormatParameterList(method.Parameters, isExtensionMethod: false));
+            sb.Append(FormatParameterList(method.Parameters, isExtensionMethod: false, typeFormat));
             sb.Append(')');
             return sb.ToString();
         }
 
         sb.Append(FormatReturnPrefix(method));
-        sb.Append(FormatTypeReference(method.ReturnType));
+        sb.Append(FormatTypeReference(method.ReturnType, typeFormat));
         sb.Append(' ');
 
         if (method.MethodKind == MethodKind.UserDefinedOperator)
@@ -513,7 +529,7 @@ internal static class RoslynSymbolFormatter
         else if (isExplicit)
         {
             var ifaceMethod = method.ExplicitInterfaceImplementations[0];
-            sb.Append(FormatTypeReference(ifaceMethod.ContainingType));
+            sb.Append(FormatTypeReference(ifaceMethod.ContainingType, typeFormat));
             sb.Append('.');
             sb.Append(ifaceMethod.Name);
             AppendTypeParameterList(sb, method.TypeParameters);
@@ -525,9 +541,9 @@ internal static class RoslynSymbolFormatter
         }
 
         sb.Append('(');
-        sb.Append(FormatParameterList(method.Parameters, method.IsExtensionMethod));
+        sb.Append(FormatParameterList(method.Parameters, method.IsExtensionMethod, typeFormat));
         sb.Append(')');
-        AppendWhereClauses(sb, method.TypeParameters);
+        AppendWhereClauses(sb, method.TypeParameters, typeFormat);
 
         return sb.ToString();
     }
@@ -646,11 +662,14 @@ internal static class RoslynSymbolFormatter
         sb.Append('>');
     }
 
-    private static void AppendWhereClauses(StringBuilder sb, IReadOnlyList<ITypeParameterSymbol> typeParameters)
+    private static void AppendWhereClauses(
+        StringBuilder sb,
+        IReadOnlyList<ITypeParameterSymbol> typeParameters,
+        SymbolDisplayFormat? typeFormat = null)
     {
         foreach (var tp in typeParameters)
         {
-            var constraints = ExtractConstraints(tp);
+            var constraints = ExtractConstraints(tp, typeFormat);
             if (constraints.Count == 0)
             {
                 continue;
@@ -663,7 +682,10 @@ internal static class RoslynSymbolFormatter
         }
     }
 
-    private static string FormatParameterList(IReadOnlyList<IParameterSymbol> parameters, bool isExtensionMethod)
+    private static string FormatParameterList(
+        IReadOnlyList<IParameterSymbol> parameters,
+        bool isExtensionMethod,
+        SymbolDisplayFormat? typeFormat = null)
     {
         if (parameters.Count == 0)
         {
@@ -708,14 +730,14 @@ internal static class RoslynSymbolFormatter
                 sb.Append("params ");
             }
 
-            sb.Append(FormatTypeReference(p.Type));
+            sb.Append(FormatTypeReference(p.Type, typeFormat));
             sb.Append(' ');
             sb.Append(p.Name);
 
             if (p.HasExplicitDefaultValue)
             {
                 sb.Append(" = ");
-                sb.Append(FormatConstantValue(p.ExplicitDefaultValue, p.Type) ?? "default");
+                sb.Append(FormatConstantValue(p.ExplicitDefaultValue, p.Type, typeFormat) ?? "default");
             }
 
             parts.Add(sb.ToString());
@@ -724,7 +746,10 @@ internal static class RoslynSymbolFormatter
         return string.Join(", ", parts);
     }
 
-    private static string? FormatConstantValue(object? value, ITypeSymbol type)
+    private static string? FormatConstantValue(
+        object? value,
+        ITypeSymbol type,
+        SymbolDisplayFormat? typeFormat = null)
     {
         if (value is null)
         {
@@ -742,7 +767,8 @@ internal static class RoslynSymbolFormatter
                 {
                     if (member.HasConstantValue && Equals(member.ConstantValue, value))
                     {
-                        return $"{enumType.Name}.{member.Name}";
+                        var enumPrefix = FormatTypeReference(enumType, typeFormat);
+                        return $"{enumPrefix}.{member.Name}";
                     }
                 }
             }

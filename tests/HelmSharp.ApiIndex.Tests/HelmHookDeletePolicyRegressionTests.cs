@@ -141,10 +141,10 @@ public sealed class HelmHookDeletePolicyRegressionTests
                     Assert.True(loc.Line > 0);
                 });
 
-                // No duplicate (Member.Id, Member.Signature) entries within a type.
+                // No duplicate (Member.Id, Member.CanonicalSignature) entries within a type.
                 Assert.Equal(
                     type.Members.Count,
-                    type.Members.Select(m => (m.Id, m.Signature)).Distinct().Count());
+                    type.Members.Select(m => (m.Id, m.CanonicalSignature)).Distinct().Count());
             }
         }
     }

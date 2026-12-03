@@ -97,6 +97,7 @@ public sealed record ApiXmlDocumentation(
 /// </summary>
 public sealed record ApiTargetSignature(
     string Signature,
+    string CanonicalSignature,
     IReadOnlyList<string> TargetFrameworks);
 
 /// <summary>
@@ -109,6 +110,7 @@ public sealed record ApiMemberSymbol(
     ApiMemberKind Kind,
     ApiAccessibility Accessibility,
     string Signature,
+    string CanonicalSignature,
     bool IsStatic,
     bool IsAbstract,
     bool IsVirtual,
@@ -139,6 +141,7 @@ public sealed record ApiTypeSymbol(
     bool IsReadOnly,
     bool IsRefLike,
     string Signature,
+    string CanonicalSignature,
     string? BaseType,
     IReadOnlyList<string> Interfaces,
     string? EnumUnderlyingType,

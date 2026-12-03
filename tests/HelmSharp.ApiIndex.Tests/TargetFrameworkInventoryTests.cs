@@ -141,4 +141,76 @@ public sealed class TargetFrameworkInventoryTests
         var versionProp = Assert.Single(net10Feature.Members);
         Assert.Equal(["net10.0"], versionProp.TargetFrameworks);
     }
+
+    [Fact]
+    public void MultiTfm_SameShortTypeNameInDifferentNamespaces_PreservesDistinctVariants()
+    {
+        const string source = """
+            namespace Sample.V1
+            {
+                public sealed class Result { }
+                public interface IContract { }
+            }
+
+            namespace Sample.V2
+            {
+                public sealed class Result { }
+                public interface IContract { }
+            }
+
+            namespace Sample.MultiTfm
+            {
+                public sealed class VersionedReader :
+            #if NET8_0
+                    Sample.V1.IContract
+            #else
+                    Sample.V2.IContract
+            #endif
+                {
+            #if NET8_0
+                    public Sample.V1.Result Read() => new();
+                    public Sample.V1.Result Current { get; } = new();
+            #else
+                    public Sample.V2.Result Read() => new();
+                    public Sample.V2.Result Current { get; } = new();
+            #endif
+                }
+            }
+            """;
+
+        var c8 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/VersionedReader.cs", ["NET8_0"]);
+        var c10 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/VersionedReader.cs", ["NET10_0", "NET10_0_OR_GREATER"]);
+
+        var inventory = RoslynApiInventoryBuilder.Build(
+            "Sample",
+            "src/Sample/Sample.csproj",
+            [
+                new TargetCompilation("net8.0", c8),
+                new TargetCompilation("net10.0", c10)
+            ]);
+
+        var reader = Assert.Single(inventory.Types, t => t.Name == "VersionedReader");
+        Assert.Equal(["net8.0", "net10.0"], reader.TargetFrameworks);
+
+        // Type-level interface difference with identical short name is preserved via CanonicalSignature.
+        Assert.Equal(2, reader.ConditionalSignatures.Count);
+        Assert.Equal("public sealed class VersionedReader : Sample.V1.IContract", reader.ConditionalSignatures[0].CanonicalSignature);
+        Assert.Equal(["net8.0"], reader.ConditionalSignatures[0].TargetFrameworks);
+        Assert.Equal("public sealed class VersionedReader : Sample.V2.IContract", reader.ConditionalSignatures[1].CanonicalSignature);
+        Assert.Equal(["net10.0"], reader.ConditionalSignatures[1].TargetFrameworks);
+
+        // Method variants with the same doc ID and same short Signature ("public Result Read()") are NOT silently merged.
+        var readMethods = reader.Members.Where(m => m.Name == "Read").ToArray();
+        Assert.Equal(2, readMethods.Length);
+        Assert.All(readMethods, m => Assert.Equal("public Result Read()", m.Signature));
+        Assert.Equal(["net8.0"], Assert.Single(readMethods, m => m.CanonicalSignature == "public Sample.V1.Result Read()").TargetFrameworks);
+        Assert.Equal(["net10.0"], Assert.Single(readMethods, m => m.CanonicalSignature == "public Sample.V2.Result Read()").TargetFrameworks);
+
+        // Property variants with the same doc ID and same short Signature ("public Result Current { get; }") are NOT silently merged.
+        var currentProps = reader.Members.Where(m => m.Name == "Current").ToArray();
+        Assert.Equal(2, currentProps.Length);
+        Assert.All(currentProps, m => Assert.Equal("public Result Current { get; }", m.Signature));
+        Assert.Equal(["net8.0"], Assert.Single(currentProps, m => m.CanonicalSignature == "public Sample.V1.Result Current { get; }").TargetFrameworks);
+        Assert.Equal(["net10.0"], Assert.Single(currentProps, m => m.CanonicalSignature == "public Sample.V2.Result Current { get; }").TargetFrameworks);
+    }
 }

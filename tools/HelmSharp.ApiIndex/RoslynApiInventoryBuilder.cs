@@ -164,10 +164,18 @@ public static class RoslynApiInventoryBuilder
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-        var directPublicInterfacesShort = type.Interfaces
+        var directPublicInterfaces = type.Interfaces
             .Where(IsPubliclyAccessibleType)
             .Where(i => !(type.IsRecord && IsSelfEquatableInterface(i, type)))
-            .Select(RoslynSymbolFormatter.FormatTypeReference)
+            .ToArray();
+
+        var directPublicInterfacesShort = directPublicInterfaces
+            .Select(i => RoslynSymbolFormatter.FormatTypeReference(i))
+            .OrderBy(s => s, StringComparer.Ordinal)
+            .ToArray();
+
+        var directPublicInterfacesQualified = directPublicInterfaces
+            .Select(RoslynSymbolFormatter.FormatQualifiedTypeReference)
             .OrderBy(s => s, StringComparer.Ordinal)
             .ToArray();
 
@@ -181,7 +189,17 @@ public static class RoslynApiInventoryBuilder
             accessibility,
             baseTypeShort,
             directPublicInterfacesShort,
-            enumUnderlyingType);
+            enumUnderlyingType,
+            RoslynSymbolFormatter.ShortTypeFormat);
+
+        var canonicalSignature = RoslynSymbolFormatter.FormatTypeSignature(
+            type,
+            kind,
+            accessibility,
+            baseTypeQualified,
+            directPublicInterfacesQualified,
+            enumUnderlyingType,
+            RoslynSymbolFormatter.QualifiedTypeFormat);
 
         var members = ExtractMembers(type, id, kind, targetFramework, repositoryRoot);
 
@@ -198,6 +216,7 @@ public static class RoslynApiInventoryBuilder
             IsReadOnly: type.IsReadOnly && kind is ApiTypeKind.Struct or ApiTypeKind.RecordStruct,
             IsRefLike: type.IsRefLikeType,
             Signature: signature,
+            CanonicalSignature: canonicalSignature,
             BaseType: baseTypeQualified,
             Interfaces: interfacesQualified,
             EnumUnderlyingType: enumUnderlyingType,
@@ -223,7 +242,7 @@ public static class RoslynApiInventoryBuilder
 
         var members = new List<ApiMemberSymbol>();
         var overriddenSymbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-        var seenKeys = new HashSet<(string Id, string Signature)>();
+        var seenKeys = new HashSet<(string Id, string CanonicalSignature)>();
 
         CollectMembersFromType(
             sourceType: type,
@@ -267,6 +286,7 @@ public static class RoslynApiInventoryBuilder
             .OrderBy(m => m.Kind)
             .ThenBy(m => m.Name, StringComparer.Ordinal)
             .ThenBy(m => m.Signature, StringComparer.Ordinal)
+            .ThenBy(m => m.CanonicalSignature, StringComparer.Ordinal)
             .ThenBy(m => m.Id, StringComparer.Ordinal)
             .ToArray();
     }
@@ -280,7 +300,7 @@ public static class RoslynApiInventoryBuilder
         string? repositoryRoot,
         List<ApiMemberSymbol> members,
         HashSet<ISymbol> overriddenSymbols,
-        HashSet<(string Id, string Signature)> seenKeys)
+        HashSet<(string Id, string CanonicalSignature)> seenKeys)
     {
         foreach (var member in sourceType.GetMembers())
         {
@@ -308,7 +328,7 @@ public static class RoslynApiInventoryBuilder
                 _ => null
             };
 
-            if (apiMember is not null && seenKeys.Add((apiMember.Id, apiMember.Signature)))
+            if (apiMember is not null && seenKeys.Add((apiMember.Id, apiMember.CanonicalSignature)))
             {
                 members.Add(apiMember);
             }
@@ -335,13 +355,15 @@ public static class RoslynApiInventoryBuilder
                 return null;
             }
 
+            var enumSig = RoslynSymbolFormatter.FormatEnumMemberSignature(field);
             return new ApiMemberSymbol(
                 Id: GetSymbolId(field),
                 OwnerTypeId: ownerTypeId,
                 Name: field.Name,
                 Kind: ApiMemberKind.EnumMember,
                 Accessibility: ApiAccessibility.Public,
-                Signature: RoslynSymbolFormatter.FormatEnumMemberSignature(field),
+                Signature: enumSig,
+                CanonicalSignature: enumSig,
                 IsStatic: true,
                 IsAbstract: false,
                 IsVirtual: false,
@@ -369,7 +391,8 @@ public static class RoslynApiInventoryBuilder
             Name: field.Name,
             Kind: field.IsConst ? ApiMemberKind.Constant : ApiMemberKind.Field,
             Accessibility: accessibility.Value,
-            Signature: RoslynSymbolFormatter.FormatFieldSignature(field, accessibility.Value),
+            Signature: RoslynSymbolFormatter.FormatFieldSignature(field, accessibility.Value, RoslynSymbolFormatter.ShortTypeFormat),
+            CanonicalSignature: RoslynSymbolFormatter.FormatFieldSignature(field, accessibility.Value, RoslynSymbolFormatter.QualifiedTypeFormat),
             IsStatic: field.IsStatic || field.IsConst,
             IsAbstract: false,
             IsVirtual: false,
@@ -442,7 +465,15 @@ public static class RoslynApiInventoryBuilder
             property,
             owningType,
             accessibility,
-            ResolvePubliclyConsumableMemberAccessibility);
+            ResolvePubliclyConsumableMemberAccessibility,
+            RoslynSymbolFormatter.ShortTypeFormat);
+
+        var canonicalSignature = RoslynSymbolFormatter.FormatPropertySignature(
+            property,
+            owningType,
+            accessibility,
+            ResolvePubliclyConsumableMemberAccessibility,
+            RoslynSymbolFormatter.QualifiedTypeFormat);
 
         return new ApiMemberSymbol(
             Id: GetSymbolId(property),
@@ -451,6 +482,7 @@ public static class RoslynApiInventoryBuilder
             Kind: property.IsIndexer ? ApiMemberKind.Indexer : ApiMemberKind.Property,
             Accessibility: accessibility,
             Signature: signature,
+            CanonicalSignature: canonicalSignature,
             IsStatic: property.IsStatic,
             IsAbstract: property.IsAbstract,
             IsVirtual: property.IsVirtual,
@@ -512,7 +544,8 @@ public static class RoslynApiInventoryBuilder
             Name: name,
             Kind: ApiMemberKind.Event,
             Accessibility: accessibility,
-            Signature: RoslynSymbolFormatter.FormatEventSignature(evt, owningType, accessibility),
+            Signature: RoslynSymbolFormatter.FormatEventSignature(evt, owningType, accessibility, RoslynSymbolFormatter.ShortTypeFormat),
+            CanonicalSignature: RoslynSymbolFormatter.FormatEventSignature(evt, owningType, accessibility, RoslynSymbolFormatter.QualifiedTypeFormat),
             IsStatic: evt.IsStatic,
             IsAbstract: evt.IsAbstract,
             IsVirtual: evt.IsVirtual,
@@ -603,7 +636,8 @@ public static class RoslynApiInventoryBuilder
             Name: name,
             Kind: kind.Value,
             Accessibility: accessibility,
-            Signature: RoslynSymbolFormatter.FormatMethodSignature(method, owningType, accessibility),
+            Signature: RoslynSymbolFormatter.FormatMethodSignature(method, owningType, accessibility, RoslynSymbolFormatter.ShortTypeFormat),
+            CanonicalSignature: RoslynSymbolFormatter.FormatMethodSignature(method, owningType, accessibility, RoslynSymbolFormatter.QualifiedTypeFormat),
             IsStatic: method.IsStatic,
             IsAbstract: method.IsAbstract,
             IsVirtual: method.IsVirtual,
@@ -796,8 +830,8 @@ public static class RoslynApiInventoryBuilder
         private readonly HashSet<string> _targetFrameworks = new(StringComparer.Ordinal);
         private readonly HashSet<string> _interfaces = new(StringComparer.Ordinal);
         private readonly HashSet<ApiSourceLocation> _sourceLocations = new();
-        private readonly Dictionary<string, HashSet<string>> _signaturesByText = new(StringComparer.Ordinal);
-        private readonly Dictionary<(string Id, string Signature), MutableMemberBuilder> _members = new();
+        private readonly Dictionary<string, (string DisplaySignature, HashSet<string> Tfms)> _signaturesByCanonical = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Id, string CanonicalSignature), MutableMemberBuilder> _members = new();
         private ApiXmlDocumentation? _xmlDocumentation;
 
         public MutableTypeBuilder(ApiTypeSymbol initial)
@@ -815,13 +849,13 @@ public static class RoslynApiInventoryBuilder
             foreach (var tfm in candidate.TargetFrameworks)
             {
                 _targetFrameworks.Add(tfm);
-                if (!_signaturesByText.TryGetValue(candidate.Signature, out var tfms))
+                if (!_signaturesByCanonical.TryGetValue(candidate.CanonicalSignature, out var entry))
                 {
-                    tfms = new HashSet<string>(StringComparer.Ordinal);
-                    _signaturesByText[candidate.Signature] = tfms;
+                    entry = (candidate.Signature, new HashSet<string>(StringComparer.Ordinal));
+                    _signaturesByCanonical[candidate.CanonicalSignature] = entry;
                 }
 
-                tfms.Add(tfm);
+                entry.Tfms.Add(tfm);
             }
 
             foreach (var iface in candidate.Interfaces)
@@ -836,7 +870,7 @@ public static class RoslynApiInventoryBuilder
 
             foreach (var member in candidate.Members)
             {
-                var key = (member.Id, member.Signature);
+                var key = (member.Id, member.CanonicalSignature);
                 if (!_members.TryGetValue(key, out var memberBuilder))
                 {
                     memberBuilder = new MutableMemberBuilder(member);
@@ -865,18 +899,19 @@ public static class RoslynApiInventoryBuilder
                 .ToArray();
 
             IReadOnlyList<ApiTargetSignature> conditionalSignatures;
-            if (_signaturesByText.Count <= 1)
+            if (_signaturesByCanonical.Count <= 1)
             {
                 conditionalSignatures = Array.Empty<ApiTargetSignature>();
             }
             else
             {
-                conditionalSignatures = _signaturesByText
+                conditionalSignatures = _signaturesByCanonical
                     .Select(kvp => new ApiTargetSignature(
+                        kvp.Value.DisplaySignature,
                         kvp.Key,
-                        kvp.Value.OrderBy(t => t, TargetFrameworkComparer.Instance).ToArray()))
+                        kvp.Value.Tfms.OrderBy(t => t, TargetFrameworkComparer.Instance).ToArray()))
                     .OrderBy(s => s.TargetFrameworks[0], TargetFrameworkComparer.Instance)
-                    .ThenBy(s => s.Signature, StringComparer.Ordinal)
+                    .ThenBy(s => s.CanonicalSignature, StringComparer.Ordinal)
                     .ToArray();
             }
 
@@ -885,6 +920,7 @@ public static class RoslynApiInventoryBuilder
                 .OrderBy(m => m.Kind)
                 .ThenBy(m => m.Name, StringComparer.Ordinal)
                 .ThenBy(m => m.Signature, StringComparer.Ordinal)
+                .ThenBy(m => m.CanonicalSignature, StringComparer.Ordinal)
                 .ThenBy(m => m.Id, StringComparer.Ordinal)
                 .ToArray();
 
