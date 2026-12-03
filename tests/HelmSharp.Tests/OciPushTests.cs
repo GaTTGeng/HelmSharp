@@ -787,8 +787,15 @@ public sealed class OciPushTests : IDisposable
         public async ValueTask DisposeAsync()
         {
             await _shutdown.CancelAsync();
-            _listener.Stop();
-            _listener.Close();
+            try
+            {
+                // Close() already stops and releases the listener; calling Stop() followed by Close()
+                // can trigger a managed HttpListener Linux race ("Address already in use") if another
+                // process reuses the ephemeral port between the two RemoveListener calls.
+                _listener.Close();
+            }
+            catch (HttpListenerException) { /* Ignore Linux HttpEndPointManager shutdown race. */ }
+            catch (ObjectDisposedException) { /* Already closed. */ }
             try { await _loopTask; } catch { /* Expected on shutdown. */ }
             foreach (var upload in _uploads.Values)
                 upload.Dispose();
