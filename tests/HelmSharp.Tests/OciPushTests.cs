@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -180,6 +182,83 @@ public sealed class OciPushTests : IDisposable
         Assert.Equal(first.ResolvedReference, second.ResolvedReference);
         Assert.Equal(2, registry.BlobUploadPutCount); // No duplicate blob uploads!
         Assert.Equal(2, registry.ManifestPutCount);
+    }
+
+    [Fact]
+    public async Task OciRegistryClient_PushChartAsync_RePushChartLargerThanMetadataLimit_ReusesBlobViaHead()
+    {
+        await using var registry = LocalPushRegistryServer.Start();
+        var largeTgzPath = Path.Combine(_tempDir, "largechart-1.0.0.tgz");
+        var incompressiblePayload = new byte[1200 * 1024]; // > 1 MiB MetadataLimit
+        new Random(42).NextBytes(incompressiblePayload);
+        CreateCustomChartArchive(
+            largeTgzPath,
+            "largechart",
+            "apiVersion: v2\nname: largechart\nversion: 1.0.0\n",
+            incompressiblePayload);
+        Assert.True(new FileInfo(largeTgzPath).Length > OciChartContentValidator.MetadataLimit);
+
+        var transportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false };
+        using var client = new OciRegistryClient(transportOptions);
+
+        var first = await client.PushChartAsync($"oci://{registry.Authority}/team/largechart:1.0.0", largeTgzPath);
+        Assert.Equal(2, registry.BlobUploadPutCount);
+
+        // Re-pushing triggers HEAD /blobs/{digest} with Content-Length > 1 MiB; must succeed and reuse blobs.
+        var second = await client.PushChartAsync($"oci://{registry.Authority}/team/largechart:1.0.0", largeTgzPath);
+        Assert.Equal(first.Digest, second.Digest);
+        Assert.Equal(2, registry.BlobUploadPutCount);
+        Assert.Equal(2, registry.ManifestPutCount);
+    }
+
+    [Fact]
+    public async Task OciRegistryClient_PushChartAsync_QuotedYamlValuesWithInlineComments_DerivesNormalizedTag()
+    {
+        await using var registry = LocalPushRegistryServer.Start();
+        var tgzPath = Path.Combine(_tempDir, "quoted-chart-1.2.3.tgz");
+        CreateCustomChartArchive(
+            tgzPath,
+            "quoted-chart",
+            "apiVersion: v2\nname: 'quoted-chart' # chart name\nversion: \"1.2.3+build.4\" # release version\ndescription: \"quoted \\\"desc\\\" # inside\" # trailing comment\n");
+
+        var transportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false };
+        using var client = new OciRegistryClient(transportOptions);
+
+        var result = await client.PushChartAsync($"oci://{registry.Authority}/team/quoted-chart", tgzPath);
+
+        Assert.Equal("quoted-chart", result.ChartName);
+        Assert.Equal("1.2.3+build.4", result.ChartVersion);
+        Assert.Equal($"oci://{registry.Authority}/team/quoted-chart:1.2.3_build.4", result.Reference);
+
+        var published = registry.GetManifest("team/quoted-chart", "1.2.3_build.4");
+        Assert.NotNull(published);
+        using var manifestDoc = JsonDocument.Parse(published!.Bytes);
+        var configDigest = manifestDoc.RootElement.GetProperty("config").GetProperty("digest").GetString()!;
+        using var configDoc = JsonDocument.Parse(registry.GetBlob(configDigest)!);
+        Assert.Equal("quoted \"desc\" # inside", configDoc.RootElement.GetProperty("description").GetString());
+    }
+
+    private static void CreateCustomChartArchive(string outputPath, string chartDir, string chartYaml, byte[]? extraPayload = null)
+    {
+        using var fileStream = File.Create(outputPath);
+        using var gzip = new GZipStream(fileStream, CompressionLevel.NoCompression);
+        using var tar = new TarWriter(gzip);
+
+        var yamlBytes = Encoding.UTF8.GetBytes(chartYaml);
+        var yamlEntry = new PaxTarEntry(TarEntryType.RegularFile, $"{chartDir}/Chart.yaml")
+        {
+            DataStream = new MemoryStream(yamlBytes, writable: false)
+        };
+        tar.WriteEntry(yamlEntry);
+
+        if (extraPayload is not null)
+        {
+            var dataEntry = new PaxTarEntry(TarEntryType.RegularFile, $"{chartDir}/files/data.bin")
+            {
+                DataStream = new MemoryStream(extraPayload, writable: false)
+            };
+            tar.WriteEntry(dataEntry);
+        }
     }
 
     [Fact]

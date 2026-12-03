@@ -137,7 +137,9 @@ public sealed class OciRegistryTransport : IDisposable
                 await ThrowTranslatedErrorAsync(response, effectiveToken).ConfigureAwait(false);
             }
 
-            if (response.Content.Headers.ContentLength is { } contentLength && contentLength > maxResponseBytes)
+            if (request.Method != HttpMethod.Head &&
+                response.Content.Headers.ContentLength is { } contentLength &&
+                contentLength > maxResponseBytes)
             {
                 response.Dispose();
                 throw new OciRegistryException(

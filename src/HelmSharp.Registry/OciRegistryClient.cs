@@ -351,7 +351,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             $"/v2/{repository}/blobs/{digest}")
         {
             ExplicitCredential = explicitCredential,
-            MaxResponseBytes = OciChartContentValidator.MetadataLimit
+            MaxResponseBytes = Math.Max(OciChartContentValidator.MetadataLimit, blobBytes.LongLength)
         };
 
         try
@@ -672,22 +672,76 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
 
     private static string? UnquoteYamlScalar(string rawValue)
     {
-        if (rawValue.Length >= 2 && rawValue[0] == '"' && rawValue[^1] == '"')
+        if (rawValue.Length == 0)
+            return null;
+
+        if (rawValue[0] == '"')
         {
-            var inner = rawValue[1..^1];
-            return inner
-                .Replace("\\\"", "\"", StringComparison.Ordinal)
-                .Replace("\\\\", "\\", StringComparison.Ordinal)
-                .Replace("\\n", "\n", StringComparison.Ordinal)
-                .Replace("\\t", "\t", StringComparison.Ordinal);
+            var sb = new StringBuilder(rawValue.Length);
+            for (var i = 1; i < rawValue.Length; i++)
+            {
+                var ch = rawValue[i];
+                if (ch == '\\' && i + 1 < rawValue.Length)
+                {
+                    var next = rawValue[++i];
+                    sb.Append(next switch
+                    {
+                        '"' => '"',
+                        '\\' => '\\',
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        _ => next
+                    });
+                    continue;
+                }
+
+                if (ch == '"')
+                {
+                    var trailing = rawValue[(i + 1)..].TrimStart();
+                    if (trailing.Length == 0 || trailing[0] == '#')
+                        return sb.ToString();
+                    break;
+                }
+
+                sb.Append(ch);
+            }
+        }
+        else if (rawValue[0] == '\'')
+        {
+            var sb = new StringBuilder(rawValue.Length);
+            for (var i = 1; i < rawValue.Length; i++)
+            {
+                var ch = rawValue[i];
+                if (ch == '\'')
+                {
+                    if (i + 1 < rawValue.Length && rawValue[i + 1] == '\'')
+                    {
+                        sb.Append('\'');
+                        i++;
+                        continue;
+                    }
+
+                    var trailing = rawValue[(i + 1)..].TrimStart();
+                    if (trailing.Length == 0 || trailing[0] == '#')
+                        return sb.ToString();
+                    break;
+                }
+
+                sb.Append(ch);
+            }
         }
 
-        if (rawValue.Length >= 2 && rawValue[0] == '\'' && rawValue[^1] == '\'')
+        var commentIndex = -1;
+        for (var i = 0; i < rawValue.Length; i++)
         {
-            return rawValue[1..^1].Replace("''", "'", StringComparison.Ordinal);
+            if (rawValue[i] == '#' && (i == 0 || char.IsWhiteSpace(rawValue[i - 1])))
+            {
+                commentIndex = i;
+                break;
+            }
         }
 
-        var commentIndex = rawValue.IndexOf(" #", StringComparison.Ordinal);
         var value = (commentIndex >= 0 ? rawValue[..commentIndex] : rawValue).Trim();
         return value.Length == 0 || string.Equals(value, "null", StringComparison.OrdinalIgnoreCase) || value == "~"
             ? null
