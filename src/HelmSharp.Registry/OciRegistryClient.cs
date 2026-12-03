@@ -5,6 +5,8 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
 
 namespace HelmSharp.Registry;
 
@@ -711,56 +713,46 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
 
     private static (string Name, string Version, byte[] ConfigBytes) ParseChartYamlMetadata(string chartYamlText)
     {
-        var fields = new Dictionary<string, object>(StringComparer.Ordinal);
-        using var reader = new StringReader(chartYamlText.TrimStart('\uFEFF'));
-        int? rootIndent = null;
-        string? rawLine;
-        while ((rawLine = reader.ReadLine()) is not null)
+        YamlMappingNode root;
+        try
         {
-            var trimmed = rawLine.Trim();
-            if (trimmed.Length == 0 || trimmed.StartsWith('#') || trimmed is "---" or "...")
+            var yaml = new YamlStream();
+            using var reader = new StringReader(chartYamlText.TrimStart('\uFEFF'));
+            yaml.Load(reader);
+            if (yaml.Documents.Count == 0 || yaml.Documents[0].RootNode is not YamlMappingNode mapping)
+                throw new InvalidDataException("Chart.yaml must define a YAML mapping.");
+            root = mapping;
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (YamlException ex)
+        {
+            throw new InvalidDataException("Invalid Chart.yaml YAML syntax.", ex);
+        }
+
+        var fields = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var (keyNode, valueNode) in root.Children)
+        {
+            if (keyNode is not YamlScalarNode { Value: { Length: > 0 } key })
                 continue;
 
-            var indent = 0;
-            while (indent < rawLine.Length && rawLine[indent] == ' ')
-                indent++;
-
-            if (indent < rawLine.Length && rawLine[indent] == '\t')
-                continue;
-
-            if (rootIndent is null)
+            if (key is "name" or "version" or "apiVersion" or "appVersion" or "description" or "type" or "kubeVersion" or "home" or "icon")
             {
-                rootIndent = indent;
+                if (valueNode is YamlScalarNode scalar && !IsYamlNull(scalar) && scalar.Value is not null)
+                    fields[key] = scalar.Value;
             }
-            else if (indent != rootIndent.Value)
+            else if (string.Equals(key, "deprecated", StringComparison.Ordinal))
             {
-                continue;
-            }
-
-            var colon = trimmed.IndexOf(':');
-            if (colon <= 0)
-                continue;
-
-            var key = trimmed[..colon].Trim();
-            if (key is not ("name" or "version" or "apiVersion" or "appVersion" or "description" or "type" or "kubeVersion" or "home" or "icon" or "deprecated"))
-                continue;
-
-            var rawValue = trimmed[(colon + 1)..].Trim();
-            if (rawValue.Length == 0 || rawValue.StartsWith('|') || rawValue.StartsWith('>'))
-                continue;
-
-            var value = UnquoteYamlScalar(rawValue);
-            if (value is null)
-                continue;
-
-            if (string.Equals(key, "deprecated", StringComparison.Ordinal))
-            {
-                if (bool.TryParse(value, out var deprecated))
+                if (valueNode is YamlScalarNode scalar && !IsYamlNull(scalar) && bool.TryParse(scalar.Value, out var deprecated))
                     fields[key] = deprecated;
             }
-            else
+            else if (key is "keywords" or "sources" or "maintainers" or "annotations")
             {
-                fields[key] = value;
+                var converted = ConvertYamlNode(valueNode, maxDepth: 16);
+                if (converted is not null)
+                    fields[key] = converted;
             }
         }
 
@@ -775,124 +767,37 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         return (name, version, configBytes);
     }
 
-    private static string? UnquoteYamlScalar(string rawValue)
+    private static bool IsYamlNull(YamlScalarNode scalar)
+        => scalar.Style == ScalarStyle.Plain &&
+           (scalar.Value is null ||
+            scalar.Value.Length == 0 ||
+            string.Equals(scalar.Value, "null", StringComparison.OrdinalIgnoreCase) ||
+            scalar.Value == "~");
+
+    private static object? ConvertYamlNode(YamlNode node, int maxDepth)
     {
-        if (rawValue.Length == 0)
-            return null;
+        if (maxDepth <= 0)
+            throw new InvalidDataException("Chart.yaml metadata exceeds maximum nesting depth.");
 
-        if (rawValue[0] == '"')
+        return node switch
         {
-            var sb = new StringBuilder(rawValue.Length);
-            for (var i = 1; i < rawValue.Length; i++)
-            {
-                var ch = rawValue[i];
-                if (ch == '\\')
-                {
-                    if (i + 1 >= rawValue.Length)
-                        throw new InvalidDataException("Unterminated escape sequence in Chart.yaml.");
-
-                    var next = rawValue[++i];
-                    switch (next)
-                    {
-                        case '0': sb.Append('\0'); break;
-                        case 'a': sb.Append('\a'); break;
-                        case 'b': sb.Append('\b'); break;
-                        case 't': sb.Append('\t'); break;
-                        case 'n': sb.Append('\n'); break;
-                        case 'v': sb.Append('\v'); break;
-                        case 'f': sb.Append('\f'); break;
-                        case 'r': sb.Append('\r'); break;
-                        case 'e': sb.Append('\x1B'); break;
-                        case ' ': sb.Append(' '); break;
-                        case '"': sb.Append('"'); break;
-                        case '/': sb.Append('/'); break;
-                        case '\\': sb.Append('\\'); break;
-                        case 'N': sb.Append('\u0085'); break;
-                        case '_': sb.Append('\u00A0'); break;
-                        case 'L': sb.Append('\u2028'); break;
-                        case 'P': sb.Append('\u2029'); break;
-                        case 'x':
-                            sb.Append((char)ParseHexEscape(rawValue, ref i, 2));
-                            break;
-                        case 'u':
-                            sb.Append((char)ParseHexEscape(rawValue, ref i, 4));
-                            break;
-                        case 'U':
-                            var codePoint = ParseHexEscape(rawValue, ref i, 8);
-                            if (codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF))
-                                throw new InvalidDataException("Invalid Unicode code point in Chart.yaml.");
-                            sb.Append(char.ConvertFromUtf32(codePoint));
-                            break;
-                        default:
-                            throw new InvalidDataException("Unsupported escape sequence in Chart.yaml.");
-                    }
-
-                    continue;
-                }
-
-                if (ch == '"')
-                {
-                    var trailing = rawValue[(i + 1)..].TrimStart();
-                    if (trailing.Length == 0 || trailing[0] == '#')
-                        return sb.ToString();
-                    break;
-                }
-
-                sb.Append(ch);
-            }
-        }
-        else if (rawValue[0] == '\'')
-        {
-            var sb = new StringBuilder(rawValue.Length);
-            for (var i = 1; i < rawValue.Length; i++)
-            {
-                var ch = rawValue[i];
-                if (ch == '\'')
-                {
-                    if (i + 1 < rawValue.Length && rawValue[i + 1] == '\'')
-                    {
-                        sb.Append('\'');
-                        i++;
-                        continue;
-                    }
-
-                    var trailing = rawValue[(i + 1)..].TrimStart();
-                    if (trailing.Length == 0 || trailing[0] == '#')
-                        return sb.ToString();
-                    break;
-                }
-
-                sb.Append(ch);
-            }
-        }
-
-        var commentIndex = -1;
-        for (var i = 0; i < rawValue.Length; i++)
-        {
-            if (rawValue[i] == '#' && (i == 0 || char.IsWhiteSpace(rawValue[i - 1])))
-            {
-                commentIndex = i;
-                break;
-            }
-        }
-
-        var value = (commentIndex >= 0 ? rawValue[..commentIndex] : rawValue).Trim();
-        return value.Length == 0 || string.Equals(value, "null", StringComparison.OrdinalIgnoreCase) || value == "~"
-            ? null
-            : value;
+            YamlScalarNode scalar => IsYamlNull(scalar) ? null : scalar.Value,
+            YamlSequenceNode sequence => sequence.Children.Select(child => ConvertYamlNode(child, maxDepth - 1)).ToList(),
+            YamlMappingNode mapping => ConvertYamlMapping(mapping, maxDepth - 1),
+            _ => null
+        };
     }
 
-    private static int ParseHexEscape(string rawValue, ref int index, int digits)
+    private static Dictionary<string, object?> ConvertYamlMapping(YamlMappingNode mapping, int maxDepth)
     {
-        if (index + digits >= rawValue.Length)
-            throw new InvalidDataException("Incomplete hex escape sequence in Chart.yaml.");
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (keyNode, valueNode) in mapping.Children)
+        {
+            if (keyNode is YamlScalarNode { Value: { Length: > 0 } key })
+                result[key] = ConvertYamlNode(valueNode, maxDepth);
+        }
 
-        var slice = rawValue.AsSpan(index + 1, digits);
-        if (!int.TryParse(slice, System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out var value))
-            throw new InvalidDataException("Invalid hex escape sequence in Chart.yaml.");
-
-        index += digits;
-        return value;
+        return result;
     }
 
     /// <inheritdoc />

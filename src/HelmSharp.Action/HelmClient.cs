@@ -2832,6 +2832,7 @@ public class HelmClient : IHelmClient
             or InvalidOperationException
             or FileNotFoundException
             or DirectoryNotFoundException
+            or YamlDotNet.Core.YamlException
             or ChartArchiveLimitExceededException
             or RegistryCredentialStoreException
             or TimeoutException)

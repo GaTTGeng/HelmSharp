@@ -377,6 +377,35 @@ public sealed class OciPushTests : IDisposable
         Assert.False(archiveResult.Succeeded);
         Assert.Empty(archiveResult.StandardOutput);
         Assert.NotEmpty(archiveResult.StandardError);
+
+        // 3. Valid .tgz archive with malformed Chart.yaml YAML syntax.
+        var malformedYamlTgz = Path.Combine(_tempDir, "malformed-yaml.tgz");
+        CreateCustomChartArchive(malformedYamlTgz, "bad", "name: [unterminated\nversion: 1.0.0\n");
+        var malformedResult = await client.PushAsync(malformedYamlTgz, "oci://127.0.0.1:1/team");
+        Assert.False(malformedResult.Succeeded);
+        Assert.Empty(malformedResult.StandardOutput);
+        Assert.NotEmpty(malformedResult.StandardError);
+    }
+
+    [Fact]
+    public async Task OciRegistryClient_PushChartAsync_FlowStyleJsonChartYaml_Succeeds()
+    {
+        await using var registry = LocalPushRegistryServer.Start();
+        var tgzPath = Path.Combine(_tempDir, "flow-chart-1.2.3.tgz");
+        CreateCustomChartArchive(
+            tgzPath,
+            "flow-chart",
+            "{\"apiVersion\":\"v2\",\"name\":\"flow-chart\",\"version\":\"1.2.3\",\"description\":\"json flow chart\"}");
+
+        var transportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false };
+        using var client = new OciRegistryClient(transportOptions);
+
+        var result = await client.PushChartAsync($"oci://{registry.Authority}/team/flow-chart", tgzPath);
+
+        Assert.Equal("flow-chart", result.ChartName);
+        Assert.Equal("1.2.3", result.ChartVersion);
+        Assert.Equal($"oci://{registry.Authority}/team/flow-chart:1.2.3", result.Reference);
+        Assert.NotNull(registry.GetManifest("team/flow-chart", "1.2.3"));
     }
 
     private static void CreateCustomChartArchive(string outputPath, string chartDir, string chartYaml, byte[]? extraPayload = null)
