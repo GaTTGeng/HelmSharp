@@ -562,22 +562,30 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
     }
 
     private const long MaxArchiveDecompressedBytes = 200L * 1024 * 1024;
+    private const int MaxArchiveEntries = 10_000;
 
-    private static (string Name, string Version, byte[] ConfigBytes) ReadChartMetadataFromArchive(byte[] chartArchiveBytes)
+    internal static (string Name, string Version, byte[] ConfigBytes) ReadChartMetadataFromArchive(
+        byte[] chartArchiveBytes,
+        long maxDecompressedBytes = MaxArchiveDecompressedBytes,
+        int maxEntries = MaxArchiveEntries)
     {
         try
         {
             using var memory = new MemoryStream(chartArchiveBytes, writable: false);
             using var gzip = new GZipStream(memory, CompressionMode.Decompress);
-            using var tar = new TarReader(gzip);
+            using var boundedDecompressed = new BoundedDecompressionStream(gzip, maxDecompressedBytes);
+            using var tar = new TarReader(boundedDecompressed);
 
             (string Name, string Version, byte[] ConfigBytes)? metadata = null;
-            long totalDecompressed = 0;
+            var entryCount = 0;
             var drainBuffer = new byte[8192];
 
             TarEntry? entry;
             while ((entry = tar.GetNextEntry()) is not null)
             {
+                if (++entryCount > maxEntries)
+                    throw new InvalidDataException("Chart archive exceeds the maximum allowed entry count.");
+
                 var isRegularFile = entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile;
                 var isTopLevelChartYaml = false;
                 if (isRegularFile)
@@ -596,32 +604,22 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
                         throw new InvalidDataException("Chart archive contains an unreadable Chart.yaml entry.");
 
                     var chartYamlBytes = ReadBoundedSync(entry.DataStream, OciChartContentValidator.MetadataLimit);
-                    totalDecompressed += chartYamlBytes.LongLength;
-                    if (totalDecompressed > MaxArchiveDecompressedBytes)
-                        throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
-
                     var chartYamlText = Encoding.UTF8.GetString(chartYamlBytes);
                     metadata = ParseChartYamlMetadata(chartYamlText);
                 }
                 else if (entry.DataStream is not null)
                 {
-                    int read;
-                    while ((read = entry.DataStream.Read(drainBuffer, 0, drainBuffer.Length)) != 0)
+                    while (entry.DataStream.Read(drainBuffer, 0, drainBuffer.Length) != 0)
                     {
-                        totalDecompressed += read;
-                        if (totalDecompressed > MaxArchiveDecompressedBytes)
-                            throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
+                        // BoundedDecompressionStream meters all decompressed bytes.
                     }
                 }
             }
 
             // Drain any remaining gzip padding/trailer so truncated or corrupt gzip streams are rejected.
-            int trailingRead;
-            while ((trailingRead = gzip.Read(drainBuffer, 0, drainBuffer.Length)) != 0)
+            while (boundedDecompressed.Read(drainBuffer, 0, drainBuffer.Length) != 0)
             {
-                totalDecompressed += trailingRead;
-                if (totalDecompressed > MaxArchiveDecompressedBytes)
-                    throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
+                // BoundedDecompressionStream meters all decompressed bytes.
             }
 
             return metadata ?? throw new InvalidDataException("Chart archive does not contain a top-level Chart.yaml.");
@@ -633,6 +631,66 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         catch (Exception ex)
         {
             throw new InvalidDataException("Unable to validate chart archive.", ex);
+        }
+    }
+
+    private sealed class BoundedDecompressionStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly long _maxBytes;
+        private long _totalRead;
+
+        internal BoundedDecompressionStream(Stream inner, long maxBytes)
+        {
+            _inner = inner;
+            _maxBytes = maxBytes;
+        }
+
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => _totalRead;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = _inner.Read(buffer, offset, count);
+            Account(read);
+            return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            var read = _inner.Read(buffer);
+            Account(read);
+            return read;
+        }
+
+        public override int ReadByte()
+        {
+            var b = _inner.ReadByte();
+            if (b >= 0)
+                Account(1);
+            return b;
+        }
+
+        private void Account(int read)
+        {
+            if (read <= 0)
+                return;
+
+            _totalRead += read;
+            if (_totalRead > _maxBytes)
+                throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
         }
     }
 

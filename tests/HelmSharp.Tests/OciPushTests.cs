@@ -288,6 +288,38 @@ public sealed class OciPushTests : IDisposable
         Assert.NotNull(registry.GetManifest("team/indented-chart", "2.1.0"));
     }
 
+    [Fact]
+    public void OciRegistryClient_ReadChartMetadataFromArchive_DirectoryHeaderFlood_RejectedByDecompressionAndEntryLimits()
+    {
+        var tgzPath = Path.Combine(_tempDir, "dir-flood.tgz");
+        using (var fileStream = File.Create(tgzPath))
+        using (var gzip = new GZipStream(fileStream, CompressionLevel.Optimal))
+        using (var tar = new TarWriter(gzip))
+        {
+            var yamlBytes = Encoding.UTF8.GetBytes("apiVersion: v2\nname: dirflood\nversion: 1.0.0\n");
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "dirflood/Chart.yaml")
+            {
+                DataStream = new MemoryStream(yamlBytes, writable: false)
+            });
+
+            // Directory entries have zero payload bytes, so only stream-level decompression/entry metering catches them.
+            for (var i = 0; i < 64; i++)
+                tar.WriteEntry(new PaxTarEntry(TarEntryType.Directory, $"dirflood/d{i:D4}/"));
+        }
+
+        var archiveBytes = File.ReadAllBytes(tgzPath);
+
+        // 1. Decompressed byte budget catches header-only archives before TarReader finishes.
+        var sizeEx = Assert.Throws<InvalidDataException>(
+            () => OciRegistryClient.ReadChartMetadataFromArchive(archiveBytes, maxDecompressedBytes: 8 * 1024));
+        Assert.Contains("decompressed size", sizeEx.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Entry count budget catches excessive header-only entries.
+        var countEx = Assert.Throws<InvalidDataException>(
+            () => OciRegistryClient.ReadChartMetadataFromArchive(archiveBytes, maxEntries: 10));
+        Assert.Contains("entry count", countEx.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void CreateCustomChartArchive(string outputPath, string chartDir, string chartYaml, byte[]? extraPayload = null)
     {
         using var fileStream = File.Create(outputPath);
