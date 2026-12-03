@@ -654,16 +654,30 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
     private static (string Name, string Version, byte[] ConfigBytes) ParseChartYamlMetadata(string chartYamlText)
     {
         var fields = new Dictionary<string, object>(StringComparer.Ordinal);
-        using var reader = new StringReader(chartYamlText);
+        using var reader = new StringReader(chartYamlText.TrimStart('\uFEFF'));
+        int? rootIndent = null;
         string? rawLine;
         while ((rawLine = reader.ReadLine()) is not null)
         {
-            if (rawLine.Length == 0 || char.IsWhiteSpace(rawLine[0]))
-                continue;
-
             var trimmed = rawLine.Trim();
             if (trimmed.Length == 0 || trimmed.StartsWith('#') || trimmed is "---" or "...")
                 continue;
+
+            var indent = 0;
+            while (indent < rawLine.Length && rawLine[indent] == ' ')
+                indent++;
+
+            if (indent < rawLine.Length && rawLine[indent] == '\t')
+                continue;
+
+            if (rootIndent is null)
+            {
+                rootIndent = indent;
+            }
+            else if (indent != rootIndent.Value)
+            {
+                continue;
+            }
 
             var colon = trimmed.IndexOf(':');
             if (colon <= 0)

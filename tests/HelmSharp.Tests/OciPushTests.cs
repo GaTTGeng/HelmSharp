@@ -267,6 +267,27 @@ public sealed class OciPushTests : IDisposable
         Assert.Null(registry.GetManifest("team/corruptchart", "1.0.0"));
     }
 
+    [Fact]
+    public async Task OciRegistryClient_PushChartAsync_IndentedRootMappingChartYaml_SucceedsAndIgnoresNestedFields()
+    {
+        await using var registry = LocalPushRegistryServer.Start();
+        var tgzPath = Path.Combine(_tempDir, "indented-chart-2.1.0.tgz");
+        CreateCustomChartArchive(
+            tgzPath,
+            "indented-chart",
+            "---\n  apiVersion: v2\n  name: indented-chart\n  version: 2.1.0\n  dependencies:\n    - name: subchart\n      version: 9.9.9\n");
+
+        var transportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false };
+        using var client = new OciRegistryClient(transportOptions);
+
+        var result = await client.PushChartAsync($"oci://{registry.Authority}/team/indented-chart", tgzPath);
+
+        Assert.Equal("indented-chart", result.ChartName);
+        Assert.Equal("2.1.0", result.ChartVersion);
+        Assert.Equal($"oci://{registry.Authority}/team/indented-chart:2.1.0", result.Reference);
+        Assert.NotNull(registry.GetManifest("team/indented-chart", "2.1.0"));
+    }
+
     private static void CreateCustomChartArchive(string outputPath, string chartDir, string chartYaml, byte[]? extraPayload = null)
     {
         using var fileStream = File.Create(outputPath);
