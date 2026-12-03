@@ -32,6 +32,13 @@ OCI Chart 拉取会在发送任何注册表请求前校验引用：接受 `oci:/
 - **作用域分页与确定性输出**：请求 `GET /v2/{repository}/tags/list`，校验每页 JSON 响应中的 `"name"` 与请求仓库完全匹配且包含合法 OCI 标签名（兼容空数组 `[]` 与 `null`），按 RFC 8288 跟随同源、同协议且同仓库路径的 `Link`（`rel="next"`）分页链接，并返回去重、按字典序确定性排列的完整标签列表。
 - **安全边界与错误处理**：在发起网络 I/O 前拒绝非法引用，拒绝格式错误或跨源/跨仓库的 `Link` 头，检测重复页 URL 与重复 `last` 游标，限制最大页数、最大标签总数及单页响应大小，并安全传播 `OciRegistryException`（`401`/`403`/`404`/`429` 含 `RetryAfter`）与调用方 `CancellationToken` 取消。
 
+## Helm CLI 互操作与交付边界
+
+跨工具互操作在 CI 中针对本地 OCI Distribution Spec v1.1 注册表与 Helm CLI `v4.2.2` 进行自动化验证（`OciPushPullInteropTests`）：
+
+- **已验证流程**：HelmSharp 推送 → `helm pull`（含 `--prov`）、`helm push` → HelmSharp 拉取（按标签及不可变 `@sha256:` 摘要）、带 Bearer 认证与 SemVer 构建元数据标签规范化（`+` → `_`）的跨工具推拉，以及 HelmSharp 推送/拉取/标签列举闭环（含可变标签就地覆盖与不可变标签 `409 Conflict` 处理）。跨工具归档字节、`.tgz.prov` 字节、Chart 元数据及注册表清单 SHA-256 摘要完全一致。
+- **明确限制**：支持的制品限于单制品 OCI Image Manifest v1 Chart（`application/vnd.oci.image.manifest.v1+json`、`application/vnd.cncf.helm.config.v1+json`、`application/vnd.cncf.helm.chart.content.v1.tar+gzip` 以及可选 `application/vnd.cncf.helm.chart.provenance.v1.prov`）。OCI Image Index / 多制品清单、Docker v2 schema 2 清单、Docker `credHelpers`/`credsStore`、`Digest`/`Negotiate`/`NTLM` 认证质询以及云厂商原生 SDK 令牌交换均不在支持边界内。完整矩阵见 [OCI 兼容性契约](../helm-compatibility.md#oci-注册表推送、拉取、标签列举与互操作契约)。
+
 ## 注册表凭据解析
 
 调用 `RegistryCredentialResolver.ResolveAsync` 时传入主机名或带方括号的 IPv6 地址，可附加端口。解析器将 DNS 名称转换为小写 ASCII IDN，并规范化 IP 地址。显式端口属于凭据范围，包括 443。注册表参数不能包含协议、仓库路径、用户信息、查询字符串或片段。

@@ -32,6 +32,13 @@ OCI chart pull validates references before sending any registry request: it acce
 - **Scoped pagination and deterministic output**: Requests `GET /v2/{repository}/tags/list`, validates that every page's JSON `"name"` matches the requested repository and contains valid OCI tag names (accepting empty `[]` and `null` tag lists), follows RFC 8288 `Link` headers with `rel="next"` constrained to the exact same origin, scheme, and repository path, and returns deduplicated tags in deterministic ordinal order.
 - **Safety bounds and error handling**: Rejects malformed references before network I/O, rejects malformed or cross-origin/cross-repository `Link` headers, detects repeated page URLs and repeated `last` cursors, bounds total pages, tag count, and per-page byte size, and propagates `OciRegistryException` (`401`/`403`/`404`/`429` with `RetryAfter`) and caller `CancellationToken` cancellations safely.
 
+## Helm CLI interoperability and delivery boundaries
+
+Cross-tool interoperability is verified in CI against Helm CLI `v4.2.2` over a local OCI Distribution Spec v1.1 registry (`OciPushPullInteropTests`):
+
+- **Verified flows**: HelmSharp push → `helm pull` (including `--prov`), `helm push` → HelmSharp pull (by tag and immutable `@sha256:` digest), Bearer-authenticated push/pull with SemVer build-metadata tag normalization (`+` → `_`), and HelmSharp push/pull/tag-list round-trips with mutable tag overwrite and immutable-tag `409 Conflict` handling. Archive bytes, `.tgz.prov` bytes, chart metadata, and registry manifest SHA-256 digests match across tools.
+- **Declared limitations**: Supported artifacts are single-artifact OCI Image Manifest v1 charts (`application/vnd.oci.image.manifest.v1+json`, `application/vnd.cncf.helm.config.v1+json`, `application/vnd.cncf.helm.chart.content.v1.tar+gzip`, and optional `application/vnd.cncf.helm.chart.provenance.v1.prov`). OCI Image Index / multi-artifact manifests, Docker v2 schema 2 manifests, Docker `credHelpers`/`credsStore`, `Digest`/`Negotiate`/`NTLM` challenges, and cloud-provider native SDK auth exchanges remain outside the supported boundary. See the [OCI compatibility contract](../helm-compatibility.md#oci-registry-push-pull-tag-listing-and-interoperability-contract) for the full matrix.
+
 ## Registry credential resolution
 
 Use `RegistryCredentialResolver.ResolveAsync` with a hostname or bracketed IPv6 address and an optional port. The resolver lowercases DNS names, uses their ASCII IDN representation, and normalizes IP addresses. Explicit ports remain part of the scope, including port 443. Schemes, repository paths, user info, queries, and fragments are invalid as registry arguments.

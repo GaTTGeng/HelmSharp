@@ -3,9 +3,7 @@
 HelmSharp supports the traditional HTTP chart-repository workflow in managed code: package a chart, produce `index.yaml`, manage isolated repository state, pull an archive, and resolve dependencies. It does not require the Helm CLI at runtime.
 
 ::: warning Scope of this guide
-OCI authentication and push/pull parity are not part of this workflow. For chart signing and signature verification, see [Chart provenance and signing](chart-provenance.md). See [Compatibility](../helm-compatibility.md) before building a production repository service around unsupported capabilities.
-
-`PushAsync` returns a failure until OCI upload is supported; it does not package or upload the chart.
+This guide covers traditional HTTP chart repositories. For OCI registry authentication, validated OCI push/pull, and scoped tag listing, see [HelmSharp.Registry](../packages/registry.md) and the [OCI compatibility contract](../helm-compatibility.md#oci-registry-push-pull-tag-listing-and-interoperability-contract). For chart signing and signature verification, see [Chart provenance and signing](chart-provenance.md).
 :::
 
 ## Package a chart
