@@ -2829,6 +2829,9 @@ public class HelmClient : IHelmClient
         }
         catch (Exception ex) when (ex is OciRegistryException
             or InvalidDataException
+            or InvalidOperationException
+            or FileNotFoundException
+            or DirectoryNotFoundException
             or ChartArchiveLimitExceededException
             or RegistryCredentialStoreException
             or TimeoutException)

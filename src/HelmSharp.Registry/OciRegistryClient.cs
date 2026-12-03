@@ -786,18 +786,47 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             for (var i = 1; i < rawValue.Length; i++)
             {
                 var ch = rawValue[i];
-                if (ch == '\\' && i + 1 < rawValue.Length)
+                if (ch == '\\')
                 {
+                    if (i + 1 >= rawValue.Length)
+                        throw new InvalidDataException("Unterminated escape sequence in Chart.yaml.");
+
                     var next = rawValue[++i];
-                    sb.Append(next switch
+                    switch (next)
                     {
-                        '"' => '"',
-                        '\\' => '\\',
-                        'n' => '\n',
-                        'r' => '\r',
-                        't' => '\t',
-                        _ => next
-                    });
+                        case '0': sb.Append('\0'); break;
+                        case 'a': sb.Append('\a'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'v': sb.Append('\v'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 'e': sb.Append('\x1B'); break;
+                        case ' ': sb.Append(' '); break;
+                        case '"': sb.Append('"'); break;
+                        case '/': sb.Append('/'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case 'N': sb.Append('\u0085'); break;
+                        case '_': sb.Append('\u00A0'); break;
+                        case 'L': sb.Append('\u2028'); break;
+                        case 'P': sb.Append('\u2029'); break;
+                        case 'x':
+                            sb.Append((char)ParseHexEscape(rawValue, ref i, 2));
+                            break;
+                        case 'u':
+                            sb.Append((char)ParseHexEscape(rawValue, ref i, 4));
+                            break;
+                        case 'U':
+                            var codePoint = ParseHexEscape(rawValue, ref i, 8);
+                            if (codePoint > 0x10FFFF || (codePoint >= 0xD800 && codePoint <= 0xDFFF))
+                                throw new InvalidDataException("Invalid Unicode code point in Chart.yaml.");
+                            sb.Append(char.ConvertFromUtf32(codePoint));
+                            break;
+                        default:
+                            throw new InvalidDataException("Unsupported escape sequence in Chart.yaml.");
+                    }
+
                     continue;
                 }
 
@@ -851,6 +880,19 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         return value.Length == 0 || string.Equals(value, "null", StringComparison.OrdinalIgnoreCase) || value == "~"
             ? null
             : value;
+    }
+
+    private static int ParseHexEscape(string rawValue, ref int index, int digits)
+    {
+        if (index + digits >= rawValue.Length)
+            throw new InvalidDataException("Incomplete hex escape sequence in Chart.yaml.");
+
+        var slice = rawValue.AsSpan(index + 1, digits);
+        if (!int.TryParse(slice, System.Globalization.NumberStyles.AllowHexSpecifier, System.Globalization.CultureInfo.InvariantCulture, out var value))
+            throw new InvalidDataException("Invalid hex escape sequence in Chart.yaml.");
+
+        index += digits;
+        return value;
     }
 
     /// <inheritdoc />

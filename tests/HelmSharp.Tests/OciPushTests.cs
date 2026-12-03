@@ -320,6 +320,65 @@ public sealed class OciPushTests : IDisposable
         Assert.Contains("entry count", countEx.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task OciRegistryClient_PushChartAsync_UnicodeEscapesInDoubleQuotedYaml_DecodedCorrectly()
+    {
+        await using var registry = LocalPushRegistryServer.Start();
+        var tgzPath = Path.Combine(_tempDir, "unicode-chart-1.2.3.tgz");
+        CreateCustomChartArchive(
+            tgzPath,
+            "unicode-chart",
+            "apiVersion: v2\nname: \"unicode\\x2dchart\"\nversion: \"1.2.\\u0033\"\ndescription: \"\\U0001F680 release\"\n");
+
+        var transportOptions = new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false };
+        using var client = new OciRegistryClient(transportOptions);
+
+        var result = await client.PushChartAsync($"oci://{registry.Authority}/team/unicode-chart", tgzPath);
+
+        Assert.Equal("unicode-chart", result.ChartName);
+        Assert.Equal("1.2.3", result.ChartVersion);
+        Assert.Equal($"oci://{registry.Authority}/team/unicode-chart:1.2.3", result.Reference);
+
+        var published = registry.GetManifest("team/unicode-chart", "1.2.3");
+        Assert.NotNull(published);
+        using var manifestDoc = JsonDocument.Parse(published!.Bytes);
+        var configDigest = manifestDoc.RootElement.GetProperty("config").GetProperty("digest").GetString()!;
+        using var configDoc = JsonDocument.Parse(registry.GetBlob(configDigest)!);
+        Assert.Equal("\U0001F680 release", configDoc.RootElement.GetProperty("description").GetString());
+    }
+
+    [Fact]
+    public async Task HelmClient_PushAsync_MissingChartYamlInDirectoryOrArchive_ReturnsFailedCommandResult()
+    {
+        var client = new HelmClient(new StaticHelmOptionsProvider(new HelmExecutionOptions()));
+
+        // 1. Existing directory without Chart.yaml.
+        var emptyDir = Path.Combine(_tempDir, "empty-chart-dir");
+        Directory.CreateDirectory(emptyDir);
+        var dirResult = await client.PushAsync(emptyDir, "oci://127.0.0.1:1/team");
+        Assert.False(dirResult.Succeeded);
+        Assert.Empty(dirResult.StandardOutput);
+        Assert.NotEmpty(dirResult.StandardError);
+
+        // 2. Valid .tgz archive without Chart.yaml.
+        var noChartYamlTgz = Path.Combine(_tempDir, "no-chart-yaml.tgz");
+        using (var fileStream = File.Create(noChartYamlTgz))
+        using (var gzip = new GZipStream(fileStream, CompressionLevel.NoCompression))
+        using (var tar = new TarWriter(gzip))
+        {
+            var readme = Encoding.UTF8.GetBytes("hello");
+            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "missing/README.md")
+            {
+                DataStream = new MemoryStream(readme, writable: false)
+            });
+        }
+
+        var archiveResult = await client.PushAsync(noChartYamlTgz, "oci://127.0.0.1:1/team");
+        Assert.False(archiveResult.Succeeded);
+        Assert.Empty(archiveResult.StandardOutput);
+        Assert.NotEmpty(archiveResult.StandardError);
+    }
+
     private static void CreateCustomChartArchive(string outputPath, string chartDir, string chartYaml, byte[]? extraPayload = null)
     {
         using var fileStream = File.Create(outputPath);
