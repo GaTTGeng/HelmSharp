@@ -694,4 +694,30 @@ public sealed class RoslynLanguageConstructFixturesTests
             "public void Configure(double upper = double.PositiveInfinity, double lower = double.NegativeInfinity, double fallback = double.NaN, float singleUpper = float.PositiveInfinity, float singleLower = float.NegativeInfinity, float singleFallback = float.NaN)",
             configure.Signature);
     }
+
+    [Fact]
+    public void RefStructFields_PreservesRefAndRefReadOnlyModifiers()
+    {
+        const string source = """
+            namespace Sample.RefFields;
+
+            public ref struct SpanWindow
+            {
+                public ref int MutableRef;
+                public readonly ref int ReadonlyRef;
+                public ref readonly int RefReadonly;
+                public readonly ref readonly int ReadonlyRefReadonly;
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+        var window = Assert.Single(inventory.Types, t => t.Name == "SpanWindow");
+        Assert.True(window.IsRefLike);
+        Assert.Equal("public ref struct SpanWindow", window.Signature);
+
+        Assert.Equal("public ref int MutableRef", window.Members.Single(m => m.Name == "MutableRef").Signature);
+        Assert.Equal("public readonly ref int ReadonlyRef", window.Members.Single(m => m.Name == "ReadonlyRef").Signature);
+        Assert.Equal("public ref readonly int RefReadonly", window.Members.Single(m => m.Name == "RefReadonly").Signature);
+        Assert.Equal("public readonly ref readonly int ReadonlyRefReadonly", window.Members.Single(m => m.Name == "ReadonlyRefReadonly").Signature);
+    }
 }

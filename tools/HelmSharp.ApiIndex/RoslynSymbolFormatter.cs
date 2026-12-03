@@ -304,6 +304,16 @@ internal static class RoslynSymbolFormatter
             }
         }
 
+        switch (field.RefKind)
+        {
+            case RefKind.Ref:
+                sb.Append("ref ");
+                break;
+            case RefKind.RefReadOnly:
+                sb.Append("ref readonly ");
+                break;
+        }
+
         sb.Append(FormatTypeReference(field.Type, typeFormat));
         sb.Append(' ');
         sb.Append(EscapeIdentifier(field.Name));
