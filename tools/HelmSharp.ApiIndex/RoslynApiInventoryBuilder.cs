@@ -809,8 +809,11 @@ public static class RoslynApiInventoryBuilder
         if (!string.IsNullOrWhiteSpace(repositoryRoot) && Path.IsPathRooted(path))
         {
             var fullRoot = Path.GetFullPath(repositoryRoot);
+            var fullRootWithSeparator = Path.EndsInDirectorySeparator(fullRoot)
+                ? fullRoot
+                : fullRoot + Path.DirectorySeparatorChar;
             var fullPath = Path.GetFullPath(path);
-            if (fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+            if (fullPath.StartsWith(fullRootWithSeparator, StringComparison.OrdinalIgnoreCase))
             {
                 return Path.GetRelativePath(fullRoot, fullPath).Replace('\\', '/');
             }
@@ -845,7 +848,10 @@ public static class RoslynApiInventoryBuilder
         public void Merge(ApiTypeSymbol candidate)
         {
             _latest = candidate;
-            _xmlDocumentation ??= candidate.XmlDocumentation;
+            if (candidate.XmlDocumentation is not null)
+            {
+                _xmlDocumentation = candidate.XmlDocumentation;
+            }
 
             foreach (var tfm in candidate.TargetFrameworks)
             {
@@ -939,21 +945,26 @@ public static class RoslynApiInventoryBuilder
 
     private sealed class MutableMemberBuilder
     {
-        private readonly ApiMemberSymbol _template;
+        private ApiMemberSymbol _latest;
         private readonly HashSet<string> _targetFrameworks = new(StringComparer.Ordinal);
         private readonly HashSet<ApiSourceLocation> _sourceLocations = new();
         private ApiXmlDocumentation? _xmlDocumentation;
 
         public MutableMemberBuilder(ApiMemberSymbol initial)
         {
-            _template = initial;
+            _latest = initial;
             _xmlDocumentation = initial.XmlDocumentation;
             Merge(initial);
         }
 
         public void Merge(ApiMemberSymbol candidate)
         {
-            _xmlDocumentation ??= candidate.XmlDocumentation;
+            _latest = candidate;
+            if (candidate.XmlDocumentation is not null)
+            {
+                _xmlDocumentation = candidate.XmlDocumentation;
+            }
+
             foreach (var tfm in candidate.TargetFrameworks)
             {
                 _targetFrameworks.Add(tfm);
@@ -967,7 +978,7 @@ public static class RoslynApiInventoryBuilder
 
         public ApiMemberSymbol Build()
         {
-            return _template with
+            return _latest with
             {
                 TargetFrameworks = _targetFrameworks
                     .OrderBy(t => t, TargetFrameworkComparer.Instance)

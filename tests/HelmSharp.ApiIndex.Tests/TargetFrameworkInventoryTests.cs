@@ -354,4 +354,100 @@ public sealed class TargetFrameworkInventoryTests
         var net10Variant = Assert.Single(variants, m => m.Signature == "public void Run(object value = 1d, object small = (short)1)");
         Assert.Equal(["net10.0"], net10Variant.TargetFrameworks);
     }
+
+    [Fact]
+    public void MultiTfm_XmlDocumentation_PrefersLatestNonNullDocumentationAcrossTfms()
+    {
+        const string source = """
+            namespace Sample.MultiTfm;
+
+            #if NET9_0_OR_GREATER
+            /// <summary>Modern service summary for net9+.</summary>
+            #else
+            /// <summary>Legacy service summary for net8.</summary>
+            #endif
+            public sealed class DocumentedService
+            {
+            #if NET9_0_OR_GREATER
+                /// <summary>Modern execute summary for net9+.</summary>
+            #else
+                /// <summary>Legacy execute summary for net8.</summary>
+            #endif
+                public void Execute() { }
+
+            #if NET8_0
+                /// <summary>Fallback summary only present on net8.</summary>
+            #endif
+                public void FallbackDoc() { }
+            }
+            """;
+
+        var c8 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/DocumentedService.cs", ["NET8_0"]);
+        var c9 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/DocumentedService.cs", ["NET9_0", "NET9_0_OR_GREATER"]);
+        var c10 = FixtureCompilationHelper.CreateCompilation(source, "Sample", "src/Sample/DocumentedService.cs", ["NET10_0", "NET9_0_OR_GREATER", "NET10_0_OR_GREATER"]);
+
+        var forward = RoslynApiInventoryBuilder.Build(
+            "Sample",
+            "src/Sample/Sample.csproj",
+            [
+                new TargetCompilation("net8.0", c8),
+                new TargetCompilation("net9.0", c9),
+                new TargetCompilation("net10.0", c10)
+            ]);
+
+        var reversed = RoslynApiInventoryBuilder.Build(
+            "Sample",
+            "src/Sample/Sample.csproj",
+            [
+                new TargetCompilation("net10.0", c10),
+                new TargetCompilation("net9.0", c9),
+                new TargetCompilation("net8.0", c8)
+            ]);
+
+        foreach (var inventory in new[] { forward, reversed })
+        {
+            var type = Assert.Single(inventory.Types, t => t.Name == "DocumentedService");
+            Assert.Equal("Modern service summary for net9+.", type.XmlDocumentation?.Summary);
+
+            var execute = Assert.Single(type.Members, m => m.Name == "Execute");
+            Assert.Equal("Modern execute summary for net9+.", execute.XmlDocumentation?.Summary);
+
+            var fallback = Assert.Single(type.Members, m => m.Name == "FallbackDoc");
+            Assert.Equal("Fallback summary only present on net8.", fallback.XmlDocumentation?.Summary);
+        }
+    }
+
+    [Fact]
+    public void NormalizePath_SiblingDirectoryWithSharedPrefix_IsNotTreatedAsRepositoryRelative()
+    {
+        var baseDir = Path.Combine(Path.GetTempPath(), "HelmSharpApiIndexPathBoundaryTest");
+        var repoRoot = Path.Combine(baseDir, "HelmSharp");
+        var inRepoFile = Path.Combine(repoRoot, "src", "InRepo.cs");
+        var siblingFile = Path.Combine(baseDir, "HelmSharp2", "External.cs");
+        var projectFile = Path.Combine(repoRoot, "src", "Sample.csproj");
+
+        var compilation = FixtureCompilationHelper.CreateCompilation(
+            [
+                (inRepoFile, "namespace Sample; public sealed class InRepoType { }"),
+                (siblingFile, "namespace Sample; public sealed class ExternalType { }")
+            ],
+            "Sample");
+
+        var inventory = RoslynApiInventoryBuilder.BuildSingle(
+            "Sample",
+            projectFile,
+            "net10.0",
+            compilation,
+            repositoryRoot: repoRoot);
+
+        Assert.Equal("src/Sample.csproj", inventory.ProjectPath);
+
+        var inRepoType = Assert.Single(inventory.Types, t => t.Name == "InRepoType");
+        Assert.Equal("src/InRepo.cs", Assert.Single(inRepoType.SourceLocations).FilePath);
+
+        var externalType = Assert.Single(inventory.Types, t => t.Name == "ExternalType");
+        var externalPath = Assert.Single(externalType.SourceLocations).FilePath;
+        Assert.DoesNotContain("..", externalPath, StringComparison.Ordinal);
+        Assert.Equal(Path.GetFullPath(siblingFile).Replace('\\', '/'), externalPath);
+    }
 }

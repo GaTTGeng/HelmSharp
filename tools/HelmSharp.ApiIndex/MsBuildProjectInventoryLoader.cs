@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
@@ -156,8 +157,11 @@ public static class MsBuildProjectInventoryLoader
                 }
 
                 var projectName = Path.GetFileNameWithoutExtension(fullProjectPath);
+                workspaceFailures.Clear();
+
                 var existing = workspace.CurrentSolution.Projects.FirstOrDefault(
-                    p => string.Equals(Path.GetFullPath(p.FilePath ?? string.Empty), fullProjectPath, StringComparison.OrdinalIgnoreCase));
+                    p => !string.IsNullOrWhiteSpace(p.FilePath) &&
+                         string.Equals(Path.GetFullPath(p.FilePath), fullProjectPath, StringComparison.OrdinalIgnoreCase));
 
                 var project = existing ?? await workspace.OpenProjectAsync(fullProjectPath, cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -181,7 +185,7 @@ public static class MsBuildProjectInventoryLoader
     private static MSBuildWorkspace CreateWorkspace(
         string configuration,
         string targetFramework,
-        out List<string> workspaceFailures)
+        out ConcurrentQueue<string> workspaceFailures)
     {
         var properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -191,12 +195,12 @@ public static class MsBuildProjectInventoryLoader
         };
 
         var workspace = MSBuildWorkspace.Create(properties);
-        var failures = new List<string>();
+        var failures = new ConcurrentQueue<string>();
         workspace.RegisterWorkspaceFailedHandler(args =>
         {
             if (args.Diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
             {
-                failures.Add(args.Diagnostic.Message);
+                failures.Enqueue(args.Diagnostic.Message);
             }
         });
 
@@ -208,7 +212,7 @@ public static class MsBuildProjectInventoryLoader
         Project project,
         string projectName,
         string tfm,
-        List<string> workspaceFailures,
+        ConcurrentQueue<string> workspaceFailures,
         CancellationToken cancellationToken)
     {
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false)
@@ -221,8 +225,9 @@ public static class MsBuildProjectInventoryLoader
         if (errors.Length > 0)
         {
             var summary = string.Join(Environment.NewLine, errors.Take(10).Select(e => e.ToString()));
-            var wsInfo = workspaceFailures.Count > 0
-                ? $"{Environment.NewLine}MSBuild workspace diagnostics:{Environment.NewLine}{string.Join(Environment.NewLine, workspaceFailures.Take(5))}"
+            var failureSnapshot = workspaceFailures.ToArray();
+            var wsInfo = failureSnapshot.Length > 0
+                ? $"{Environment.NewLine}MSBuild workspace diagnostics:{Environment.NewLine}{string.Join(Environment.NewLine, failureSnapshot.Take(5))}"
                 : string.Empty;
 
             throw new InvalidOperationException(
