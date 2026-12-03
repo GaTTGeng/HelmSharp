@@ -11,18 +11,21 @@ internal static class FixtureCompilationHelper
         string source,
         string assemblyName = "FixtureAssembly",
         string filePath = "Fixture.cs",
-        IEnumerable<string>? preprocessorSymbols = null)
+        IEnumerable<string>? preprocessorSymbols = null,
+        bool allowUnsafe = false)
     {
         return CreateCompilation(
             [(filePath, source)],
             assemblyName,
-            preprocessorSymbols);
+            preprocessorSymbols,
+            allowUnsafe);
     }
 
     public static CSharpCompilation CreateCompilation(
         IReadOnlyList<(string FilePath, string Source)> files,
         string assemblyName = "FixtureAssembly",
-        IEnumerable<string>? preprocessorSymbols = null)
+        IEnumerable<string>? preprocessorSymbols = null,
+        bool allowUnsafe = false)
     {
         var parseOptions = new CSharpParseOptions(
             languageVersion: LanguageVersion.Latest,
@@ -35,6 +38,7 @@ internal static class FixtureCompilationHelper
 
         var compilationOptions = new CSharpCompilationOptions(
             OutputKind.DynamicallyLinkedLibrary,
+            allowUnsafe: allowUnsafe,
             nullableContextOptions: NullableContextOptions.Enable);
 
         var compilation = CSharpCompilation.Create(
@@ -57,9 +61,10 @@ internal static class FixtureCompilationHelper
     public static ApiProjectInventory BuildSingle(
         string source,
         string filePath = "src/Fixture/Fixture.cs",
-        string targetFramework = "net10.0")
+        string targetFramework = "net10.0",
+        bool allowUnsafe = false)
     {
-        var compilation = CreateCompilation(source, filePath: filePath);
+        var compilation = CreateCompilation(source, filePath: filePath, allowUnsafe: allowUnsafe);
         return RoslynApiInventoryBuilder.BuildSingle(
             "Fixture",
             "src/Fixture/Fixture.csproj",

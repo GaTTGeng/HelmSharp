@@ -720,4 +720,37 @@ public sealed class RoslynLanguageConstructFixturesTests
         Assert.Equal("public ref readonly int RefReadonly", window.Members.Single(m => m.Name == "RefReadonly").Signature);
         Assert.Equal("public readonly ref readonly int ReadonlyRefReadonly", window.Members.Single(m => m.Name == "ReadonlyRefReadonly").Signature);
     }
+
+    [Fact]
+    public void FixedBuffersAndStructReadOnlyAccessors_PreservesBufferLengthAndReadOnlyModifiers()
+    {
+        const string source = """
+            namespace Sample.StructFeatures;
+
+            public unsafe struct PacketBuffer
+            {
+                private int _length;
+                public fixed byte Bytes[16];
+
+                public readonly int Length => _length;
+                public int MutableLength => _length;
+                public int MixedAccessors
+                {
+                    readonly get => _length;
+                    set => _length = value;
+                }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source, allowUnsafe: true);
+        var packet = Assert.Single(inventory.Types, t => t.Name == "PacketBuffer");
+
+        var bufferField = packet.Members.Single(m => m.Name == "Bytes");
+        Assert.Equal("public fixed byte Bytes[16]", bufferField.Signature);
+        Assert.Equal("public fixed byte Bytes[16]", bufferField.CanonicalSignature);
+
+        Assert.Equal("public int Length { readonly get; }", packet.Members.Single(m => m.Name == "Length").Signature);
+        Assert.Equal("public int MutableLength { get; }", packet.Members.Single(m => m.Name == "MutableLength").Signature);
+        Assert.Equal("public int MixedAccessors { readonly get; set; }", packet.Members.Single(m => m.Name == "MixedAccessors").Signature);
+    }
 }
