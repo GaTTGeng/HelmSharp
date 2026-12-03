@@ -523,8 +523,10 @@ internal static class RoslynSymbolFormatter
         if (method.MethodKind == MethodKind.Conversion)
         {
             var convKind = method.Name == "op_Implicit" ? "implicit" : "explicit";
+            var checkedPrefix = method.Name == "op_CheckedExplicit" ? "checked " : string.Empty;
             sb.Append(convKind);
             sb.Append(" operator ");
+            sb.Append(checkedPrefix);
             sb.Append(FormatTypeReference(method.ReturnType, typeFormat));
             sb.Append('(');
             sb.Append(FormatParameterList(method.Parameters, isExtensionMethod: false, typeFormat));
@@ -568,7 +570,8 @@ internal static class RoslynSymbolFormatter
         if (method.MethodKind == MethodKind.Conversion)
         {
             var convKind = method.Name == "op_Implicit" ? "implicit" : "explicit";
-            return $"{convKind} operator {FormatTypeReference(method.ReturnType)}";
+            var checkedPrefix = method.Name == "op_CheckedExplicit" ? "checked " : string.Empty;
+            return $"{convKind} operator {checkedPrefix}{FormatTypeReference(method.ReturnType)}";
         }
 
         return $"operator {FormatOperatorToken(method.Name)}";
@@ -793,19 +796,27 @@ internal static class RoslynSymbolFormatter
 
         if (type.TypeKind == TypeKind.Enum)
         {
+            var enumPrefix = FormatTypeReference(type, typeFormat);
             if (type is INamedTypeSymbol enumType)
             {
                 foreach (var member in enumType.GetMembers().OfType<IFieldSymbol>())
                 {
                     if (member.HasConstantValue && Equals(member.ConstantValue, value))
                     {
-                        var enumPrefix = FormatTypeReference(enumType, typeFormat);
                         return $"{enumPrefix}.{EscapeIdentifier(member.Name)}";
                     }
                 }
             }
 
-            return Convert.ToString(value, CultureInfo.InvariantCulture);
+            var numericValue = Convert.ToString(value, CultureInfo.InvariantCulture);
+            if (numericValue is null)
+            {
+                return "default";
+            }
+
+            return numericValue.StartsWith('-')
+                ? $"({enumPrefix})({numericValue})"
+                : $"({enumPrefix}){numericValue}";
         }
 
         return value switch
@@ -845,9 +856,13 @@ internal static class RoslynSymbolFormatter
     private static string FormatOperatorToken(string metadataName) => metadataName switch
     {
         "op_Addition" => "+",
+        "op_CheckedAddition" => "checked +",
         "op_Subtraction" => "-",
+        "op_CheckedSubtraction" => "checked -",
         "op_Multiply" => "*",
+        "op_CheckedMultiply" => "checked *",
         "op_Division" => "/",
+        "op_CheckedDivision" => "checked /",
         "op_Modulus" => "%",
         "op_BitwiseAnd" => "&",
         "op_BitwiseOr" => "|",
@@ -863,10 +878,13 @@ internal static class RoslynSymbolFormatter
         "op_GreaterThanOrEqual" => ">=",
         "op_UnaryPlus" => "+",
         "op_UnaryNegation" => "-",
+        "op_CheckedUnaryNegation" => "checked -",
         "op_LogicalNot" => "!",
         "op_OnesComplement" => "~",
         "op_Increment" => "++",
+        "op_CheckedIncrement" => "checked ++",
         "op_Decrement" => "--",
+        "op_CheckedDecrement" => "checked --",
         "op_True" => "true",
         "op_False" => "false",
         _ => metadataName

@@ -583,4 +583,58 @@ public sealed class RoslynLanguageConstructFixturesTests
             "public void @event(string? @namespace = null, Sample.Keywords.@enum @object = Sample.Keywords.@enum.@default)",
             classType.Members.Single(m => m.Kind == ApiMemberKind.Method).CanonicalSignature);
     }
+
+    [Fact]
+    public void UnnamedEnumDefaultsAndCheckedOperators_FormatsValidCSharpSignatures()
+    {
+        const string source = """
+            using System;
+
+            namespace Sample.OperatorsAndEnums;
+
+            [Flags]
+            public enum RunOptions
+            {
+                None = 0,
+                Alpha = 1,
+                Beta = 2
+            }
+
+            public readonly struct Number
+            {
+                public int Value { get; }
+                public Number(int value) => Value = value;
+
+                public void Run(RunOptions options = RunOptions.Alpha | RunOptions.Beta, RunOptions negative = (RunOptions)(-1)) { }
+
+                public static Number operator +(Number left, Number right) => new(left.Value + right.Value);
+                public static Number operator checked +(Number left, Number right) => new(checked(left.Value + right.Value));
+                public static Number operator -(Number value) => new(-value.Value);
+                public static Number operator checked -(Number value) => new(checked(-value.Value));
+                public static explicit operator short(Number value) => (short)value.Value;
+                public static explicit operator checked short(Number value) => checked((short)value.Value);
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+        var number = Assert.Single(inventory.Types, t => t.Name == "Number");
+
+        var run = number.Members.Single(m => m.Name == "Run");
+        Assert.Equal(
+            "public void Run(RunOptions options = (RunOptions)3, RunOptions negative = (RunOptions)(-1))",
+            run.Signature);
+        Assert.Equal(
+            "public void Run(Sample.OperatorsAndEnums.RunOptions options = (Sample.OperatorsAndEnums.RunOptions)3, Sample.OperatorsAndEnums.RunOptions negative = (Sample.OperatorsAndEnums.RunOptions)(-1))",
+            run.CanonicalSignature);
+
+        var operators = number.Members.Where(m => m.Kind == ApiMemberKind.Operator).Select(m => m.Signature).ToArray();
+        Assert.Contains("public static Number operator +(Number left, Number right)", operators);
+        Assert.Contains("public static Number operator checked +(Number left, Number right)", operators);
+        Assert.Contains("public static Number operator -(Number value)", operators);
+        Assert.Contains("public static Number operator checked -(Number value)", operators);
+
+        var conversions = number.Members.Where(m => m.Kind == ApiMemberKind.ConversionOperator).Select(m => m.Signature).ToArray();
+        Assert.Contains("public static explicit operator short(Number value)", conversions);
+        Assert.Contains("public static explicit operator checked short(Number value)", conversions);
+    }
 }
