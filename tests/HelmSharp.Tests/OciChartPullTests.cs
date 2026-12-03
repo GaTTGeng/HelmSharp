@@ -490,7 +490,6 @@ public sealed class OciChartPullTests : IDisposable
     public async Task OciRegistryClient_UnsupportedOperations_ThrowNotSupportedException()
     {
         using var client = new OciRegistryClient(new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false });
-        await Assert.ThrowsAsync<NotSupportedException>(() => client.PushAsync("oci://example.com/team/chart:1.0.0", FixtureChartPath));
         await Assert.ThrowsAsync<NotSupportedException>(() => client.ListTagsAsync("oci://example.com/team/chart"));
     }
 

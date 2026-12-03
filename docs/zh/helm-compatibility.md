@@ -32,7 +32,7 @@ CLI 颜色、进度文案、终端格式和插件执行不是目标，除非它�
 | 安装、升级、回滚、卸载 | 已支持 | 托管生命周期会持久化 deployed、superseded、failed 以及保留历史的卸载 revision，并支持操作级超时、原子恢复、回滚预留和确定性 hook；不支持的 Helm 选项会在变更前失败。 |
 | Kubernetes 提交、删除、等待 | 已支持（选定就绪类型） | 常见资源使用强类型 endpoint，其余资源通过集群发现执行提交/删除；升级使用三方字段归属合并；12 种资源具备与 Helm 对齐的显式就绪谓词，其余类型提交后直接通过。Server-side apply 和 operator 自定义资源的领域就绪仍不支持。 |
 | Kubernetes Secrets 发布历史 | 已支持 | 不依赖 Helm CLI 也能保存发布记录。 |
-| OCI 注册表 | 部分支持 | 已支持按标签与摘要进行经过校验的 OCI Chart 拉取（`OciRegistryClient`、`HelmChartRepository`、`HelmClient`），涵盖 Bearer/Basic 认证、安全凭据存储、原子暂存与归档安全限制。OCI 推送、标签列举、多架构镜像索引及云厂商原生 SDK 认证仍不支持。 |
+| OCI 注册表 | 部分支持 | 已支持按标签与摘要进行经过校验的 OCI Chart 拉取（`OciRegistryClient`、`HelmChartRepository`、`HelmClient`）及 OCI Chart 推送（`OciRegistryClient.PushAsync`/`PushChartAsync`、`HelmClient.PushAsync`），涵盖 Bearer/Basic 认证、安全凭据存储、原子暂存与归档安全限制。OCI 标签列举、多架构镜像索引及云厂商原生 SDK 认证仍不支持。 |
 | Chart 来源证明 | 部分支持 | 已支持 OpenPGP 签名和可信密钥验证；要求与限制见 [Chart 溯源与签名](guide/chart-provenance.md)。 |
 
 ### Kubernetes 提交与清理契约
