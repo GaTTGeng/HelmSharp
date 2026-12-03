@@ -57,6 +57,8 @@ public sealed class OciRegistryTransport : IDisposable
         };
     }
 
+    internal bool AllowPlainHttp => _options.AllowPlainHttp;
+
     /// <summary>
     /// Sends an OCI registry request, handling supported authentication challenges, safe redirects,
     /// response byte limits, cancellation, and redacted error translation.
@@ -135,7 +137,9 @@ public sealed class OciRegistryTransport : IDisposable
                 await ThrowTranslatedErrorAsync(response, effectiveToken).ConfigureAwait(false);
             }
 
-            if (response.Content.Headers.ContentLength is { } contentLength && contentLength > maxResponseBytes)
+            if (request.Method != HttpMethod.Head &&
+                response.Content.Headers.ContentLength is { } contentLength &&
+                contentLength > maxResponseBytes)
             {
                 response.Dispose();
                 throw new OciRegistryException(
@@ -475,6 +479,8 @@ public sealed class OciRegistryTransport : IDisposable
                 HttpStatusCode.Unauthorized => OciRegistryErrorKind.Unauthorized,
                 HttpStatusCode.Forbidden => OciRegistryErrorKind.Forbidden,
                 HttpStatusCode.NotFound => OciRegistryErrorKind.NotFound,
+                HttpStatusCode.Conflict => OciRegistryErrorKind.Conflict,
+                HttpStatusCode.UnsupportedMediaType => OciRegistryErrorKind.UnsupportedMediaType,
                 HttpStatusCode.TooManyRequests => OciRegistryErrorKind.RateLimited,
                 >= HttpStatusCode.InternalServerError => OciRegistryErrorKind.ServerError,
                 _ => OciRegistryErrorKind.Unknown

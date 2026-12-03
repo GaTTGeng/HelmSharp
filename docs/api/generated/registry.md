@@ -38,6 +38,21 @@ Use this page as a member index. Start with the package guide for usage recommen
 | Kind | `interface` |
 | Source | `src/HelmSharp.Registry/IRegistryCredentialStore.cs` |
 
+## OciChartPushResult
+
+| Field | Value |
+| --- | --- |
+| Kind | `class` |
+| Source | `src/HelmSharp.Registry/OciChartPushResult.cs` |
+
+### Properties
+- `ChartName`
+- `ChartVersion`
+- `Digest`
+- `HasProvenance`
+- `Reference`
+- `ResolvedReference`
+
 ## OciRegistryClient
 
 | Field | Value |
@@ -52,6 +67,7 @@ Use this page as a member index. Start with the package guide for usage recommen
 - `LogoutAsync(...)`
 - `PullAsync(...)`
 - `PushAsync(...)`
+- `PushChartAsync(...)`
 
 ## OciRegistryErrorKind
 

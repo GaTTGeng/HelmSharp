@@ -2733,9 +2733,10 @@ public class HelmClient : IHelmClient
     }
 
     /// <summary>
-    /// Returns a failure because OCI registry upload is not yet supported.
+    /// Pushes a packaged <c>.tgz</c> chart archive (or packages a chart directory into a temporary archive
+    /// and pushes it) to an OCI registry destination (<c>oci://host[:port][/namespace]</c>), like <c>helm push</c>.
     /// </summary>
-    public Task<CommandResult> PushAsync(
+    public async Task<CommandResult> PushAsync(
         string chartRef,
         string remote,
         CancellationToken cancellationToken = default)
@@ -2748,14 +2749,172 @@ public class HelmClient : IHelmClient
         }
         catch (ArgumentException)
         {
-            return Task.FromResult(Fail("Invalid OCI push destination."));
+            return Fail("Invalid OCI push destination.");
         }
 
-        if (!(File.Exists(chartRef) && chartRef.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase)) &&
-            !Directory.Exists(chartRef))
-            return Task.FromResult(Fail($"Chart not found: {chartRef}"));
+        var isArchive = File.Exists(chartRef) && chartRef.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
+        var isDirectory = !isArchive && Directory.Exists(chartRef);
+        if (!isArchive && !isDirectory)
+            return Fail($"Chart not found: {chartRef}");
 
-        return Task.FromResult(Fail("OCI chart push is not supported yet; no chart was uploaded."));
+        var options = await _optionsProvider.GetHelmAsync(cancellationToken).ConfigureAwait(false);
+        string? tempDir = null;
+        try
+        {
+            string archivePath;
+            if (isDirectory)
+            {
+                tempDir = Path.Combine(Path.GetTempPath(), "helmsharp-push-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(tempDir);
+                archivePath = await HelmChartPackager.PackageAsync(
+                    chartRef,
+                    destination: tempDir,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                archivePath = chartRef;
+            }
+
+            var chart = await HelmChartLoader.LoadAsync(archivePath, options.ArchiveLimits, cancellationToken).ConfigureAwait(false);
+            var maxChartBytes = options.ArchiveLimits?.MaxCompressedBytes ?? OciChartContentValidator.ChartLimit;
+            var archiveBytes = await ReadBoundedPushFileAsync(archivePath, maxChartBytes, cancellationToken).ConfigureAwait(false);
+
+            // Validate the archived Chart.yaml directly so HelmChartLoader's filename fallback
+            // cannot invent a chart name when Chart.yaml omits it.
+            var (declaredName, declaredVersion, _) = OciRegistryClient.ReadChartMetadataFromArchive(
+                archiveBytes,
+                maxDecompressedBytes: options.ArchiveLimits?.MaxTotalExtractedBytes ?? 200L * 1024 * 1024,
+                maxEntries: options.ArchiveLimits?.MaxEntryCount ?? 10_000);
+
+            var normalizedTag = OciChartReference.NormalizeVersion(declaredVersion);
+            var targetReference = $"{remote}/{declaredName}:{normalizedTag}";
+            _ = OciChartReference.Parse(targetReference);
+
+            var configBytes = BuildHelmOciConfigBytes(chart);
+
+            byte[]? provenanceBytes = null;
+            if (isArchive)
+            {
+                var provenancePath = archivePath + ".prov";
+                if (File.Exists(provenancePath))
+                {
+                    provenanceBytes = await ReadBoundedPushFileAsync(
+                        provenancePath,
+                        OciChartContentValidator.MetadataLimit,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            using var ociClient = new OciRegistryClient(
+                options.OciRegistryTransportOptions,
+                options.RegistryCredentialStore,
+                downloadDirectory: null);
+
+            var pushResult = await ociClient.PushContentAsync(
+                targetReference,
+                archiveBytes,
+                configBytes,
+                declaredName,
+                declaredVersion,
+                provenanceBytes,
+                explicitCredential: null,
+                maxChartBytes: maxChartBytes,
+                cancellationToken).ConfigureAwait(false);
+
+            return Ok($"Pushed: {pushResult.Reference}\nDigest: {pushResult.Digest}\nResolved: {pushResult.ResolvedReference}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ArgumentException)
+        {
+            return Fail("Invalid OCI push destination.");
+        }
+        catch (Exception ex) when (ex is OciRegistryException
+            or InvalidDataException
+            or InvalidOperationException
+            or FileNotFoundException
+            or DirectoryNotFoundException
+            or YamlDotNet.Core.YamlException
+            or ChartArchiveLimitExceededException
+            or RegistryCredentialStoreException
+            or TimeoutException)
+        {
+            return Fail(ex.Message);
+        }
+        catch (HttpRequestException)
+        {
+            return Fail("OCI chart push failed: unable to reach registry.");
+        }
+        finally
+        {
+            if (tempDir is not null && Directory.Exists(tempDir))
+            {
+                try { Directory.Delete(tempDir, recursive: true); }
+                catch { /* Best-effort cleanup of temporary packaged archive. */ }
+            }
+        }
+    }
+
+    private static byte[] BuildHelmOciConfigBytes(HelmChart chart)
+    {
+        var metadata = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            ["name"] = chart.Name,
+            ["version"] = chart.Version
+        };
+
+        if (!string.IsNullOrWhiteSpace(chart.ApiVersion))
+            metadata["apiVersion"] = chart.ApiVersion;
+        if (!string.IsNullOrWhiteSpace(chart.AppVersion))
+            metadata["appVersion"] = chart.AppVersion;
+        if (!string.IsNullOrWhiteSpace(chart.Description))
+            metadata["description"] = chart.Description;
+        if (!string.IsNullOrWhiteSpace(chart.Type))
+            metadata["type"] = chart.Type;
+        if (!string.IsNullOrWhiteSpace(chart.KubeVersion))
+            metadata["kubeVersion"] = chart.KubeVersion;
+        if (!string.IsNullOrWhiteSpace(chart.Home))
+            metadata["home"] = chart.Home;
+        if (!string.IsNullOrWhiteSpace(chart.Icon))
+            metadata["icon"] = chart.Icon;
+        if (chart.Deprecated)
+            metadata["deprecated"] = true;
+        if (chart.Keywords is { Count: > 0 })
+            metadata["keywords"] = chart.Keywords;
+        if (chart.Sources is { Count: > 0 })
+            metadata["sources"] = chart.Sources;
+        if (chart.Maintainers is { Count: > 0 })
+            metadata["maintainers"] = chart.Maintainers;
+        if (chart.Annotations is { Count: > 0 })
+            metadata["annotations"] = chart.Annotations;
+
+        return JsonSerializer.SerializeToUtf8Bytes(metadata);
+    }
+
+    private static async Task<byte[]> ReadBoundedPushFileAsync(string path, long maxBytes, CancellationToken cancellationToken)
+    {
+        var info = new FileInfo(path);
+        if (info.Length == 0 || info.Length > maxBytes)
+            throw new InvalidDataException("Invalid or oversized Helm OCI file.");
+
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        using var output = new MemoryStream((int)Math.Min(info.Length, int.MaxValue));
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+        {
+            if (output.Length + read > maxBytes)
+                throw new InvalidDataException("Invalid or oversized Helm OCI file.");
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (output.Length == 0)
+            throw new InvalidDataException("Invalid or oversized Helm OCI file.");
+
+        return output.ToArray();
     }
 
     /// <summary>

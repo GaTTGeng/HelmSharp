@@ -38,6 +38,21 @@
 | 类型类别 | `interface` |
 | 源文件 | `src/HelmSharp.Registry/IRegistryCredentialStore.cs` |
 
+## OciChartPushResult
+
+| 字段 | 值 |
+| --- | --- |
+| 类型类别 | `class` |
+| 源文件 | `src/HelmSharp.Registry/OciChartPushResult.cs` |
+
+### 属性
+- `ChartName`
+- `ChartVersion`
+- `Digest`
+- `HasProvenance`
+- `Reference`
+- `ResolvedReference`
+
 ## OciRegistryClient
 
 | 字段 | 值 |
@@ -52,6 +67,7 @@
 - `LogoutAsync(...)`
 - `PullAsync(...)`
 - `PushAsync(...)`
+- `PushChartAsync(...)`
 
 ## OciRegistryErrorKind
 

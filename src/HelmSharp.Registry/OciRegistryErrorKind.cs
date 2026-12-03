@@ -28,5 +28,11 @@ public enum OciRegistryErrorKind
     RedirectFailed,
 
     /// <summary>The registry returned a server error (HTTP 5xx).</summary>
-    ServerError
+    ServerError,
+
+    /// <summary>The registry rejected the request due to a conflict, such as an immutable or existing tag (HTTP 409).</summary>
+    Conflict,
+
+    /// <summary>The registry rejected the manifest or artifact media type as unsupported (HTTP 415).</summary>
+    UnsupportedMediaType
 }

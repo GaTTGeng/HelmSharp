@@ -1,3 +1,13 @@
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+
 namespace HelmSharp.Registry;
 
 /// <summary>
@@ -135,11 +145,698 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
     }
 
     /// <inheritdoc />
-    public Task PushAsync(string reference, string chartTgzPath, CancellationToken cancellationToken = default)
+    public async Task PushAsync(string reference, string chartTgzPath, CancellationToken cancellationToken = default)
+        => _ = await PushChartAsync(reference, chartTgzPath, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Uploads the Helm OCI chart config, chart archive layer (and optional sibling <c>.tgz.prov</c>
+    /// provenance layer), and OCI image manifest, returning the registry-acknowledged manifest digest
+    /// and resolved digest reference.
+    /// </summary>
+    /// <remarks>
+    /// Blob uploads are idempotent by content digest: existing blobs verified via <c>HEAD</c> are reused
+    /// without re-uploading. Manifest publication uses <c>PUT</c> to the target tag, updating mutable tags
+    /// on registries that permit replacement and failing explicitly on immutable-tag conflicts (for example,
+    /// HTTP 409) or unacknowledged responses.
+    /// </remarks>
+    public async Task<OciChartPushResult> PushChartAsync(
+        string reference,
+        string chartTgzPath,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(reference);
+        ArgumentNullException.ThrowIfNull(chartTgzPath);
         cancellationToken.ThrowIfCancellationRequested();
-        throw new NotSupportedException("OCI chart push is not yet supported.");
+
+        var parsed = ParsePushReference(reference);
+        if (!File.Exists(chartTgzPath))
+            throw new FileNotFoundException($"Chart archive not found: {chartTgzPath}", chartTgzPath);
+
+        var chartBytes = await ReadBoundedFileAsync(chartTgzPath, OciChartContentValidator.ChartLimit, cancellationToken).ConfigureAwait(false);
+        var (chartName, chartVersion, configBytes) = ReadChartMetadataFromArchive(chartBytes);
+
+        byte[]? provenanceBytes = null;
+        var provenancePath = chartTgzPath + ".prov";
+        if (File.Exists(provenancePath))
+        {
+            provenanceBytes = await ReadBoundedFileAsync(provenancePath, OciChartContentValidator.MetadataLimit, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await PushContentAsync(
+            parsed,
+            chartBytes,
+            configBytes,
+            chartName,
+            chartVersion,
+            provenanceBytes,
+            explicitCredential: null,
+            maxChartBytes: OciChartContentValidator.ChartLimit,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    internal Task<OciChartPushResult> PushContentAsync(
+        string reference,
+        byte[] chartArchiveBytes,
+        byte[] configBytes,
+        string chartName,
+        string chartVersion,
+        byte[]? provenanceBytes = null,
+        RegistryCredential? explicitCredential = null,
+        long? maxChartBytes = null,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(reference);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var parsed = ParsePushReference(reference);
+        return PushContentAsync(
+            parsed,
+            chartArchiveBytes,
+            configBytes,
+            chartName,
+            chartVersion,
+            provenanceBytes,
+            explicitCredential,
+            maxChartBytes,
+            cancellationToken);
+    }
+
+    private async Task<OciChartPushResult> PushContentAsync(
+        OciChartReference parsed,
+        byte[] chartArchiveBytes,
+        byte[] configBytes,
+        string chartName,
+        string chartVersion,
+        byte[]? provenanceBytes,
+        RegistryCredential? explicitCredential,
+        long? maxChartBytes,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(chartArchiveBytes);
+        ArgumentNullException.ThrowIfNull(configBytes);
+        ArgumentException.ThrowIfNullOrWhiteSpace(chartName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(chartVersion);
+
+        var effectiveChartLimit = maxChartBytes ?? OciChartContentValidator.ChartLimit;
+        if (effectiveChartLimit <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxChartBytes), "Maximum chart size must be positive.");
+
+        if (chartArchiveBytes.Length == 0 || chartArchiveBytes.LongLength > effectiveChartLimit)
+            throw new InvalidDataException("Invalid or oversized Helm OCI chart archive.");
+        if (configBytes.Length == 0 || configBytes.LongLength > OciChartContentValidator.MetadataLimit)
+            throw new InvalidDataException("Invalid or oversized Helm OCI config.");
+        if (provenanceBytes is not null && (provenanceBytes.Length == 0 || provenanceBytes.LongLength > OciChartContentValidator.MetadataLimit))
+            throw new InvalidDataException("Invalid or oversized Helm OCI provenance.");
+
+        var (parsedName, parsedVersion) = OciChartContentValidator.ParseConfig(configBytes);
+        if (!string.Equals(parsedName, chartName, StringComparison.Ordinal) ||
+            !string.Equals(parsedVersion, chartVersion, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Helm OCI config metadata does not match the chart name or version.");
+        }
+
+        _ = BuildSafeArchiveFileName(chartName, chartVersion);
+
+        var targetTag = parsed.Tag ?? OciChartReference.NormalizeVersion(chartVersion);
+
+        var configDigest = ComputeSha256Digest(configBytes);
+        var chartDigest = ComputeSha256Digest(chartArchiveBytes);
+        var provenanceDigest = provenanceBytes is null ? null : ComputeSha256Digest(provenanceBytes);
+
+        await UploadBlobIfMissingAsync(
+            parsed.Registry,
+            parsed.Repository,
+            configBytes,
+            configDigest,
+            explicitCredential,
+            cancellationToken).ConfigureAwait(false);
+
+        await UploadBlobIfMissingAsync(
+            parsed.Registry,
+            parsed.Repository,
+            chartArchiveBytes,
+            chartDigest,
+            explicitCredential,
+            cancellationToken).ConfigureAwait(false);
+
+        if (provenanceBytes is not null && provenanceDigest is not null)
+        {
+            await UploadBlobIfMissingAsync(
+                parsed.Registry,
+                parsed.Repository,
+                provenanceBytes,
+                provenanceDigest,
+                explicitCredential,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var manifestBytes = BuildManifestBytes(
+            configDigest,
+            configBytes.LongLength,
+            chartDigest,
+            chartArchiveBytes.LongLength,
+            provenanceDigest,
+            provenanceBytes?.LongLength);
+        var manifestDigest = ComputeSha256Digest(manifestBytes);
+
+        var manifestRequest = new OciRegistryRequest(
+            HttpMethod.Put,
+            parsed.Registry,
+            $"/v2/{parsed.Repository}/manifests/{targetTag}")
+        {
+            ContentFactory = () => CreateBytesContent(manifestBytes, OciChartContentValidator.ManifestType),
+            ExplicitCredential = explicitCredential,
+            MaxResponseBytes = OciChartContentValidator.MetadataLimit
+        };
+
+        using (var manifestResponse = await _transport.SendAsync(manifestRequest, cancellationToken).ConfigureAwait(false))
+        {
+            if (manifestResponse.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
+            {
+                throw new OciRegistryException(
+                    OciRegistryErrorKind.Unknown,
+                    $"OCI registry did not acknowledge manifest publication (HTTP {(int)manifestResponse.StatusCode}).",
+                    manifestResponse.StatusCode);
+            }
+
+            if (!string.IsNullOrEmpty(manifestResponse.Digest) &&
+                !string.Equals(manifestResponse.Digest, manifestDigest, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("OCI registry acknowledged a different manifest digest than uploaded.");
+            }
+        }
+
+        var publishedReference = $"oci://{parsed.Registry}/{parsed.Repository}:{targetTag}";
+        var resolvedReference = $"oci://{parsed.Registry}/{parsed.Repository}@{manifestDigest}";
+        return new OciChartPushResult(
+            publishedReference,
+            manifestDigest,
+            resolvedReference,
+            chartName,
+            chartVersion,
+            provenanceBytes is not null);
+    }
+
+    private async Task UploadBlobIfMissingAsync(
+        string registry,
+        string repository,
+        byte[] blobBytes,
+        string digest,
+        RegistryCredential? explicitCredential,
+        CancellationToken cancellationToken)
+    {
+        var headRequest = new OciRegistryRequest(
+            HttpMethod.Head,
+            registry,
+            $"/v2/{repository}/blobs/{digest}")
+        {
+            ExplicitCredential = explicitCredential,
+            MaxResponseBytes = Math.Max(OciChartContentValidator.MetadataLimit, blobBytes.LongLength)
+        };
+
+        try
+        {
+            using var headResponse = await _transport.SendAsync(headRequest, cancellationToken).ConfigureAwait(false);
+            if (headResponse.StatusCode == HttpStatusCode.OK)
+                return;
+        }
+        catch (OciRegistryException ex) when (ex.Kind == OciRegistryErrorKind.NotFound)
+        {
+            // Blob is absent; proceed to upload.
+        }
+
+        var uploadInitPath = $"/v2/{repository}/blobs/uploads/";
+        var initRequest = new OciRegistryRequest(
+            HttpMethod.Post,
+            registry,
+            uploadInitPath)
+        {
+            ExplicitCredential = explicitCredential,
+            MaxResponseBytes = OciChartContentValidator.MetadataLimit
+        };
+
+        string uploadPathAndQuery;
+        using (var initResponse = await _transport.SendAsync(initRequest, cancellationToken).ConfigureAwait(false))
+        {
+            if (initResponse.StatusCode == HttpStatusCode.Created)
+            {
+                if (!string.IsNullOrEmpty(initResponse.Digest) &&
+                    !string.Equals(initResponse.Digest, digest, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("OCI registry acknowledged a different blob digest than uploaded.");
+                }
+
+                return;
+            }
+
+            if (initResponse.StatusCode != HttpStatusCode.Accepted)
+            {
+                throw new OciRegistryException(
+                    OciRegistryErrorKind.Unknown,
+                    $"OCI registry did not accept blob upload initiation (HTTP {(int)initResponse.StatusCode}).",
+                    initResponse.StatusCode);
+            }
+
+            if (initResponse.Location is null)
+            {
+                throw new OciRegistryException(
+                    OciRegistryErrorKind.Unknown,
+                    "OCI registry blob upload response did not include a Location header.",
+                    initResponse.StatusCode);
+            }
+
+            uploadPathAndQuery = ResolveUploadLocation(registry, uploadInitPath, initResponse.Location, digest, initResponse.StatusCode);
+        }
+
+        var putRequest = new OciRegistryRequest(
+            HttpMethod.Put,
+            registry,
+            uploadPathAndQuery)
+        {
+            ContentFactory = () => CreateBytesContent(blobBytes, "application/octet-stream"),
+            ExplicitCredential = explicitCredential,
+            MaxResponseBytes = OciChartContentValidator.MetadataLimit
+        };
+
+        using var putResponse = await _transport.SendAsync(putRequest, cancellationToken).ConfigureAwait(false);
+        if (putResponse.StatusCode != HttpStatusCode.Created)
+        {
+            throw new OciRegistryException(
+                OciRegistryErrorKind.Unknown,
+                $"OCI registry did not acknowledge blob upload completion (HTTP {(int)putResponse.StatusCode}).",
+                putResponse.StatusCode);
+        }
+
+        if (!string.IsNullOrEmpty(putResponse.Digest) &&
+            !string.Equals(putResponse.Digest, digest, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("OCI registry acknowledged a different blob digest than uploaded.");
+        }
+    }
+
+    private string ResolveUploadLocation(
+        string registry,
+        string uploadInitPath,
+        Uri location,
+        string digest,
+        HttpStatusCode statusCode)
+    {
+        var scheme = _transport.AllowPlainHttp ? Uri.UriSchemeHttp : Uri.UriSchemeHttps;
+        var originUri = new Uri($"{scheme}://{registry}{uploadInitPath}", UriKind.Absolute);
+
+        Uri resolvedUri;
+        if (location.IsAbsoluteUri)
+        {
+            resolvedUri = location;
+        }
+        else if (!Uri.TryCreate(originUri, location, out resolvedUri!))
+        {
+            throw new OciRegistryException(
+                OciRegistryErrorKind.RedirectFailed,
+                "OCI registry blob upload returned an invalid Location header.",
+                statusCode);
+        }
+
+        if (!string.Equals(resolvedUri.Scheme, originUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(resolvedUri.IdnHost, originUri.IdnHost, StringComparison.OrdinalIgnoreCase) ||
+            resolvedUri.Port != originUri.Port ||
+            resolvedUri.UserInfo.Length != 0 ||
+            resolvedUri.Fragment.Length != 0)
+        {
+            throw new OciRegistryException(
+                OciRegistryErrorKind.RedirectFailed,
+                "OCI registry blob upload Location targeted a disallowed origin or scheme.",
+                statusCode);
+        }
+
+        var pathAndQuery = resolvedUri.PathAndQuery;
+        var encodedDigest = Uri.EscapeDataString(digest);
+        if (pathAndQuery.Contains('?', StringComparison.Ordinal))
+            return $"{pathAndQuery}&digest={encodedDigest}";
+
+        return $"{pathAndQuery}?digest={encodedDigest}";
+    }
+
+    private static OciChartReference ParsePushReference(string reference)
+    {
+        var parsed = OciChartReference.Parse(reference);
+        if (parsed.Digest is not null)
+            throw new ArgumentException("OCI chart push reference cannot specify a digest.", nameof(reference));
+
+        return parsed;
+    }
+
+    private static byte[] BuildManifestBytes(
+        string configDigest,
+        long configSize,
+        string chartDigest,
+        long chartSize,
+        string? provenanceDigest,
+        long? provenanceSize)
+    {
+        var layers = new List<object>(provenanceDigest is null ? 1 : 2)
+        {
+            new
+            {
+                mediaType = OciChartContentValidator.ChartType,
+                digest = chartDigest,
+                size = chartSize
+            }
+        };
+
+        if (provenanceDigest is not null && provenanceSize is not null)
+        {
+            layers.Add(new
+            {
+                mediaType = OciChartContentValidator.ProvenanceType,
+                digest = provenanceDigest,
+                size = provenanceSize.Value
+            });
+        }
+
+        return JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = 2,
+            mediaType = OciChartContentValidator.ManifestType,
+            config = new
+            {
+                mediaType = OciChartContentValidator.ConfigType,
+                digest = configDigest,
+                size = configSize
+            },
+            layers
+        });
+    }
+
+    private static ByteArrayContent CreateBytesContent(byte[] bytes, string mediaType)
+    {
+        var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
+        return content;
+    }
+
+    private static string ComputeSha256Digest(byte[] bytes)
+        => $"sha256:{Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()}";
+
+    private static async Task<byte[]> ReadBoundedFileAsync(string path, long maxBytes, CancellationToken cancellationToken)
+    {
+        var info = new FileInfo(path);
+        if (info.Length == 0 || info.Length > maxBytes)
+            throw new InvalidDataException("Invalid or oversized Helm OCI file.");
+
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        using var output = new MemoryStream((int)Math.Min(info.Length, int.MaxValue));
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+        {
+            if (output.Length + read > maxBytes)
+                throw new InvalidDataException("Invalid or oversized Helm OCI file.");
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (output.Length == 0)
+            throw new InvalidDataException("Invalid or oversized Helm OCI file.");
+
+        return output.ToArray();
+    }
+
+    private const long MaxArchiveDecompressedBytes = 200L * 1024 * 1024;
+    private const int MaxArchiveEntries = 10_000;
+
+    internal static (string Name, string Version, byte[] ConfigBytes) ReadChartMetadataFromArchive(
+        byte[] chartArchiveBytes,
+        long maxDecompressedBytes = MaxArchiveDecompressedBytes,
+        int maxEntries = MaxArchiveEntries)
+    {
+        try
+        {
+            using var memory = new MemoryStream(chartArchiveBytes, writable: false);
+            using var gzip = new GZipStream(memory, CompressionMode.Decompress);
+            using var boundedDecompressed = new BoundedDecompressionStream(gzip, maxDecompressedBytes);
+            using var tar = new TarReader(boundedDecompressed);
+
+            (string Name, string Version, byte[] ConfigBytes)? metadata = null;
+            var entryCount = 0;
+            var drainBuffer = new byte[8192];
+
+            TarEntry? entry;
+            while ((entry = tar.GetNextEntry()) is not null)
+            {
+                if (++entryCount > maxEntries)
+                    throw new InvalidDataException("Chart archive exceeds the maximum allowed entry count.");
+
+                var isRegularFile = entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile;
+                var isTopLevelChartYaml = false;
+                if (isRegularFile)
+                {
+                    var normalized = entry.Name.Replace('\\', '/').TrimStart('/');
+                    while (normalized.StartsWith("./", StringComparison.Ordinal))
+                        normalized = normalized[2..];
+
+                    var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                    isTopLevelChartYaml = parts.Length == 2 && string.Equals(parts[1], "Chart.yaml", StringComparison.Ordinal);
+                }
+
+                if (isTopLevelChartYaml && metadata is null)
+                {
+                    if (entry.DataStream is null)
+                        throw new InvalidDataException("Chart archive contains an unreadable Chart.yaml entry.");
+
+                    var chartYamlBytes = ReadBoundedSync(entry.DataStream, OciChartContentValidator.MetadataLimit);
+                    var chartYamlText = Encoding.UTF8.GetString(chartYamlBytes);
+                    metadata = ParseChartYamlMetadata(chartYamlText);
+                }
+                else if (entry.DataStream is not null)
+                {
+                    while (entry.DataStream.Read(drainBuffer, 0, drainBuffer.Length) != 0)
+                    {
+                        // BoundedDecompressionStream meters all decompressed bytes.
+                    }
+                }
+            }
+
+            // Drain any remaining gzip padding/trailer so truncated or corrupt gzip streams are rejected.
+            while (boundedDecompressed.Read(drainBuffer, 0, drainBuffer.Length) != 0)
+            {
+                // BoundedDecompressionStream meters all decompressed bytes.
+            }
+
+            return metadata ?? throw new InvalidDataException("Chart archive does not contain a top-level Chart.yaml.");
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidDataException("Unable to validate chart archive.", ex);
+        }
+    }
+
+    private sealed class BoundedDecompressionStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly long _maxBytes;
+        private long _totalRead;
+
+        internal BoundedDecompressionStream(Stream inner, long maxBytes)
+        {
+            _inner = inner;
+            _maxBytes = maxBytes;
+        }
+
+        public override bool CanRead => _inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => _totalRead;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = _inner.Read(buffer, offset, count);
+            Account(read);
+            return read;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            var read = _inner.Read(buffer);
+            Account(read);
+            return read;
+        }
+
+        public override int ReadByte()
+        {
+            var b = _inner.ReadByte();
+            if (b >= 0)
+                Account(1);
+            return b;
+        }
+
+        private void Account(int read)
+        {
+            if (read <= 0)
+                return;
+
+            _totalRead += read;
+            if (_totalRead > _maxBytes)
+                throw new InvalidDataException("Chart archive exceeds the maximum allowed decompressed size.");
+        }
+    }
+
+    private static byte[] ReadBoundedSync(Stream stream, int maxBytes)
+    {
+        using var output = new MemoryStream();
+        var buffer = new byte[8192];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
+        {
+            if (output.Length + read > maxBytes)
+                throw new InvalidDataException("Chart.yaml exceeds the maximum allowed metadata size.");
+            output.Write(buffer, 0, read);
+        }
+
+        return output.ToArray();
+    }
+
+    private static (string Name, string Version, byte[] ConfigBytes) ParseChartYamlMetadata(string chartYamlText)
+    {
+        YamlMappingNode root;
+        try
+        {
+            var yaml = new YamlStream();
+            using var reader = new StringReader(chartYamlText.TrimStart('\uFEFF'));
+            yaml.Load(reader);
+            if (yaml.Documents.Count == 0 || yaml.Documents[0].RootNode is not YamlMappingNode mapping)
+                throw new InvalidDataException("Chart.yaml must define a YAML mapping.");
+            root = mapping;
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (YamlException ex)
+        {
+            throw new InvalidDataException("Invalid Chart.yaml YAML syntax.", ex);
+        }
+
+        var resolvedRoot = ResolveYamlMapping(root, maxDepth: 16);
+        var fields = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var (key, valueNode) in resolvedRoot)
+        {
+            if (key is "name" or "version" or "apiVersion" or "appVersion" or "description" or "type" or "kubeVersion" or "home" or "icon")
+            {
+                if (valueNode is YamlScalarNode scalar && !IsYamlNull(scalar) && scalar.Value is not null)
+                    fields[key] = scalar.Value;
+            }
+            else if (string.Equals(key, "deprecated", StringComparison.Ordinal))
+            {
+                if (valueNode is YamlScalarNode scalar && !IsYamlNull(scalar) && bool.TryParse(scalar.Value, out var deprecated))
+                    fields[key] = deprecated;
+            }
+            else if (key is "keywords" or "sources" or "maintainers" or "annotations")
+            {
+                var converted = ConvertYamlNode(valueNode, maxDepth: 16);
+                if (converted is not null)
+                    fields[key] = converted;
+            }
+        }
+
+        if (!fields.TryGetValue("name", out var nameObj) || nameObj is not string name || string.IsNullOrWhiteSpace(name) ||
+            !fields.TryGetValue("version", out var versionObj) || versionObj is not string version || string.IsNullOrWhiteSpace(version))
+        {
+            throw new InvalidDataException("Chart.yaml must define non-empty name and version fields.");
+        }
+
+        _ = BuildSafeArchiveFileName(name, version);
+        var configBytes = JsonSerializer.SerializeToUtf8Bytes(fields);
+        return (name, version, configBytes);
+    }
+
+    private static Dictionary<string, YamlNode> ResolveYamlMapping(YamlMappingNode mapping, int maxDepth)
+    {
+        if (maxDepth <= 0)
+            throw new InvalidDataException("Chart.yaml metadata exceeds maximum nesting depth.");
+
+        var result = new Dictionary<string, YamlNode>(StringComparer.Ordinal);
+
+        // Apply merge keys (<<) first so explicit keys always take precedence.
+        foreach (var (keyNode, valueNode) in mapping.Children)
+        {
+            if (keyNode is not YamlScalarNode { Value: "<<" })
+                continue;
+
+            if (valueNode is YamlMappingNode mergeMapping)
+            {
+                foreach (var (k, v) in ResolveYamlMapping(mergeMapping, maxDepth - 1))
+                    result[k] = v;
+            }
+            else if (valueNode is YamlSequenceNode mergeSequence)
+            {
+                foreach (var item in mergeSequence.Children)
+                {
+                    if (item is YamlMappingNode itemMapping)
+                    {
+                        foreach (var (k, v) in ResolveYamlMapping(itemMapping, maxDepth - 1))
+                            result[k] = v;
+                    }
+                }
+            }
+        }
+
+        // Apply explicit keys (highest precedence).
+        foreach (var (keyNode, valueNode) in mapping.Children)
+        {
+            if (keyNode is YamlScalarNode { Value: "<<" })
+                continue;
+
+            if (keyNode is YamlScalarNode { Value: { Length: > 0 } key })
+                result[key] = valueNode;
+        }
+
+        return result;
+    }
+
+    private static bool IsYamlNull(YamlScalarNode scalar)
+        => scalar.Style == ScalarStyle.Plain &&
+           (scalar.Value is null ||
+            scalar.Value.Length == 0 ||
+            string.Equals(scalar.Value, "null", StringComparison.OrdinalIgnoreCase) ||
+            scalar.Value == "~");
+
+    private static object? ConvertYamlNode(YamlNode node, int maxDepth)
+    {
+        if (maxDepth <= 0)
+            throw new InvalidDataException("Chart.yaml metadata exceeds maximum nesting depth.");
+
+        return node switch
+        {
+            YamlScalarNode scalar => IsYamlNull(scalar) ? null : scalar.Value,
+            YamlSequenceNode sequence => sequence.Children.Select(child => ConvertYamlNode(child, maxDepth - 1)).ToList(),
+            YamlMappingNode mapping => ConvertYamlMapping(mapping, maxDepth - 1),
+            _ => null
+        };
+    }
+
+    private static Dictionary<string, object?> ConvertYamlMapping(YamlMappingNode mapping, int maxDepth)
+    {
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (key, valueNode) in ResolveYamlMapping(mapping, maxDepth))
+            result[key] = ConvertYamlNode(valueNode, maxDepth);
+
+        return result;
     }
 
     /// <inheritdoc />

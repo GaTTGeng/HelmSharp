@@ -86,7 +86,7 @@ public class HelmExecutionOptions
 
     /// <summary>
     /// Optional OCI registry transport options (TLS, custom CA, client certificates, proxy,
-    /// plain HTTP, redirects, and timeouts) used for <c>oci://</c> chart pulls.
+    /// plain HTTP, redirects, and timeouts) used for <c>oci://</c> chart pulls and pushes.
     /// </summary>
     public OciRegistryTransportOptions? OciRegistryTransportOptions { get; set; }
 }
