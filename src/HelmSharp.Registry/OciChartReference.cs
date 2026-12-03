@@ -81,6 +81,9 @@ internal sealed class OciChartReference
         return tag;
     }
 
+    public static bool IsValidTag(string tag)
+        => !string.IsNullOrEmpty(tag) && TagPattern.IsMatch(tag);
+
     public override string ToString()
         => $"oci://{Registry}/{Repository}{(Tag is not null ? $":{Tag}" : Digest is not null ? $"@{Digest}" : "")}";
 

@@ -22,7 +22,10 @@ public sealed class OciRegistryResponse : IDisposable
         ContentType = response.Content.Headers.ContentType?.MediaType;
         ContentLength = response.Content.Headers.ContentLength;
         Digest = TryGetSingleHeader(response, "Docker-Content-Digest");
-        Link = TryGetSingleHeader(response, "Link");
+        LinkHeaders = response.Headers.TryGetValues("Link", out var linkValues)
+            ? linkValues.ToArray()
+            : [];
+        Link = LinkHeaders.Count > 0 ? LinkHeaders[0] : null;
         Location = response.Headers.Location;
     }
 
@@ -40,6 +43,8 @@ public sealed class OciRegistryResponse : IDisposable
 
     /// <summary>Value of the <c>Link</c> header used for paginated tag listings, when present.</summary>
     public string? Link { get; }
+
+    internal IReadOnlyList<string> LinkHeaders { get; }
 
     /// <summary>Value of the <c>Location</c> header, when present.</summary>
     public Uri? Location { get; }
