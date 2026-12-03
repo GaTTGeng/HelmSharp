@@ -20,14 +20,26 @@ internal static class OciChartContentValidator
     internal sealed record Content(string Name, string Version, byte[] Chart, byte[]? Provenance);
 
     internal static Task<Manifest> ReadManifestAsync(Stream stream, string? expectedDigest, CancellationToken cancellationToken)
-        => ReadManifestAsync(stream, expectedDigest, responseContentType: null, cancellationToken);
+        => ReadManifestAsync(stream, expectedDigest, responseContentType: null, maxChartBytes: null, cancellationToken);
+
+    internal static Task<Manifest> ReadManifestAsync(
+        Stream stream,
+        string? expectedDigest,
+        string? responseContentType,
+        CancellationToken cancellationToken)
+        => ReadManifestAsync(stream, expectedDigest, responseContentType, maxChartBytes: null, cancellationToken);
 
     internal static async Task<Manifest> ReadManifestAsync(
         Stream stream,
         string? expectedDigest,
         string? responseContentType,
+        long? maxChartBytes,
         CancellationToken cancellationToken)
     {
+        var chartLimit = maxChartBytes ?? ChartLimit;
+        if (chartLimit <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxChartBytes), "Maximum chart size must be positive.");
+
         var bytes = await ReadBoundedAsync(stream, MetadataLimit, cancellationToken);
         if (expectedDigest is not null)
             VerifyDigest(bytes, expectedDigest);
@@ -55,7 +67,7 @@ internal static class OciChartContentValidator
             {
                 var type = layer.GetProperty("mediaType").GetString();
                 if (type == ChartType && chart is null)
-                    chart = ParseDescriptor(layer, ChartType, ChartLimit);
+                    chart = ParseDescriptor(layer, ChartType, chartLimit);
                 else if (type == ProvenanceType && provenance is null)
                     provenance = ParseDescriptor(layer, ProvenanceType, MetadataLimit);
                 else
@@ -97,7 +109,7 @@ internal static class OciChartContentValidator
         }
     }
 
-    private static Descriptor ParseDescriptor(JsonElement value, string type, int limit)
+    private static Descriptor ParseDescriptor(JsonElement value, string type, long limit)
     {
         var mediaType = value.GetProperty("mediaType").GetString();
         var digest = value.GetProperty("digest").GetString();
@@ -107,9 +119,9 @@ internal static class OciChartContentValidator
         return new Descriptor(digest, size);
     }
 
-    internal static async Task<byte[]> ReadDescriptorAsync(Stream stream, Descriptor descriptor, int limit, CancellationToken cancellationToken)
+    internal static async Task<byte[]> ReadDescriptorAsync(Stream stream, Descriptor descriptor, long limit, CancellationToken cancellationToken)
     {
-        var bytes = await ReadBoundedAsync(stream, (int)Math.Min(descriptor.Size, limit), cancellationToken);
+        var bytes = await ReadBoundedAsync(stream, Math.Min(descriptor.Size, limit), cancellationToken);
         if (bytes.LongLength != descriptor.Size)
             throw Invalid();
         VerifyDigest(bytes, descriptor.Digest);
@@ -125,7 +137,7 @@ internal static class OciChartContentValidator
             throw Invalid();
     }
 
-    private static async Task<byte[]> ReadBoundedAsync(Stream stream, int limit, CancellationToken cancellationToken)
+    private static async Task<byte[]> ReadBoundedAsync(Stream stream, long limit, CancellationToken cancellationToken)
     {
         using var output = new MemoryStream();
         var buffer = new byte[81920];

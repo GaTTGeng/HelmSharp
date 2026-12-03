@@ -210,6 +210,18 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             MaxResponseBytes = OciChartContentValidator.MetadataLimit
         };
 
+        var effectiveChartLimit = maxChartBytes ?? OciChartContentValidator.ChartLimit;
+        if (effectiveChartLimit <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxChartBytes), "Maximum chart size must be positive.");
+
+        // When a caller supplies validateChartCompressedSize (for example, HelmChartArchiveLimits),
+        // allow manifest parsing up to at least the default 100 MiB ceiling so stricter budgets
+        // report ChartArchiveLimitExceededException rather than a generic manifest error, while
+        // raised budgets above 100 MiB are honored end-to-end.
+        var manifestChartLimit = validateChartCompressedSize is null
+            ? effectiveChartLimit
+            : Math.Max(effectiveChartLimit, OciChartContentValidator.ChartLimit);
+
         OciChartContentValidator.Manifest manifest;
         using (var manifestResponse = await _transport.SendAsync(manifestRequest, cancellationToken).ConfigureAwait(false))
         {
@@ -217,6 +229,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
                 manifestResponse.Content,
                 parsed.Digest,
                 manifestResponse.ContentType,
+                manifestChartLimit,
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -248,12 +261,6 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         // Enforce caller-configured compressed size limits before requesting the chart layer.
         validateChartCompressedSize?.Invoke(manifest.Chart.Size);
 
-        var chartLimit = maxChartBytes is { } configuredLimit
-            ? Math.Min(configuredLimit, OciChartContentValidator.ChartLimit)
-            : OciChartContentValidator.ChartLimit;
-        if (chartLimit <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxChartBytes), "Maximum chart size must be positive.");
-
         var chartRequest = new OciRegistryRequest(
             HttpMethod.Get,
             parsed.Registry,
@@ -261,7 +268,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         {
             AcceptMediaTypes = [OciChartContentValidator.ChartType],
             ExplicitCredential = explicitCredential,
-            MaxResponseBytes = chartLimit
+            MaxResponseBytes = effectiveChartLimit
         };
 
         byte[] chartBytes;
@@ -270,7 +277,7 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
             chartBytes = await OciChartContentValidator.ReadDescriptorAsync(
                 chartResponse.Content,
                 manifest.Chart,
-                (int)Math.Min(chartLimit, int.MaxValue),
+                effectiveChartLimit,
                 cancellationToken).ConfigureAwait(false);
         }
 

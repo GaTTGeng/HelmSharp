@@ -333,6 +333,73 @@ public sealed class OciChartPullTests : IDisposable
         Assert.DoesNotContain(registry.RequestedPaths, path => path.Contains(Sha256Digest(archive), StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task PullChartAsync_RaisedCompressedLimitAbove100MiB_ReachesChartBlobDownload()
+    {
+        const long declaredChartSize = 150L * 1024 * 1024;
+        const string fakeChartDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var configBytes = "{\"name\":\"large\",\"version\":\"1.0.0\"}"u8.ToArray();
+        var configDigest = Sha256Digest(configBytes);
+        var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = 2,
+            mediaType = OciChartContentValidator.ManifestType,
+            config = new
+            {
+                mediaType = OciChartContentValidator.ConfigType,
+                digest = configDigest,
+                size = configBytes.Length
+            },
+            layers = new[]
+            {
+                new
+                {
+                    mediaType = OciChartContentValidator.ChartType,
+                    digest = fakeChartDigest,
+                    size = declaredChartSize
+                }
+            }
+        });
+
+        var requestedPaths = new List<string>();
+        using var handler = new DelegateHttpMessageHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            requestedPaths.Add(path);
+            if (path.EndsWith("/manifests/1.0.0", StringComparison.Ordinal))
+            {
+                var resp = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(manifestBytes) };
+                resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(OciChartContentValidator.ManifestType);
+                return resp;
+            }
+            if (path.EndsWith($"/blobs/{configDigest}", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(configBytes) };
+            if (path.EndsWith($"/blobs/{fakeChartDigest}", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var raisedLimits = new HelmChartArchiveLimits { MaxCompressedBytes = 200L * 1024 * 1024 };
+        using var repository = new HelmChartRepository(
+            new HelmRepositoryOptions
+            {
+                CacheDirectory = Path.Combine(_tempDir, "raised-cache"),
+                ConfigDirectory = Path.Combine(_tempDir, "raised-config"),
+                ArchiveLimits = raisedLimits
+            },
+            handler);
+
+        var ex = await Assert.ThrowsAsync<OciRegistryException>(() => repository.PullChartAsync(new HelmPullRequest
+        {
+            ChartReference = "oci://registry.example/team/large:1.0.0",
+            Destination = Path.Combine(_tempDir, "raised-dest")
+        }));
+
+        // Manifest (150 MiB) passed validation and the raised budget allowed proceeding to the chart blob request.
+        Assert.Equal(OciRegistryErrorKind.NotFound, ex.Kind);
+        Assert.Contains(requestedPaths, path => path.EndsWith($"/blobs/{fakeChartDigest}", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("../../evil", "1.0.0")]
     [InlineData("chart", "../1.0.0")]
@@ -959,5 +1026,11 @@ public sealed class OciChartPullTests : IDisposable
 
         public Task<bool> DeleteSecretAsync(string authority, CancellationToken cancellationToken)
             => Task.FromResult(_secrets.TryRemove(authority, out _));
+    }
+
+    private sealed class DelegateHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(handler(request));
     }
 }

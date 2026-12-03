@@ -48,6 +48,32 @@ public sealed class OciChartContentValidatorTests
     }
 
     [Fact]
+    public async Task ReadManifestAsync_HonorsRaisedMaxChartBytesAboveDefaultLimit()
+    {
+        const long oversizedChartBytes = 150L * 1024 * 1024;
+        var manifestBytes = Manifest(new
+        {
+            mediaType = OciChartContentValidator.ChartType,
+            digest = Digest(Chart),
+            size = oversizedChartBytes
+        });
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => OciChartContentValidator.ReadManifestAsync(
+            Stream(manifestBytes),
+            expectedDigest: null,
+            responseContentType: OciChartContentValidator.ManifestType,
+            CancellationToken.None));
+
+        var manifest = await OciChartContentValidator.ReadManifestAsync(
+            Stream(manifestBytes),
+            expectedDigest: null,
+            responseContentType: OciChartContentValidator.ManifestType,
+            maxChartBytes: 200L * 1024 * 1024,
+            CancellationToken.None);
+        Assert.Equal(oversizedChartBytes, manifest.Chart.Size);
+    }
+
+    [Fact]
     public async Task InvalidManifest_RejectsMissingDuplicateAndUnknownLayers()
     {
         var chart = Descriptor(OciChartContentValidator.ChartType, Chart);
