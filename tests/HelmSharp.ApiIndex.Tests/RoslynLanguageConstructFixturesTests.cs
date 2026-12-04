@@ -755,4 +755,97 @@ public sealed class RoslynLanguageConstructFixturesTests
         Assert.Equal("public int MutableLength { get; }", packet.Members.Single(m => m.Name == "MutableLength").Signature);
         Assert.Equal("public int MixedAccessors { readonly get; set; }", packet.Members.Single(m => m.Name == "MixedAccessors").Signature);
     }
+
+    [Fact]
+    public void ConstructedInterfacesWithNonPublicTypeArguments_AreExcludedAlongWithExplicitImplementations()
+    {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+
+            namespace Sample.GenericContracts;
+
+            internal sealed class InternalState { }
+
+            public interface IContract<T>
+            {
+                T GetValue();
+                int Count { get; }
+                event EventHandler? Changed;
+            }
+
+            public static class Outer<T>
+            {
+                public interface INestedContract
+                {
+                    void Touch();
+                }
+            }
+
+            public sealed class Service :
+                IContract<string>,
+                IContract<InternalState>,
+                IContract<Service.PrivateState>,
+                IContract<InternalState[]>,
+                IContract<(int, InternalState)>,
+                IContract<List<InternalState>>,
+                Outer<InternalState>.INestedContract
+            {
+                private sealed class PrivateState { }
+
+                string IContract<string>.GetValue() => string.Empty;
+                int IContract<string>.Count => 0;
+                event EventHandler? IContract<string>.Changed { add { } remove { } }
+
+                InternalState IContract<InternalState>.GetValue() => new();
+                int IContract<InternalState>.Count => 0;
+                event EventHandler? IContract<InternalState>.Changed { add { } remove { } }
+
+                PrivateState IContract<PrivateState>.GetValue() => new();
+                int IContract<PrivateState>.Count => 0;
+                event EventHandler? IContract<PrivateState>.Changed { add { } remove { } }
+
+                InternalState[] IContract<InternalState[]>.GetValue() => Array.Empty<InternalState>();
+                int IContract<InternalState[]>.Count => 0;
+                event EventHandler? IContract<InternalState[]>.Changed { add { } remove { } }
+
+                (int, InternalState) IContract<(int, InternalState)>.GetValue() => (0, new());
+                int IContract<(int, InternalState)>.Count => 0;
+                event EventHandler? IContract<(int, InternalState)>.Changed { add { } remove { } }
+
+                List<InternalState> IContract<List<InternalState>>.GetValue() => new();
+                int IContract<List<InternalState>>.Count => 0;
+                event EventHandler? IContract<List<InternalState>>.Changed { add { } remove { } }
+
+                void Outer<InternalState>.INestedContract.Touch() { }
+            }
+
+            public sealed class GenericService<T> : IContract<T>
+            {
+                T IContract<T>.GetValue() => default!;
+                int IContract<T>.Count => 0;
+                event EventHandler? IContract<T>.Changed { add { } remove { } }
+            }
+            """;
+
+        var inventory = FixtureCompilationHelper.BuildSingle(source);
+
+        var service = Assert.Single(inventory.Types, t => t.Name == "Service");
+        Assert.Equal("public sealed class Service : IContract<string>", service.Signature);
+        Assert.Equal("public sealed class Service : Sample.GenericContracts.IContract<string>", service.CanonicalSignature);
+        Assert.Equal(["Sample.GenericContracts.IContract<string>"], service.Interfaces);
+
+        Assert.Equal(3, service.Members.Count);
+        Assert.Contains(service.Members, m => m.Signature == "string IContract<string>.GetValue()");
+        Assert.Contains(service.Members, m => m.Signature == "int IContract<string>.Count { get; }");
+        Assert.Contains(service.Members, m => m.Signature == "event EventHandler? IContract<string>.Changed");
+        Assert.DoesNotContain(service.Members, m => m.Signature.Contains("InternalState", StringComparison.Ordinal));
+        Assert.DoesNotContain(service.Members, m => m.Signature.Contains("PrivateState", StringComparison.Ordinal));
+        Assert.DoesNotContain(service.Members, m => m.Signature.Contains("INestedContract", StringComparison.Ordinal));
+
+        var genericService = Assert.Single(inventory.Types, t => t.Name == "GenericService<T>");
+        Assert.Equal("public sealed class GenericService<T> : IContract<T>", genericService.Signature);
+        Assert.Equal(["Sample.GenericContracts.IContract<T>"], genericService.Interfaces);
+        Assert.Equal(3, genericService.Members.Count);
+    }
 }

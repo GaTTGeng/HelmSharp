@@ -696,7 +696,33 @@ public static class RoslynApiInventoryBuilder
         };
     }
 
-    private static bool IsPubliclyAccessibleType(INamedTypeSymbol type)
+    private static bool IsPubliclyAccessibleType(ITypeSymbol type)
+    {
+        return IsPubliclyAccessibleType(type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+    }
+
+    private static bool IsPubliclyAccessibleType(ITypeSymbol type, HashSet<ITypeSymbol> visited)
+    {
+        if (!visited.Add(type))
+        {
+            return true;
+        }
+
+        return type switch
+        {
+            IErrorTypeSymbol => false,
+            ITypeParameterSymbol or IDynamicTypeSymbol => true,
+            IArrayTypeSymbol arrayType => IsPubliclyAccessibleType(arrayType.ElementType, visited),
+            IPointerTypeSymbol pointerType => IsPubliclyAccessibleType(pointerType.PointedAtType, visited),
+            IFunctionPointerTypeSymbol functionPointerType =>
+                IsPubliclyAccessibleType(functionPointerType.Signature.ReturnType, visited) &&
+                functionPointerType.Signature.Parameters.All(p => IsPubliclyAccessibleType(p.Type, visited)),
+            INamedTypeSymbol namedType => IsPubliclyAccessibleNamedType(namedType, visited),
+            _ => false
+        };
+    }
+
+    private static bool IsPubliclyAccessibleNamedType(INamedTypeSymbol type, HashSet<ITypeSymbol> visited)
     {
         if (type.IsFileLocal)
         {
@@ -706,6 +732,11 @@ public static class RoslynApiInventoryBuilder
         var current = type;
         while (current is not null)
         {
+            if (current.IsFileLocal)
+            {
+                return false;
+            }
+
             if (current.ContainingType is null)
             {
                 if (current.DeclaredAccessibility != Accessibility.Public)
@@ -716,6 +747,14 @@ public static class RoslynApiInventoryBuilder
             else if (ResolveMemberAccessibilityForOwner(current.DeclaredAccessibility, current.ContainingType) is null)
             {
                 return false;
+            }
+
+            foreach (var typeArgument in current.TypeArguments)
+            {
+                if (!IsPubliclyAccessibleType(typeArgument, visited))
+                {
+                    return false;
+                }
             }
 
             current = current.ContainingType;
