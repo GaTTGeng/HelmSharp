@@ -8,6 +8,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Add a Roslyn-based public-symbol inventory (`tools/HelmSharp.ApiIndex`) with multi-target-framework deterministic merging and ownership/language-construct regression fixtures (`tests/HelmSharp.ApiIndex.Tests`), including `HelmHookDeletePolicy` internal-type exclusion (#306).
 - Add cross-tool local-registry OCI push/pull interoperability and round-trip tests against Helm CLI `v4.2.2` (`OciPushPullInteropTests`) and document the bilingual OCI compatibility contract, credentials, media-type/tag limitations, and overwrite/failure policies (#326).
 - Implement scoped OCI repository tag listing (`IOciRegistryClient.ListTagsAsync`) in `OciRegistryClient` over `OciRegistryTransport` with normalized repository validation, RFC 8288 `Link`-header pagination, cross-repository isolation, cursor loop detection, bounded page/tag limits, and deterministic lexical ordering (#325).
 - Implement Helm OCI chart blob upload (config, chart archive, and optional sibling `.tgz.prov` provenance) and manifest publication in `OciRegistryClient` (`PushAsync`, `PushChartAsync`, `OciChartPushResult`) and `HelmClient.PushAsync`, adding `OciRegistryErrorKind.Conflict` and `OciRegistryErrorKind.UnsupportedMediaType`, digest-based blob deduplication, and explicit registry acknowledgement verification (#324).
