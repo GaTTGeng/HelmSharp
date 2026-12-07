@@ -1,145 +1,751 @@
-# HelmSharp.Chart API
+# HelmSharp.Chart 公共 API 索引
 
-> 生成内容。本页由 `docs/scripts/generate-api-reference.ps1` 根据公开 C# 声明生成。人工整理的使用建议在对应包页面中维护。
+> 自动生成的公共 API 索引。本页由 `docs/scripts/generate-api-reference.ps1`（`tools/HelmSharp.ApiIndex`）基于 Roslyn 语义分析生成。本页是公共 API 索引，并非完整的 API 参考文档；人工整理的使用建议在对应包页面中维护。
 
-此页列出公开类型和成员，便于查找。使用建议、边界和示例请先阅读对应包文档。
+此页按命名空间和类型列出公开可调用类型、完整 C# 签名、源码位置以及源码中已编写的 XML 文档。
 
+目标框架：`net8.0`、`net9.0`、`net10.0`
 
-## ChartArchiveLimitExceededException
+## `ChartArchiveLimitExceededException`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs` |
+| 源文件 | [`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L30`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L30) |
+
+```csharp
+public sealed class ChartArchiveLimitExceededException : IOException
+```
+
+Thrown when chart archive loading or extraction exceeds a configured resource budget (HelmSharp.Chart.HelmChartArchiveLimits). The message reports only the limit kind and numeric magnitudes so untrusted archive content is never echoed.
+
+### 构造函数
+
+```csharp
+public ChartArchiveLimitExceededException(ChartArchiveLimitKind limit, long limitValue, long observedValue)
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L38`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L38)
+
+Creates the exception for an exceeded budget.
+
+**参数：**
+
+- `limit`：Which budget was exceeded.
+- `limitValue`：Configured bound in the limit's natural unit (bytes, count, depth, or max extracted bytes implied by the ratio).
+- `observedValue`：Observed value that crossed the bound.
 
 ### 属性
-- `Limit`
-- `LimitValue`
-- `ObservedValue`
 
-## ChartArchiveLimitKind
+```csharp
+public ChartArchiveLimitKind Limit { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L47`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L47)
+
+Gets the budget that was exceeded.
+
+```csharp
+public long LimitValue { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L50`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L50)
+
+Gets the configured bound that was exceeded.
+
+```csharp
+public long ObservedValue { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L53`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L53)
+
+Gets the observed value that crossed the bound.
+
+## `ChartArchiveLimitKind`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `enum` |
-| 源文件 | `src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs` |
+| 源文件 | [`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L4`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L4) |
 
-## HelmChart
+```csharp
+public enum ChartArchiveLimitKind
+```
+
+Identifies which chart-archive resource budget was exceeded.
+
+### 枚举成员
+
+```csharp
+CompressedBytes = 0
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L7)
+
+The compressed archive input exceeded HelmSharp.Chart.HelmChartArchiveLimits.MaxCompressedBytes.
+
+```csharp
+CompressionRatio = 4
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L19`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L19)
+
+One archive stream expanded past HelmSharp.Chart.HelmChartArchiveLimits.MaxCompressionRatio times its compressed size.
+
+```csharp
+DependencyDepth = 5
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L22`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L22)
+
+Packaged dependency nesting exceeded HelmSharp.Chart.HelmChartArchiveLimits.MaxDependencyDepth.
+
+```csharp
+EntryBytes = 2
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L13`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L13)
+
+A single entry's extracted bytes exceeded HelmSharp.Chart.HelmChartArchiveLimits.MaxEntryBytes.
+
+```csharp
+EntryCount = 3
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L16`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L16)
+
+The tar entry count (all entry kinds) exceeded HelmSharp.Chart.HelmChartArchiveLimits.MaxEntryCount.
+
+```csharp
+TotalExtractedBytes = 1
+```
+
+源文件：[`src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L10`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/ChartArchiveLimitExceededException.cs#L10)
+
+Decompressed bytes (headers, padding, and payloads) exceeded HelmSharp.Chart.HelmChartArchiveLimits.MaxTotalExtractedBytes.
+
+## `HelmChart`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/HelmChartLoader.cs` |
+| 源文件 | [`src/HelmSharp.Chart/HelmChartLoader.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L12) |
+
+```csharp
+public sealed class HelmChart
+```
+
+Chart metadata and contents loaded from a chart directory or a packaged .tgz archive, matching the shape Helm derives from Chart.yaml and the chart file layout (values.yaml, templates/, crds/, charts/).
 
 ### 属性
-- `Annotations`
-- `ApiVersion`
-- `AppVersion`
-- `Crds`
-- `Dependencies`
-- `Deprecated`
-- `Description`
-- `Files`
-- `Home`
-- `Icon`
-- `Keywords`
-- `KubeVersion`
-- `LockDigest`
-- `LockEntries`
-- `LockGenerated`
-- `Maintainers`
-- `Name`
-- `Sources`
-- `Subcharts`
-- `Templates`
-- `Type`
-- `ValuesYaml`
-- `Version`
 
-## HelmChartArchiveLimits
+```csharp
+public Dictionary<string, object?>? Annotations { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L56`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L56)
+
+Arbitrary annotation map from Chart.yaml, including Helm's artifact hub metadata.
+
+```csharp
+public string ApiVersion { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L17`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L17)
+
+Gets the chart metadata API version from Chart.yaml.
+
+```csharp
+public string? AppVersion { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L26`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L26)
+
+Optional application version from Chart.yaml; informational only.
+
+```csharp
+public List<Dictionary<string, object?>> Crds { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L82`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L82)
+
+Parsed CRD manifests from crds/, applied before templates during install.
+
+```csharp
+public List<HelmChartDependency> Dependencies { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L59`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L59)
+
+Dependency declarations from Chart.yaml's dependencies list.
+
+```csharp
+public bool Deprecated { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L50`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L50)
+
+Whether Chart.yaml marks the chart as deprecated.
+
+```csharp
+public string? Description { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L29`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L29)
+
+Optional chart description from Chart.yaml.
+
+```csharp
+public Dictionary<string, byte[]> Files { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L79`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L79)
+
+Non-template chart files keyed by chart-relative path, exposed to templates via .Files.
+
+```csharp
+public string? Home { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L32`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L32)
+
+Optional project home page URL from Chart.yaml.
+
+```csharp
+public string? Icon { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L35`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L35)
+
+Optional icon URL from Chart.yaml.
+
+```csharp
+public List<object?>? Keywords { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L41`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L41)
+
+Keywords from Chart.yaml, used by chart repository search.
+
+```csharp
+public string? KubeVersion { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L53`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L53)
+
+SemVer range of compatible Kubernetes versions from Chart.yaml (kubeVersion).
+
+```csharp
+public string? LockDigest { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L65`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L65)
+
+Digest recorded in Chart.lock; identifies the locked dependency set.
+
+```csharp
+public List<HelmChartLockEntry> LockEntries { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L62`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L62)
+
+Resolved dependency versions from Chart.lock, parallel to HelmSharp.Chart.HelmChart.Dependencies.
+
+```csharp
+public string? LockGenerated { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L68`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L68)
+
+Timestamp recorded in Chart.lock when the lock file was generated.
+
+```csharp
+public List<object?>? Maintainers { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L44`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L44)
+
+Maintainer entries from Chart.yaml. Entries are kept as raw YAML values.
+
+```csharp
+public string Name { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L20`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L20)
+
+Chart name from Chart.yaml. Falls back to the chart path's file name when absent.
+
+```csharp
+public List<object?>? Sources { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L38`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L38)
+
+Source repository URLs from Chart.yaml. Entries are kept as raw YAML values.
+
+```csharp
+public Dictionary<string, HelmChart> Subcharts { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L88`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L88)
+
+Loaded subcharts keyed by chart name, or by dependency alias when Chart.yaml declares one. Sourced from directory subcharts under charts/ and from packaged dependency archives.
+
+```csharp
+public Dictionary<string, string> Templates { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L76`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L76)
+
+Template file contents keyed by chart-relative path (for example templates/deploy.yaml).
+
+```csharp
+public string? Type { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L47`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L47)
+
+Chart type from Chart.yaml; application or library.
+
+```csharp
+public string ValuesYaml { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L73`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L73)
+
+Raw contents of values.yaml at the chart root. Empty when the chart ships no values file.
+
+```csharp
+public string Version { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L23`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L23)
+
+SemVer chart version from Chart.yaml (not the application version).
+
+## `HelmChartArchiveLimits`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/HelmChartArchiveLimits.cs` |
+| 源文件 | [`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L19`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L19) |
+
+```csharp
+public sealed class HelmChartArchiveLimits
+```
+
+Resource budgets enforced while reading chart archives (packaged .tgz charts and embedded dependency archives), covering decompression amplification (CWE-400/CWE-409). Extracted-byte and ratio budgets meter every decompressed byte the tar reader consumes (headers, padding, and payloads alike), and the entry-count budget covers every tar entry including directory and other structural entries, so archives with misleading size metadata or header-only floods cannot bypass enforcement.
+
+**备注：**The HelmSharp.Chart.HelmChartArchiveLimits.Default profile fits real-world public charts (for example the ingress-nginx and cert-manager fixtures) while bounding untrusted input. Callers that load operator-supplied archives larger than the defaults can construct an instance with raised budgets; use that explicit options API only for trusted chart sources. All byte budgets are cumulative across a chart tree: nested packaged dependency archives share one extracted-byte and entry-count budget and are depth-limited.
 
 ### 属性
-- `Default`
-- `MaxCompressedBytes`
-- `MaxCompressionRatio`
-- `MaxDependencyDepth`
-- `MaxEntryBytes`
-- `MaxEntryCount`
-- `MaxTotalExtractedBytes`
+
+```csharp
+public static HelmChartArchiveLimits Default { get; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L22`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L22)
+
+Gets the conservative default budgets used when callers do not pass options.
+
+```csharp
+public long MaxCompressedBytes { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L28`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L28)
+
+Gets or sets the maximum compressed archive size in bytes (the .tgz input). Default: 100 MiB.
+
+```csharp
+public double MaxCompressionRatio { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L53`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L53)
+
+Gets or sets the maximum decompression amplification for one archive stream, expressed as decompressed-bytes ÷ compressed-bytes. Default: 200.
+
+```csharp
+public int MaxDependencyDepth { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L59`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L59)
+
+Gets or sets the maximum nesting depth of packaged dependency archives (charts/*.tgz). Directory subcharts do not consume depth. Default: 10.
+
+```csharp
+public long MaxEntryBytes { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L40`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L40)
+
+Gets or sets the maximum extracted size in bytes of a single archive entry. Default: 10 MiB.
+
+```csharp
+public int MaxEntryCount { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L47`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L47)
+
+Gets or sets the maximum number of tar entries across the whole chart tree, counting every entry kind (regular files, directories, and other structural entries). Default: 10,000.
+
+```csharp
+public long MaxTotalExtractedBytes { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L35`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L35)
+
+Gets or sets the maximum total decompressed bytes across the whole chart tree, including tar headers, padding, and nested packaged dependency archives. Default: 200 MiB.
 
 ### 方法
-- `ForTrustedCharts(...)`
 
-## HelmChartDependency
+```csharp
+public static HelmChartArchiveLimits ForTrustedCharts(long? maxCompressedBytes = null, long? maxTotalExtractedBytes = null, long? maxEntryBytes = null, int? maxEntryCount = null, double? maxCompressionRatio = null, int? maxDependencyDepth = null)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L73`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartArchiveLimits.cs#L73)
+
+Creates limits with every budget raised for trusted, operator-supplied chart archives that intentionally exceed the default profile (for example very large umbrella charts). Prefer keeping HelmSharp.Chart.HelmChartArchiveLimits.Default for untrusted input.
+
+**参数：**
+
+- `maxCompressedBytes`：Compressed archive cap in bytes, or null for no cap.
+- `maxTotalExtractedBytes`：Total extracted-byte cap, or null for no cap.
+- `maxEntryBytes`：Per-entry extracted-byte cap, or null for no cap.
+- `maxEntryCount`：Tar entry count cap (all entry kinds), or null for no cap.
+- `maxCompressionRatio`：Per-archive amplification ratio cap, or null for no cap.
+- `maxDependencyDepth`：Packaged dependency depth cap, or null for no cap.
+
+**返回值：**A limits instance with the requested raised budgets.
+
+## `HelmChartDependency`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/HelmChartDependency.cs` |
+| 源文件 | [`src/HelmSharp.Chart/HelmChartDependency.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L7) |
+
+```csharp
+public sealed class HelmChartDependency
+```
+
+A dependency declared in Chart.yaml, including the enablement rules Helm applies to decide whether the subchart is rendered.
 
 ### 属性
-- `Alias`
-- `Condition`
-- `Enabled`
-- `ImportValues`
-- `Name`
-- `Repository`
-- `Tags`
-- `Version`
 
-## HelmChartLoader
+```csharp
+public string? Alias { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L37`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L37)
+
+Alternate name the dependency is exposed under in .Values, .Subcharts, and template paths. When null, HelmSharp.Chart.HelmChartDependency.Name is used.
+
+```csharp
+public string? Condition { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L16`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L16)
+
+Dotted values path (for example subchart.enabled) that toggles the dependency.
+
+```csharp
+public bool Enabled { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L26`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L26)
+
+Declared enablement from Chart.yaml's enabled field. Defaults to true; only an explicit false disables the dependency (Helm treats other spellings as enabled).
+
+```csharp
+public List<object?>? ImportValues { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L31`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L31)
+
+Values the dependency exports into the parent scope (Chart.yaml import-values).
+
+```csharp
+public string Name { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L10`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L10)
+
+Dependency chart name as it appears under the parent's charts/ directory.
+
+```csharp
+public string? Repository { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L14)
+
+Repository URL, configured repo alias (@name), or file:// path.
+
+```csharp
+public List<string>? Tags { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L21`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L21)
+
+Values keys under tags that enable the dependency. Any truthy tag enables it; explicit falsy tags disable it when no condition rule matches.
+
+```csharp
+public string? Version { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartDependency.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartDependency.cs#L12)
+
+Required chart version, expressed as a SemVer constraint (for example ^1.2.0).
+
+## `HelmChartLoader`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/HelmChartLoader.cs` |
+| 源文件 | [`src/HelmSharp.Chart/HelmChartLoader.cs#L94`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L94) |
+
+```csharp
+public static class HelmChartLoader
+```
+
+Loads Helm charts from unpacked directories or packaged archives into HelmSharp.Chart.HelmChart models.
 
 ### 方法
-- `LoadAsync(...)`
 
-## HelmChartLockEntry
+```csharp
+public static Task<HelmChart> LoadAsync(string chartPath, CancellationToken cancellationToken)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L106`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L106)
+
+Loads a chart from a directory or a .tgz/.tar.gz archive using HelmSharp.Chart.HelmChartArchiveLimits.Default.
+
+**参数：**
+
+- `chartPath`：Chart directory path, or path to a packaged chart archive.
+- `cancellationToken`：Cancels file reads and recursive subchart loading.
+
+**返回值：**The fully loaded chart, including subcharts and CRDs.
+
+**异常：**
+
+- `System.InvalidOperationException`：Thrown when Chart.yaml is missing from the chart.
+- `System.IO.InvalidDataException`：Thrown when an archive entry lies outside the chart root or a dependency archive is corrupt.
+- `HelmSharp.Chart.ChartArchiveLimitExceededException`：Thrown when a decompression resource limit is exceeded.
+
+```csharp
+public static Task<HelmChart> LoadAsync(string chartPath, HelmChartArchiveLimits? archiveLimits, CancellationToken cancellationToken)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLoader.cs#L122`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLoader.cs#L122)
+
+Loads a chart from a directory or a .tgz/.tar.gz archive with explicit decompression budgets. Null applies HelmSharp.Chart.HelmChartArchiveLimits.Default. Use HelmSharp.Chart.HelmChartArchiveLimits.ForTrustedCharts(System.Nullable{System.Int64},System.Nullable{System.Int64},System.Nullable{System.Int64},System.Nullable{System.Int32},System.Nullable{System.Double},System.Nullable{System.Int32}) or a custom instance for trusted archives that exceed the default profile.
+
+**参数：**
+
+- `chartPath`：Chart directory path, or path to a packaged chart archive.
+- `archiveLimits`：Resource budgets enforced while reading chart archives; null applies the defaults.
+- `cancellationToken`：Cancels file reads and recursive subchart loading.
+
+**返回值：**The fully loaded chart, including subcharts and CRDs.
+
+**异常：**
+
+- `System.InvalidOperationException`：Thrown when Chart.yaml is missing from the chart.
+- `System.IO.InvalidDataException`：Thrown when an archive entry lies outside the chart root or a dependency archive is corrupt.
+- `HelmSharp.Chart.ChartArchiveLimitExceededException`：Thrown when a decompression resource limit is exceeded.
+
+## `HelmChartLockEntry`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/HelmChartLockEntry.cs` |
+| 源文件 | [`src/HelmSharp.Chart/HelmChartLockEntry.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLockEntry.cs#L7) |
+
+```csharp
+public sealed class HelmChartLockEntry
+```
+
+One dependency pin from Chart.lock: the exact resolved version Helm recorded for a Chart.yaml dependency.
 
 ### 属性
-- `Digest`
-- `Name`
-- `Repository`
-- `Version`
 
-## HelmValues
+```csharp
+public string? Digest { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLockEntry.cs#L16`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLockEntry.cs#L16)
+
+Content digest recorded for the locked artifact, used to detect drift.
+
+```csharp
+public string Name { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLockEntry.cs#L10`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLockEntry.cs#L10)
+
+Dependency chart name.
+
+```csharp
+public string? Repository { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLockEntry.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLockEntry.cs#L14)
+
+Repository URL or alias the dependency was locked against.
+
+```csharp
+public string Version { get; init; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmChartLockEntry.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmChartLockEntry.cs#L12)
+
+Exact resolved chart version, not a constraint range.
+
+## `HelmValues`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/HelmValues.cs` |
+| 源文件 | [`src/HelmSharp.Chart/HelmValues.cs#L9`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L9) |
+
+```csharp
+public static class HelmValues
+```
+
+Builds the effective values tree for a chart using Helm's coalesce algorithm: chart defaults, dependency defaults, user overrides, import-values, and global propagation.
 
 ### 方法
-- `BuildAsync(...)`
-- `BuildSubchartValues(...)`
-- `ToYaml(...)`
 
-## HelmYaml
+```csharp
+public static Task<Dictionary<string, object?>> BuildAsync(HelmChart chart, IEnumerable<string>? valuesFiles, string? valuesContent, Dictionary<string, string>? setValues, Dictionary<string, string>? setFileValues, Dictionary<string, string>? setStringValues, Dictionary<string, string>? setJsonValues, CancellationToken cancellationToken)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L24`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L24)
+
+Builds merged values following Helm's precedence order (lowest to highest): chart defaults → subchart defaults → values files (in order) → values content → --set-file → --set-string → --set → --set-json.
+
+**参数：**
+
+- `chart`：Root chart whose values.yaml supplies the defaults.
+- `valuesFiles`：Values files applied in order (equivalent to repeated -f/--values).
+- `valuesContent`：Inline YAML applied after all values files.
+- `setValues`：Key/value overrides with YAML scalar coercion (--set), highest precedence after --set-json.
+- `setFileValues`：Raw file content overrides (--set-file); lowest precedence among set flags.
+- `setStringValues`：String-forced overrides (--set-string); no type coercion.
+- `setJsonValues`：JSON-parsed overrides (--set-json); highest precedence.
+- `cancellationToken`：Cancels values file reads.
+
+**返回值：**The coalesced values map, including per-dependency subtrees and merged global.
+
+```csharp
+public static Task<Dictionary<string, object?>> BuildAsync(HelmChart chart, string? valuesFile, string? valuesContent, Dictionary<string, string>? setValues, Dictionary<string, string>? setFileValues, Dictionary<string, string>? setStringValues, Dictionary<string, string>? setJsonValues, CancellationToken cancellationToken)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L332`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L332)
+
+Builds merged values. Convenience overload that accepts a single values file. Equivalent to calling HelmSharp.Chart.HelmValues.BuildAsync(HelmSharp.Chart.HelmChart,System.Collections.Generic.IEnumerable{System.String},System.String,System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},System.Threading.CancellationToken) with a single-element enumerable when valuesFile is non-null.
+
+```csharp
+public static Dictionary<string, object?> BuildSubchartValues(HelmChart subchart, Dictionary<string, object?> parentValues, string subchartName)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L357`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L357)
+
+Builds scoped values for a subchart. Extracts the subchart's portion from parent values and merges with the subchart's own defaults.
+
+**参数：**
+
+- `subchart`：Subchart whose values.yaml supplies the defaults.
+- `parentValues`：Parent chart's coalesced values.
+- `subchartName`：Key under which the subchart is scoped in parent values (dependency name or alias).
+
+```csharp
+public static string ToYaml(Dictionary<string, object?> values)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L386`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L386)
+
+Serializes a values map to YAML using Helm-compatible key ordering and quoting.
+
+## `HelmYaml`
 
 | 字段 | 值 |
 | --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | `src/HelmSharp.Chart/HelmYaml.cs` |
+| 源文件 | [`src/HelmSharp.Chart/HelmYaml.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmYaml.cs#L14) |
+
+```csharp
+public static class HelmYaml
+```
+
+YAML parse/serialize helpers tuned for Helm parity: go-yaml v3 scalar typing, merge keys, deterministic key ordering, and Go-style null marshaling.
 
 ### 方法
-- `Accepts(...)`
-- `DeserializeAny(...)`
-- `DeserializeDictionary(...)`
-- `GetString(...)`
-- `Normalize(...)`
-- `ReadYaml(...)`
-- `Serialize(...)`
-- `WriteYaml(...)`
+
+```csharp
+public static object? DeserializeAny(string yaml)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmYaml.cs#L54`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmYaml.cs#L54)
+
+Deserializes any YAML value (scalar, list, or mapping) into its native .NET type. Returns null for YAML null / ~, string for quoted scalars, bool/long/double for typed scalars. Used by --set value coercion to match Helm's YAML-based parsing.
+
+```csharp
+public static Dictionary<string, object?> DeserializeDictionary(string? yaml)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmYaml.cs#L24`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmYaml.cs#L24)
+
+Deserializes a YAML mapping into a case-insensitive dictionary. Returns an empty map for null, empty, or non-mapping documents.
+
+```csharp
+public static Dictionary<string, object?> DeserializeDictionary(string? yaml, StringComparer keyComparer)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmYaml.cs#L34`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmYaml.cs#L34)
+
+Deserializes a YAML mapping using the supplied key comparer for every mapping level.
+
+**参数：**
+
+- `yaml`：YAML document to parse.
+- `keyComparer`：Comparer used to identify mapping keys.
+
+**返回值：**An empty map for null, empty, or non-mapping documents.
+
+**异常：**
+
+- `System.ArgumentNullException`：keyComparer is null.
+
+```csharp
+public static string? GetString(IDictionary<string, object?> values, string key)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmYaml.cs#L284`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmYaml.cs#L284)
+
+Reads a mapping entry as a string; returns null when the key is absent.
+
+```csharp
+public static object? Normalize(object? value)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmYaml.cs#L292`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmYaml.cs#L292)
+
+Converts parser-shaped graphs (object-keyed dictionaries, nested lists) into the string-keyed dictionary / list shapes the rest of the library consumes.
+
+```csharp
+public static string Serialize(object? value)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmYaml.cs#L206`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmYaml.cs#L206)
+
+Serializes a value to YAML matching Helm/Go output shape: map keys sorted alphabetically, ambiguous strings quoted, and null emitted as null.
