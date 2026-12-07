@@ -22,4 +22,8 @@
     <ProjectReference Include="..\..\tools\HelmSharp.ApiIndex\HelmSharp.ApiIndex.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Snapshots\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
