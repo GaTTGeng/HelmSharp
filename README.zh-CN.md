@@ -11,7 +11,7 @@ HelmSharp 是一个面向 .NET 的托管 Helm 风格库，用于在不调用 `he
 
 项目仍在积极开发中。M1（Helm 模板对齐）、M2（Chart 打包和仓库对齐）、M3（发布生命周期对齐）以及 M4（Kubernetes 提交、等待和清理语义）均已通过聚焦测试用 Chart、受控 Kubernetes API 测试、一次性 kind 生命周期通道以及选定公开 Helm Chart 校验；后续里程碑将扩展 OCI 注册表、公共 SDK 加固以及 Sprig 与渲染兼容性覆盖。
 
-最新发布版本是 **2.0.1**。下文以及所链接指南中的 M2 Chart 分发、M3 发布生命周期以及 M4 Kubernetes 提交/等待/清理运行时能力已包含在 2.0.1 NuGet 包中。
+最新发布版本是 **2.1.0**。下文以及所链接指南中的 M2 Chart 分发、M3 发布生命周期以及 M4 Kubernetes 提交/等待/清理运行时能力已包含在 2.1.0 NuGet 包中。
 
 文档站点：[https://gattgeng.github.io/HelmSharp/](https://gattgeng.github.io/HelmSharp/)
 

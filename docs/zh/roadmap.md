@@ -8,7 +8,7 @@
 
 **M1：Helm 模板对齐** 已在 1.1.0 完成，**M2：Chart 打包和仓库对齐** 已在 1.2.0 完成，**M3：发布生命周期对齐** 已在 1.3.0 完成，**M4：Kubernetes 提交和等待语义** 运行时行为已在 2.0.0 发布，其兼容性契约、可编译 SDK 示例与 [Kind 生命周期测试通道](testing-kind-lifecycle.md) 已在 `master` 上验证。当前重点转向 OCI/来源证明、公共 SDK 加固，以及来自真实用户 Chart 的模板与 Sprig 兼容性扩展。
 
-最新发布版本是 2.0.1。M2 Chart 分发、M3 发布生命周期以及 M4 Kubernetes 提交/等待/清理运行时能力均已包含在 2.0.1 NuGet 包中。
+最新发布版本是 2.1.0。M2 Chart 分发、M3 发布生命周期以及 M4 Kubernetes 提交/等待/清理运行时能力均已包含在 2.1.0 NuGet 包中。
 
 当前渲染范围与 [Kubernetes 提交/等待/清理契约](helm-compatibility.md#kubernetes-提交与清理契约) 见 [兼容性页面](helm-compatibility.md)，M4 配置示例见 [配置等待、Job 与清理](examples/kubernetes-wait-and-cleanup.md)，M2 工作流见 [Chart 分发指南](guide/chart-distribution.md)；OCI、公共 SDK 加固和渲染对齐可继续跟踪 GitHub 上的后续 milestones。
 

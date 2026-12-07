@@ -5,8 +5,8 @@ Use this path for a preview endpoint, policy check, CI artifact, or GitOps gener
 ## 1. Install the renderer
 
 ```powershell
-dotnet add package HelmSharp.Chart --version 2.0.1
-dotnet add package HelmSharp.Engine --version 2.0.1
+dotnet add package HelmSharp.Chart --version 2.1.0
+dotnet add package HelmSharp.Engine --version 2.1.0
 ```
 
 The path passed to the loader must point at a chart directory containing `Chart.yaml`, or at a packaged chart archive.

@@ -3,7 +3,7 @@
 `HelmSharp.Registry` contains extension contracts for OCI registry work. Most applications should not install it directly; it is already referenced by the higher-level packages.
 
 ```powershell
-dotnet add package HelmSharp.Registry --version 2.0.1
+dotnet add package HelmSharp.Registry --version 2.1.0
 ```
 
 `OciRegistryClient` implements `IOciRegistryClient` for credential login/logout, validated OCI chart pulls (`PullAsync`), OCI chart uploads (`PushAsync` / `PushChartAsync`), and scoped OCI tag listing (`ListTagsAsync`). Check the [compatibility boundary](../helm-compatibility.md) and the [generated Registry API](../api/generated/registry.md) before building an integration.

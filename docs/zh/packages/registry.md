@@ -3,7 +3,7 @@
 `HelmSharp.Registry` 提供 OCI registry 工作的扩展契约。大多数应用无需直接安装；高层包已经引用它。
 
 ```powershell
-dotnet add package HelmSharp.Registry --version 2.0.1
+dotnet add package HelmSharp.Registry --version 2.1.0
 ```
 
 `OciRegistryClient` 实现了 `IOciRegistryClient`，提供凭据登录/登出、经过校验的 OCI Chart 拉取（`PullAsync`）、OCI Chart 推送（`PushAsync` / `PushChartAsync`）以及作用域限定的 OCI 标签列举（`ListTagsAsync`）。在实现集成前，查看[兼容性边界](../helm-compatibility.md)和[生成的 Registry API](../api/generated/registry.md)。

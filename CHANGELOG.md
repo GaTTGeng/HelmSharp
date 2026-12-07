@@ -6,6 +6,8 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-07
+
 ### Added
 
 - Render the Roslyn public-symbol inventory (`tools/HelmSharp.ApiIndex`) into deterministic bilingual public API index Markdown pages with full C# signatures, GitHub source line anchors, and available XML documentation without inventing absent docs, switch `docs/scripts/generate-api-reference.ps1` to the semantic generator (removing the regex parser), and add golden snapshot and real-project rendering tests (#307).
@@ -17,7 +19,6 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add cancellable OCI registry HTTP and authentication transport (`OciRegistryTransport`, `OciRegistryTransportOptions`, `OciRegistryRequest`, `OciRegistryResponse`, `OciRegistryException`) with Bearer/Basic challenge handling, cross-host redirect credential isolation, TLS/custom CA/mTLS/proxy policy, response byte limits, and redacted error translation (#320).
 - Add OS-backed secure registry credential storage (`SecureRegistryCredentialStore`), in-memory storage (`InMemoryRegistryCredentialStore`), and fail-closed fallback with explicit insecure opt-in (#317).
 - Support post-rendering templates, hooks, and release manifests for template and install/upgrade operations (#401).
-
 - Resolve registry credentials by source priority and normalized host and port (#316).
 - Define the 2.x compatibility, deprecation, and release interoperability policy (#292).
 - Add bounded Helm OCI manifest and content validation groundwork for registry pulls (#321).
@@ -345,7 +346,8 @@ This was achieved by fixing two parser bugs that blocked full-chart rendering (#
 - Open source project documentation.
 - GitHub Actions workflows for CI and NuGet release publishing.
 
-[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.1...HEAD
+[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.1.0...HEAD
+[2.1.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.1...2.1.0
 [2.0.1]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.0...2.0.1
 [2.0.0]: https://github.com/GaTTGeng/HelmSharp/compare/1.3.2...2.0.0
 [1.3.2]: https://github.com/GaTTGeng/HelmSharp/compare/1.3.1...1.3.2

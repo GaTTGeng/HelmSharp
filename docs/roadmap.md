@@ -8,7 +8,7 @@ GitHub milestones remain the source of truth for issue-level scope.
 
 **M1: Helm Template Parity** is complete in 1.1.0, **M2: Chart Packaging and Repository Parity** is complete in 1.2.0, **M3: Release Lifecycle Parity** is complete in 1.3.0, and **M4: Kubernetes Apply and Wait Semantics** runtime behavior shipped in 2.0.0 with its compatibility contract, compiled SDK example, and [kind lifecycle test lane](testing-kind-lifecycle.md) verified on `master`. Active work focuses on OCI/provenance, public SDK hardening, and template/Sprig compatibility expansion from real user charts.
 
-The latest published version is 2.0.1. M2 chart-distribution, M3 release-lifecycle, and M4 Kubernetes apply/wait/cleanup runtime capabilities are available from the 2.0.1 NuGet packages.
+The latest published version is 2.1.0. M2 chart-distribution, M3 release-lifecycle, and M4 Kubernetes apply/wait/cleanup runtime capabilities are available from the 2.1.0 NuGet packages.
 
 Review the [compatibility page](helm-compatibility.md) for current rendering and [Kubernetes apply/wait/cleanup contracts](helm-compatibility.md#kubernetes-apply-and-cleanup-contract), the [wait, Job, and cleanup example](examples/kubernetes-wait-and-cleanup.md) for M4 configuration, the [chart distribution guide](guide/chart-distribution.md) for M2 workflows, or follow the remaining milestones on GitHub for OCI, public SDK hardening, and renderer parity.
 

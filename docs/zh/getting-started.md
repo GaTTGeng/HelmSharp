@@ -7,8 +7,8 @@
 ```powershell
 dotnet new console --name RenderChart
 cd RenderChart
-dotnet add package HelmSharp.Chart --version 2.0.1
-dotnet add package HelmSharp.Engine --version 2.0.1
+dotnet add package HelmSharp.Chart --version 2.1.0
+dotnet add package HelmSharp.Engine --version 2.1.0
 ```
 
 ## 渲染 Chart 目录
