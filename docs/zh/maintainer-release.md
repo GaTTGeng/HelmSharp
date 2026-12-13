@@ -2,6 +2,8 @@
 
 本仓库通过 GitHub Actions 的 NuGet 可信发布（Trusted Publishing）发布 NuGet 包。正常发布不需要、也不应在 GitHub secrets 中创建长期 NuGet API key。
 
+不对外发布的交接演练见[后备维护者交接清单](./backup-maintainer.md)。演练无需发布权限。
+
 ## 一次性 NuGet.org 设置
 
 在 NuGet.org 为本仓库创建可信发布策略（trusted publishing policy）：

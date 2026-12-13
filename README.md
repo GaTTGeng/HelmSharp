@@ -202,7 +202,7 @@ NuGet.org publishing is handled by maintainers through the release workflow.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development steps and [project governance](docs/governance.md) for review, release and maintainer responsibilities.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development steps and [project governance](docs/governance.md) for review, release and maintainer responsibilities. The [backup maintainer checklist](docs/backup-maintainer.md) covers handoff drills and periodic reviews.
 
 ## Security
 

@@ -1,6 +1,6 @@
 # 发布与安全职责的连续性
 
-[English](../maintainer-continuity.md) · [项目决策权限](./governance.md)
+[English](../maintainer-continuity.md) · [项目决策权限](./governance.md) · [后备维护者交接清单](./backup-maintainer.md)
 
 ## 当前风险与复查日期
 

@@ -2,6 +2,8 @@
 
 This repository publishes NuGet packages with NuGet Trusted Publishing from GitHub Actions. Do not create or store a long-lived NuGet API key in GitHub secrets for normal releases.
 
+For a non-publishing handoff exercise, use the [backup maintainer checklist](./backup-maintainer.md). It requires no release access.
+
 ## One-time NuGet.org setup
 
 Create a trusted publishing policy on NuGet.org for this repository:

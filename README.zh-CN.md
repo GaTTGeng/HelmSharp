@@ -202,7 +202,7 @@ NuGet.org 发布由维护者通过发布工作流处理。
 
 ## 贡献
 
-开发步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)，评审、发布和维护者职责见[项目治理](docs/zh/governance.md)。
+开发步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)，评审、发布和维护者职责见[项目治理](docs/zh/governance.md)。交接演练与定期复查见[后备维护者交接清单](docs/zh/backup-maintainer.md)。
 
 ## 安全问题
 
