@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Unicode;
 
 // Feature folders share the stable HelmSharp.Engine namespace.
 // ReSharper disable once CheckNamespace
@@ -13,6 +14,7 @@ internal static class UrlFunctions
 
     public static object Parse(object? value)
     {
+        if (value is UrlByteString raw) value = raw.ToString();
         if (value is not string input)
             throw new InvalidOperationException("urlParse requires a string");
 
@@ -77,12 +79,7 @@ internal static class UrlFunctions
             var host = at < 0 ? authority : authority[(at + 1)..];
             if (at >= 0)
                 result["userinfo"] = NormalizeUserinfo(authority[..at]);
-            host = ParseHost(host);
-            result["host"] = host;
-            var colon = host.LastIndexOf(':');
-            var hostname = colon >= 0 && IsPort(host[colon..]) ? host[..colon] : host;
-            if (hostname.StartsWith('[') && hostname.EndsWith(']')) hostname = hostname[1..^1];
-            result["hostname"] = hostname;
+            (result["host"], result["hostname"]) = ParseHost(host);
         }
         result["path"] = Unescape(rest);
         result["fragment"] = Unescape(fragment);
@@ -93,18 +90,24 @@ internal static class UrlFunctions
     {
         if (value is not IDictionary<string, object?> dict)
             throw new InvalidOperationException("urlJoin requires a dictionary");
-        string Get(string key)
+        string Get(string key, EscapeMode? mode = null)
         {
             if (!dict.TryGetValue(key, out var item)) return "";
-            return item as string ?? throw new InvalidOperationException($"unable to parse {key} key, must be of type string");
+            if (item is UrlByteString raw)
+                return mode.HasValue ? Escape(raw.Bytes, mode.Value) : raw.ToString();
+            if (item is not string text)
+                throw new InvalidOperationException($"unable to parse {key} key, must be of type string");
+            // Go preserves the request-target asterisk as a complete path.
+            if (mode is null || (mode == EscapeMode.Path && text == "*")) return text;
+            return Escape(Encoding.UTF8.GetBytes(text), mode.Value);
         }
 
         var scheme = Get("scheme");
-        var host = Get("host");
-        var path = Get("path");
+        var host = Get("host", EscapeMode.Host);
+        var path = Get("path", EscapeMode.Path);
         var query = Get("query");
         var opaque = Get("opaque");
-        var fragment = Get("fragment");
+        var fragment = Get("fragment", EscapeMode.Fragment);
         var userinfo = Get("userinfo");
         var normalizedUserinfo = "";
         if (userinfo.Length > 0)
@@ -127,20 +130,18 @@ internal static class UrlFunctions
             {
                 result.Append("//");
                 if (normalizedUserinfo.Length > 0) result.Append(normalizedUserinfo).Append('@');
-                result.Append(Escape(host, EscapeMode.Host));
+                result.Append(host);
             }
-            // Go preserves the request-target asterisk as a complete path.
-            var escapedPath = path == "*" ? "*" : Escape(path, EscapeMode.Path);
-            if (host.Length > 0 && escapedPath.Length > 0 && escapedPath[0] != '/') result.Append('/');
-            if (result.Length == 0 && escapedPath.Split('/')[0].Contains(':')) result.Append("./");
-            result.Append(escapedPath);
+            if (host.Length > 0 && path.Length > 0 && path[0] != '/') result.Append('/');
+            if (result.Length == 0 && path.Split('/')[0].Contains(':')) result.Append("./");
+            result.Append(path);
         }
         if (query.Length > 0) result.Append('?').Append(query);
-        if (fragment.Length > 0) result.Append('#').Append(Escape(fragment, EscapeMode.Fragment));
+        if (fragment.Length > 0) result.Append('#').Append(fragment);
         return result.ToString();
     }
 
-    private static string ParseHost(string host)
+    private static (object Host, object Hostname) ParseHost(string host)
     {
         var open = host.LastIndexOf('[');
         if (open >= 0)
@@ -154,15 +155,16 @@ internal static class UrlFunctions
             // Go uses different escape restrictions for the address and its zone.
             ValidateHost(zone < 0 ? encodedAddress : encodedAddress[..zone], isZone: false);
             if (zone >= 0) ValidateHost(encodedAddress[zone..], isZone: true);
-            var address = Unescape(encodedAddress);
-            if (!IPAddress.TryParse(address, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+            if (Unescape(encodedAddress) is not string address ||
+                !IPAddress.TryParse(address, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
                 throw new FormatException("invalid IP-literal");
-            return "[" + address + "]" + host[(close + 1)..];
+            return ("[" + address + "]" + host[(close + 1)..], address);
         }
         var colon = host.LastIndexOf(':');
         if (colon >= 0 && !IsPort(host[colon..])) throw new FormatException("invalid port after host");
         ValidateHost(host, isZone: false);
-        return Unescape(host);
+        var decoded = Unescape(host);
+        return (decoded, colon < 0 ? decoded : Unescape(host[..colon]));
     }
 
     private static void ValidateHost(string host, bool isZone)
@@ -191,26 +193,42 @@ internal static class UrlFunctions
         if (input.Any(c => !char.IsAsciiLetterOrDigit(c) && !"-._:~!$&'()*+,;=%@".Contains(c)))
             throw new FormatException("net/url: invalid userinfo");
         var colon = input.IndexOf(':');
-        if (colon < 0) return Escape(Unescape(input), EscapeMode.User);
-        return Escape(Unescape(input[..colon]), EscapeMode.User) + ":" + Escape(Unescape(input[(colon + 1)..]), EscapeMode.User);
+        if (colon < 0) return Escape(UnescapeBytes(input), EscapeMode.User);
+        return Escape(UnescapeBytes(input[..colon]), EscapeMode.User) + ":" + Escape(UnescapeBytes(input[(colon + 1)..]), EscapeMode.User);
     }
 
-    private static string Unescape(string input)
+    // Decode percent triplets before interpreting UTF-8. A literal %25FF and
+    // an invalid byte %FF must remain distinct, including in copied dictionaries.
+    private static object Unescape(string input)
     {
-        for (var i = 0; i < input.Length; i++)
-        {
-            if (input[i] != '%') continue;
-            if (i + 2 >= input.Length || !Uri.IsHexDigit(input[i + 1]) || !Uri.IsHexDigit(input[i + 2]))
-                throw new FormatException("invalid URL escape");
-            i += 2;
-        }
-        return Uri.UnescapeDataString(input);
+        if (!input.Contains('%')) return input;
+        var bytes = UnescapeBytes(input);
+        return Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes) : new UrlByteString(bytes);
     }
 
-    private static string Escape(string input, EscapeMode mode)
+    private static byte[] UnescapeBytes(string input)
+    {
+        var bytes = Encoding.UTF8.GetBytes(input);
+        var length = 0;
+        for (var i = 0; i < bytes.Length; i++)
+        {
+            var b = bytes[i];
+            if (b == '%')
+            {
+                if (i + 2 >= bytes.Length || !Uri.IsHexDigit((char)bytes[i + 1]) || !Uri.IsHexDigit((char)bytes[i + 2]))
+                    throw new FormatException("invalid URL escape");
+                b = (byte)((Uri.FromHex((char)bytes[i + 1]) << 4) | Uri.FromHex((char)bytes[i + 2]));
+                i += 2;
+            }
+            bytes[length++] = b;
+        }
+        return length == bytes.Length ? bytes : bytes[..length];
+    }
+
+    private static string Escape(ReadOnlySpan<byte> input, EscapeMode mode)
     {
         var result = new StringBuilder();
-        foreach (var b in Encoding.UTF8.GetBytes(input))
+        foreach (var b in input)
         {
             if (Allowed(b, mode)) result.Append((char)b);
             else result.Append('%').Append(b.ToString("X2"));

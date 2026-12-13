@@ -15,7 +15,9 @@ internal static class EncodingHelpers
     /// <see cref="byte"/> arrays are encoded directly without re-encoding.
     /// </summary>
     public static string Base64Encode(object? value)
-        => Convert.ToBase64String(value as byte[] ?? Encoding.UTF8.GetBytes(TypeConverters.ToTemplateString(value)));
+        => value is UrlByteString raw
+            ? Convert.ToBase64String(raw.Bytes)
+            : Convert.ToBase64String(value as byte[] ?? Encoding.UTF8.GetBytes(TypeConverters.ToTemplateString(value)));
 
     /// <summary>Sprig <c>sha1sum</c>: lowercase hex SHA-1 of the UTF-8 bytes.</summary>
     public static string Sha1Sum(string value)

@@ -12,7 +12,9 @@ internal static class StringHelpers
 {
     /// <summary>Sprig <c>quote</c>: wraps the value in double quotes with backslash escaping.</summary>
     public static string Quote(object? value)
-        => "\"" + EscapeQuotedString(TypeConverters.ToTemplateString(value)) + "\"";
+        => value is UrlByteString raw
+            ? raw.Quote()
+            : "\"" + EscapeQuotedString(TypeConverters.ToTemplateString(value)) + "\"";
 
     /// <summary>Escapes backslashes and control characters for a double-quoted Go string literal.</summary>
     private static string EscapeQuotedString(string value)

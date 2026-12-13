@@ -11,6 +11,10 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add `HelmValuesOptions` and an additive `HelmValues.BuildAsync` overload with per-call snapshots, validated override paths and source-specific errors. Both existing overloads and their merge behavior remain supported (#304).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 
+### Fixed
+
+- Preserve percent-encoded non-UTF-8 bytes through `urlParse`, field quoting and `urlJoin`. Bare fields still render as text with `%HH` escapes for invalid bytes (#390).
+
 ## [2.1.0] - 2026-12-07
 
 ### Added

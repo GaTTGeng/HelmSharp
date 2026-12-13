@@ -223,6 +223,7 @@ internal static class CoreFunctions
         var b = eval.EvaluateToken(tokens.ElementAtOrDefault(pipelineValue != null ? 1 : 2), context);
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;
+        if (a is UrlByteString || b is UrlByteString) return TypeFunctions.DeepEquals(a, b);
         if (a.GetType() == b.GetType())
         {
             if (a is long la && b is long lb) return la == lb;
