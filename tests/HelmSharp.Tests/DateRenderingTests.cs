@@ -20,19 +20,37 @@ public sealed class DateRenderingTests
         => Assert.Contains("value: " + expected + "\n", Render(expression));
 
     [Theory]
-    [InlineData(7, "EST", 1719853200L, "2024-07-01 13:00:00 -0400 EDT")]
-    [InlineData(1, "EDT", 1704124800L, "2024-01-01 11:00:00 -0500 EST")]
-    [InlineData(7, "EDT", 1719849600L, "2024-07-01 12:00:00 -0400 EDT")]
-    [InlineData(7, "XYZ", 1719835200L, "2024-07-01 12:00:00 +0000 XYZ")]
-    public void NamedZonesUseTheLocalRulesAcrossSeasons(int month, string zone, long seconds, string display)
+    [InlineData("America/New_York", 7, "EST", 1719853200L, "2024-07-01 13:00:00 -0400 EDT")]
+    [InlineData("America/New_York", 1, "EDT", 1704124800L, "2024-01-01 11:00:00 -0500 EST")]
+    [InlineData("America/New_York", 7, "EDT", 1719849600L, "2024-07-01 12:00:00 -0400 EDT")]
+    [InlineData("America/New_York", 7, "XYZ", 1719835200L, "2024-07-01 12:00:00 +0000 XYZ")]
+    [InlineData("Europe/Berlin", 1, "CET", 1704106800L, "2024-01-01 12:00:00 +0100 CET")]
+    [InlineData("Europe/Berlin", 7, "CEST", 1719828000L, "2024-07-01 12:00:00 +0200 CEST")]
+    [InlineData("Europe/Berlin", 7, "CET", 1719831600L, "2024-07-01 13:00:00 +0200 CEST")]
+    [InlineData("Europe/Berlin", 1, "CEST", 1704103200L, "2024-01-01 11:00:00 +0100 CET")]
+    [InlineData("Europe/Berlin", 1, "EST", 1704110400L, "2024-01-01 12:00:00 +0000 EST")]
+    public void NamedZonesUseTheLocalRulesAcrossSeasons(string id, int month, string zone, long seconds, string display)
     {
-        // Helm v4.2.2 with TZ=America/New_York. Don't change the test process's zone.
-        var eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        // Helm v4.2.2 with TZ set to each ID. Don't change the test process's zone.
+        var local = TimeZoneInfo.FindSystemTimeZoneById(id);
         var noon = new DateTime(2024, month, 1, 12, 0, 0);
-        var parsed = TemplateDate.FromClock(noon, 2024, 0, null, zone, eastern);
+        var parsed = TemplateDate.FromClock(noon, 2024, 0, null, zone, local);
 
         Assert.Equal(seconds, parsed.UnixSeconds);
         Assert.Equal(display, parsed.ToString());
+    }
+
+    [Fact]
+    public void UnmappedZoneDoesNotInferAnAbbreviationFromItsDisplayName()
+    {
+        var local = TimeZoneInfo.CreateCustomTimeZone("Example/Unmapped", TimeSpan.FromHours(1),
+            "Central European Standard Time", "Central European Standard Time");
+        var noon = new DateTime(2024, 1, 1, 12, 0, 0);
+        var implied = TemplateDate.FromClock(noon, 2024, 0, null, null, local);
+        var unknown = TemplateDate.FromClock(noon, 2024, 0, null, "CEST", local);
+
+        Assert.Equal("2024-01-01 12:00:00 +0100 +0100", implied.ToString());
+        Assert.Equal("2024-01-01 12:00:00 +0000 CEST", unknown.ToString());
     }
 
     [Theory]

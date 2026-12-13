@@ -52,10 +52,31 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
 
     private static string ZoneLabel(TimeZoneInfo info, bool daylight, TimeSpan offset)
     {
-        if (info == TimeZoneInfo.Utc || info.Id is "UTC" or "Etc/UTC") return "UTC";
-        var name = daylight ? info.DaylightName : info.StandardName;
-        var initials = string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w[0]));
-        return initials.Length is >= 3 and <= 5 ? initials : NumericOffset(offset, "-0700");
+        // TimeZoneInfo exposes display names, not IANA abbreviations. For example,
+        // both Central European Standard Time and Central European Summer Time
+        // have the initials CEST. Only name verified modern zones; the host
+        // supplies offsets and transitions, not a historical abbreviation table.
+        var id = info.Id;
+        if (!info.HasIanaId && TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana)) id = iana;
+        return id switch
+        {
+            "UTC" or "Etc/UTC" => "UTC",
+            "GMT" or "Etc/GMT" => "GMT",
+            "Europe/Berlin" or "Europe/Paris" or "Europe/Amsterdam" or "Europe/Rome" or
+            "Europe/Vienna" or "Europe/Zurich" or "Europe/Madrid" or "Europe/Warsaw" or
+            "Europe/Budapest" or "Europe/Prague" or "Europe/Stockholm" or "Europe/Brussels" or
+            "Europe/Copenhagen" or "Europe/Oslo" => daylight ? "CEST" : "CET",
+            "Europe/London" => daylight ? "BST" : "GMT",
+            "America/New_York" or "America/Toronto" or "America/Detroit" => daylight ? "EDT" : "EST",
+            "America/Chicago" or "America/Winnipeg" or "Asia/Shanghai" => daylight ? "CDT" : "CST",
+            "America/Denver" or "America/Edmonton" => daylight ? "MDT" : "MST",
+            "America/Los_Angeles" or "America/Vancouver" => daylight ? "PDT" : "PST",
+            "Australia/Sydney" or "Australia/Melbourne" => daylight ? "AEDT" : "AEST",
+            "Asia/Tokyo" when !daylight => "JST",
+            "Asia/Kolkata" when !daylight => "IST",
+            "Asia/Hong_Kong" when !daylight => "HKT",
+            _ => NumericOffset(offset, "-0700")
+        };
     }
 
     internal static string HtmlDate(object? value, string zone)
