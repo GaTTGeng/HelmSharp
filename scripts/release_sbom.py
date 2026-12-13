@@ -47,12 +47,22 @@ def validator(path):
     return Draft7Validator(schema, registry=Registry())
 
 
-def read_package(path, name, version, frameworks):
+def read_package(path, name, version, frameworks, *, symbols=False):
     with ZipFile(path) as package:
         files = package.namelist()
-        assemblies = [entry for entry in files if entry.startswith("lib/") and entry.endswith("/" + name + ".dll")]
-        require(sorted(assemblies) == sorted(f"lib/{tf}/{name}.dll" for tf in frameworks),
-                "Target assemblies do not match restore.")
+        require(len({entry.casefold() for entry in files}) == len(files), "Duplicate package entry.")
+        if symbols:
+            expected = {f"lib/{tf}/{name}.pdb" for tf in frameworks}
+            require({entry for entry in files if entry.startswith("lib/")} == expected,
+                    "Symbol targets do not match restore.")
+            for entry in expected:
+                with package.open(entry) as stream:
+                    require(stream.read(4) == b"BSJB", "Expected portable debug metadata.")
+        else:
+            assemblies = [entry for entry in files if entry.startswith("lib/") and entry.endswith("/" + name + ".dll")]
+            require(sorted(assemblies) == sorted(f"lib/{tf}/{name}.dll" for tf in frameworks)
+                    and all(package.getinfo(entry).file_size for entry in assemblies),
+                    "Target assemblies do not match restore.")
         specs = [entry for entry in files if entry.lower().endswith(".nuspec")]
         require(specs == [name + ".nuspec"], "Missing or ambiguous package manifest.")
         root = ElementTree.fromstring(package.read(specs[0]))
@@ -63,6 +73,10 @@ def read_package(path, name, version, frameworks):
         package_version, = metadata.findall("{*}version")
         require(package_id.text == name and package_version.text == version,
                 "Packed identity does not match the release.")
+        if symbols:
+            types, = metadata.findall("{*}packageTypes")
+            require([t.get("name") for t in types.findall("{*}packageType")] == ["SymbolsPackage"],
+                    "Expected a NuGet symbol package.")
         dependencies, = metadata.findall("{*}dependencies")
         groups = {}
         for group in dependencies:
@@ -174,7 +188,7 @@ def document(root, target, graph):
     }
 
 
-def inventory(src, packages, release, schema):
+def inventory(src, packages, release, schema, *, check_symbols=False):
     require(VERSION.fullmatch(release), "Expected a normalized release version.")
     projects = sorted(src.glob("HelmSharp.*/*.csproj"))
     require(projects, "No release projects found.")
@@ -193,6 +207,9 @@ def inventory(src, packages, release, schema):
                 and all(FRAMEWORK.fullmatch(tf) for tf in targets), "Unexpected restore targets.")
         assets[name] = data
         manifests[name] = read_package(packages / f"{name}.{release}.nupkg", name, release, targets)
+        if check_symbols:
+            symbols = read_package(packages / f"{name}.{release}.snupkg", name, release, targets, symbols=True)
+            require(symbols == manifests[name], "Package and symbol dependency groups differ.")
 
     expected = {f"{name}.{release}.nupkg" for name in assets}
     require({p.name for p in packages.iterdir() if p.suffix.lower() == ".nupkg"} == expected,
