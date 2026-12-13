@@ -102,6 +102,22 @@ On the development branch (not in `2.1.0`), use `HelmClient.UpgradeInstallResult
 - Dependency status and warnings are separate. `IncludeDiagnostics = false` suppresses `dependency.attention`. With no declarations, list, update and build succeed with `dependency.none` and no archive or lock commit. Build validates `Chart.lock` first and never rewrites it. Build and update distinguish observed versions from locked constraints and report written, retained and deleted archives by final path. Update also reports whether it rewrote the lock.
 - Authorize payloads separately. Do not log a whole result containing paths. `ClusterMutation.None` rules out Kubernetes writes, not local or registry effects. Caller cancellation throws. After cancellation or failure, check the destination before retrying.
 
+## Read-only repository queries {#typed-repository-queries}
+
+`HelmRepositoryQueries` is on the development branch, not in `2.1.0`. Use `new HelmRepositoryQueries()` for Helm locations or supply an application-controlled configuration file path and index cache directory. If the file is absent, the cache can supply a legacy `repositories.json`. Specifying just a configuration file disables fallback to the ambient catalog. Never take those paths from an HTTP request.
+
+**HTTP endpoint.** Authorize the caller for this catalog first. Use `RepoListResultAsync` to read names and HTTP(S) origins, then return only the required fields. An origin contains the scheme, host and non-default port, not a fetch URL. Unavailable origins are null. Check `repository.omitted` when names or origins were omitted.
+
+<<< @/snippets/HelmSharp.DocsSnippets/RepositoryQueryExamples.cs#http{csharp}
+
+**Release service.** `SearchRepoResultAsync` matches chart names or descriptions against cached indexes and selects stable versions. Partial cache availability produces `repository.cache_skipped`; no readable indexes or no usable repositories is an error. This example requires an exact match and no warnings. Stop the release if no version was confirmed.
+
+<<< @/snippets/HelmSharp.DocsSnippets/RepositoryQueryExamples.cs#release{csharp}
+
+Only `SearchHubResultAsync` contacts a service. It returns up to twenty package names, versions and optional repository names in service order. HTTP 401 and 403 yield `hub.denied`. A known HTTP timeout yields `operation.timeout`. Query identities allow letters, digits and `._-+`. `VersionResultAsync` returns the HelmSharp product version. Caller cancellation throws.
+
+Direct URL searches write an index, so typed search rejects any explicit `repoUrl`. Keep using the command API for that mode, repository changes, index generation, refresh, registry login/logout and environment display.
+
 ## Request only the operations you use
 
 The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.

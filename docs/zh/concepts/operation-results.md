@@ -2,7 +2,7 @@
 
 [English](../../concepts/operation-results.md) · [现有 Action API](../../api/generated/action.md) · [兼容性策略](../../versioning.md)
 
-**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)、[类型化发布测试](../packages/action.md#typed-release-tests)、[类型化 Chart 分发](../packages/action.md#typed-distribution)和[类型化安装与升级](../packages/action.md#typed-deployment)，其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
+**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)、[类型化发布测试](../packages/action.md#typed-release-tests)、[类型化 Chart 分发](../packages/action.md#typed-distribution)和[类型化安装与升级](../packages/action.md#typed-deployment)。另有四个[只读仓库查询入口](../packages/action.md#typed-repository-queries)。其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
 
 命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 操作标识使用 `IHelmClient` 方法的完整名称。级别、类别和消息取自以下代码目录，不接受调用方提供的任意文本：
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `repository.omitted`, `repository.cache_skipped`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `repository.unconfigured`, `repository.invalid`, `repository.cache_unavailable`, `hub.denied`, `hub.unavailable`, `hub.invalid_response`, `test.failed`, `operation.io`, `operation.timeout`
 
-可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ChartPath`、`ChartReference`、`Remote`、`SkipSchemaValidation`、`ReleaseName`、`Namespace`、`Selector`、`OutputDir`、`ServerSideApply`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。安装与升级还可标明以下字段名称，不包含值：`DryRunRevision`、`Force`、`Devel`、`GenerateName`、`NameTemplate`、`TakeOwnership`、`RollbackOnFailure`、`RenderSubchartNotes`、`HideSecret`、`CaFile`、`CertFile`、`KeyFile`、`InsecureSkipTlsVerify`、`Username`、`Password`、`RepoUrl`、`PassCredentials`、`PlainHttp`、`Keyring`、`Verify`、`DisableOpenApiValidation`、`EnableDns`、`DependencyUpdate`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
+可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ChartPath`、`ChartReference`、`Remote`、`Keyword`、`RepoUrl`、`SkipSchemaValidation`、`ReleaseName`、`Namespace`、`Selector`、`OutputDir`、`ServerSideApply`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。安装与升级还可标明以下字段名称，不包含值：`DryRunRevision`、`Force`、`Devel`、`GenerateName`、`NameTemplate`、`TakeOwnership`、`RollbackOnFailure`、`RenderSubchartNotes`、`HideSecret`、`CaFile`、`CertFile`、`KeyFile`、`InsecureSkipTlsVerify`、`Username`、`Password`、`PassCredentials`、`PlainHttp`、`Keyring`、`Verify`、`DisableOpenApiValidation`、`EnableDns`、`DependencyUpdate`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
 
 ## 操作映射
 
@@ -116,19 +116,21 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 ### 仓库、搜索与元数据
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+开发分支的 [`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) 已实现第 29、35（仅本地缓存）、34 和 51 行。其余行不属于本次只读查询。
+
+| # | 成员 | 命令 | 已实现或拟议的载荷 | 语义 |
 | ---: | --- | --- | --- | --- |
 | 26 | `RepoAddAsync` | C | `RepositoryChange` | 仓库名称及添加结果，不含凭据。 |
 | 30 | `RepoRemoveAsync` | C | `RepositoryChange` | 仓库名称及移除结果。 |
-| 29 | `RepoListAsync` | C | `RepositorySummary[]` | 已配置的名称和脱敏后的端点。 |
+| 29 | `RepoListAsync` | C | `IReadOnlyList<HelmRepositorySummary>` | 已配置的名称和脱敏后的端点。 |
 | 27 | `RepoIndexAsync(HelmRepoIndexRequest)` | C | `RepositoryIndex` | 写入的索引路径及是否请求合并。 |
 | 28 | `RepoIndexAsync(string)` | C | `RepositoryIndex` | 以目录及可选 URL 生成索引，结果同上。 |
 | 31 | `RepoUpdateAsync` | C | `RepositoryRefresh` | 逐仓库结果及计数，而非仅有批次退出码。 |
-| 35 | `SearchRepoAsync` | C | `RepositoryMatch[]` | 仓库以及匹配的 Chart 标识和版本。 |
-| 34 | `SearchHubAsync` | C | `HubMatch[]` | 从服务响应取得包摘要，不解析命令输出的 JSON。 |
+| 35 | `SearchRepoAsync` | C | `IReadOnlyList<HelmRepositoryMatch>` | 仓库以及匹配的 Chart 标识和版本。 |
+| 34 | `SearchHubAsync` | C | `IReadOnlyList<HelmHubMatch>` | 从服务响应取得包摘要，不解析命令输出的 JSON。 |
 | 24 | `RegistryLoginAsync` | C | `CredentialChange` | 规范化主机名与存储结果，不含凭据内容。 |
 | 25 | `RegistryLogoutAsync` | C | `CredentialChange` | 规范化主机名与删除结果，包括原本不存在的情况。 |
-| 51 | `VersionAsync` | C | `ProductVersion` | HelmSharp 产品版本，并非 Helm CLI 版本。 |
+| 51 | `VersionAsync` | C | `HelmProductVersion` | HelmSharp 产品版本，并非 Helm CLI 版本。 |
 | 9 | `EnvAsync` | C | Command adapter | 仅用于显示环境；不得把路径复制进诊断。 |
 
 查询时，修订号 0 表示已存储的最高修订，不一定处于已部署状态；回滚时，0 表示先前未卸载的修订。指定发布或修订不存在是错误，缺少说明或 hook 列表为空则不是。较早记录的计算值可按需重建。发布类结果应一并保留发布名称、命名空间和解析后的修订号。

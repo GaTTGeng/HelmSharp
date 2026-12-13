@@ -6,7 +6,7 @@ namespace HelmSharp.Action;
 /// <summary>Cache only the product version. Read Helm settings anew on every call.</summary>
 internal sealed class EnvironmentOperation(Func<string, string?> readVariable)
 {
-    private static readonly string ProductVersion =
+    internal static readonly string ProductVersion =
         typeof(EnvironmentOperation).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
     public static EnvironmentOperation Process { get; } = new(Environment.GetEnvironmentVariable);

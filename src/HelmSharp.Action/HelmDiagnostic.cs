@@ -53,6 +53,14 @@ public sealed class HelmDiagnostic
             "lint.no_templates" => (HelmDiagnosticSeverity.Warning, "Chart", "The chart has no templates."),
             "lint.empty_manifest" => (HelmDiagnosticSeverity.Warning, "Render", "The rendered manifest is empty."),
             "lint.unclosed_expression" => (HelmDiagnosticSeverity.Warning, "Render", "A template expression is not closed."),
+            "repository.omitted" => (HelmDiagnosticSeverity.Warning, "Repository", "Some repository data was omitted."),
+            "repository.cache_skipped" => (HelmDiagnosticSeverity.Warning, "Repository", "Some cached indexes could not be read."),
+            "repository.unconfigured" => (HelmDiagnosticSeverity.Error, "Repository", "No usable repositories are configured."),
+            "repository.invalid" => (HelmDiagnosticSeverity.Error, "Repository", "The repository configuration is invalid."),
+            "repository.cache_unavailable" => (HelmDiagnosticSeverity.Error, "Repository", "No cached indexes could be read."),
+            "hub.denied" => (HelmDiagnosticSeverity.Error, "Hub", "The package search request was denied."),
+            "hub.unavailable" => (HelmDiagnosticSeverity.Error, "Hub", "The package search service is unavailable."),
+            "hub.invalid_response" => (HelmDiagnosticSeverity.Error, "Hub", "The package search response is invalid."),
             "repository.refresh_failed" => (HelmDiagnosticSeverity.Warning, "Repository", "A repository could not be refreshed."),
             "validation.invalid_option" => (HelmDiagnosticSeverity.Error, "Validation", "A request option is invalid."),
             "validation.unsupported" => (HelmDiagnosticSeverity.Error, "Validation", "An option is not supported."),
@@ -114,7 +122,7 @@ public sealed class HelmDiagnostic
     private static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
     {
         nameof(HelmPackageRequest.ChartPath), nameof(HelmPackageRequest.SkipSchemaValidation),
-        "ChartReference", "Remote",
+        "ChartReference", "Remote", "Keyword",
         nameof(HelmTemplateRequest.OutputDir),
         nameof(HelmUpgradeInstallRequest.DryRunRevision), nameof(HelmUpgradeInstallRequest.Force),
         nameof(HelmUpgradeInstallRequest.Devel), nameof(HelmUpgradeInstallRequest.GenerateName),
