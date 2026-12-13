@@ -2,17 +2,42 @@
 
 [English](../../concepts/operation-results.md) · [现有 Action API](../../api/generated/action.md) · [兼容性策略](../../versioning.md)
 
-**这是 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 的设计，不是已发布的 API。** 命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
+**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。下文各操作专用的结果值与方法仍是设计方案，`IHelmClient` 和 `CommandResult` 未变更。
+
+命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
 
 ## 决策
 
 一次执行产生领域数据和执行证据，应用程序读取类型化结果，现有命令接口继续按原格式输出。不得解析标准输出、标准错误或进度消息来还原数据，不得为获取元数据重复执行命令，也不把操作结果当作发布记录持久化。沿用[现有执行边界](../../concepts/helm-client-boundaries.md)，包括异步流开始执行、失败和释放资源的时机。
 
-拟议的 `HelmOperationResult<T>` 是一份不可变快照：
+`HelmOperationResult<T>` 记录操作结果：
 
 - 只有操作已完成、`Value` 非空且不存在错误诊断时，`Succeeded` 才为真。空集合也是有效值。警告不会使成功变为失败。
 - 失败时不提供 `Value`，且至少有一条错误诊断。可选的 `Evidence` 仅记录已确认的事实，包括尝试与实际保存的修订、分项结果、已确认的变更及恢复情况，不能当作成功值使用。明确区分已尝试、已确认和已恢复的变更。未知字段不填。例如，测试失败时仍能看到哪些 hook 已通过。
 - `Diagnostics` 是有序且不为 null 的 `HelmDiagnostic` 列表。`ClusterMutation` 独立记录本次操作对集群的写入情况，与操作是否成功分开判断。调用方取消不转换成失败结果。
+
+## 构造操作结果
+
+以下示例构造一个带警告的成功结果，不执行任何操作。
+
+```csharp
+using HelmSharp.Action;
+
+var warning = new HelmDiagnostic(
+    nameof(IHelmClient.DependencyListAsync), "dependency.none", HelmOperationPhase.Load);
+var result = new HelmOperationResult<IReadOnlyList<string>>(
+    true, Array.Empty<string>(), new[] { warning }, HelmClusterMutation.None);
+```
+
+`T` 必须是引用类型。请传入不可变快照：构造函数复制诊断集合，`HelmOperationEvidence` 复制有序步骤，但不会克隆领域数据。只有接收方有权读取 `Value` 时，才可以序列化完整结果。运行报告应单独选取 `Diagnostics` 和 `Evidence`。失败结果不含成功值，至少有一条错误诊断，但可能已有确认写入，例如测试失败后保存了执行记录。
+
+操作标识使用 `IHelmClient` 方法的完整名称。级别、类别和消息取自以下代码目录，不接受调用方提供的任意文本：
+
+- `Info`: `operation.completed`
+- `Warning`: `dependency.none`, `repository.refresh_failed`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+
+可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ReleaseName`、`Namespace`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
 
 ## 操作映射
 
@@ -102,7 +127,7 @@
 
 ## 诊断与异常
 
-每条诊断包括 `Info`、`Warning` 或 `Error` 级别、稳定的机器可读代码、类别、安全消息和操作名称。上下文只允许经过校验的阶段、字段标识、发布标识、修订号或 HTTP 状态码等。不得把任意输入、异常原文、响应体、凭据、带查询参数的 URL、清单、values 或 hook 日志复制进诊断。无法确认安全的字段应省略，不依赖局部遮盖字符串。领域数据本身也可能敏感，需要单独授权。序列化后用测试标记检查诊断及嵌套证据是否泄漏敏感信息。
+每条诊断包括 `Info`、`Warning` 或 `Error` 级别、稳定的机器可读代码、类别、安全消息和操作名称。上下文只允许经过校验的阶段、字段标识、修订号或 HTTP 状态码。不得把任意输入、异常原文、响应体、凭据、带查询参数的 URL、清单、values 或 hook 日志复制进诊断。无法确认安全的字段应省略，不依赖局部遮盖字符串。领域数据本身也可能敏感，需要单独授权。序列化后用测试标记检查诊断及嵌套证据是否泄漏敏感信息。
 
 | 类型化入口遇到的情况 | 约定 |
 | --- | --- |

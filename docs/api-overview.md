@@ -36,7 +36,7 @@ if (!result.Succeeded)
 return Results.Text(result.StandardOutput, "text/yaml");
 ```
 
-For the proposed typed alternatives and when a failed deployment may have changed the cluster, see the [operation results decision](concepts/operation-results.md). These are design targets, not current APIs.
+`HelmSharp.Action` also defines [typed result and diagnostic primitives](concepts/operation-results.md). The operation-specific methods in that design are not yet available; existing command methods keep their original return types.
 
 ## Use the generated public API index
 

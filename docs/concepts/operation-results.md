@@ -2,17 +2,42 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Design for [#293](https://github.com/GaTTGeng/HelmSharp/issues/293), not a shipped API.** A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The operation-specific payloads and methods below remain proposals. `IHelmClient` and `CommandResult` have not changed.
+
+A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
 ## Decision
 
 Produce domain data and execution evidence once. Project them into a typed result for applications or format them for the existing command surface. Do not parse stdout, stderr or progress, replay a command to obtain metadata, or persist an operation result as a release record. Keep the [existing execution boundaries](./helm-client-boundaries.md), including when the stream starts, fails and disposes its resources.
 
-The proposed `HelmOperationResult<T>` is an immutable snapshot:
+`HelmOperationResult<T>` captures the outcome:
 
 - `Succeeded` is true only for completed work with a non-null `Value` and no error diagnostics. An empty collection is a value. A warning does not turn success into failure.
 - On failure, `Value` is absent and at least one diagnostic is an error. Optional `Evidence` records confirmed facts, not a usable success value: attempted versus saved revision, per-item outcomes, confirmed effects and recovery. Keep attempted, acknowledged and recovered effects distinct. Unknown fields stay absent. For example, a failed test run still identifies which hooks passed.
 - `Diagnostics` is an ordered, never-null list of `HelmDiagnostic` entries. `ClusterMutation` describes the cluster writes of this invocation, independently of success. No failure result represents caller cancellation.
+
+## Constructing a result
+
+This example constructs a successful result with a warning. It does not execute an operation.
+
+```csharp
+using HelmSharp.Action;
+
+var warning = new HelmDiagnostic(
+    nameof(IHelmClient.DependencyListAsync), "dependency.none", HelmOperationPhase.Load);
+var result = new HelmOperationResult<IReadOnlyList<string>>(
+    true, Array.Empty<string>(), new[] { warning }, HelmClusterMutation.None);
+```
+
+`T` is a reference type. Supply an immutable snapshot: the constructor copies the diagnostics and `HelmOperationEvidence` copies the ordered steps, but the domain payload is not cloned. Serialize the full result only for callers authorized to see `Value`. For operational reporting, select `Diagnostics` and `Evidence` separately. A failed result has no value and includes an error. It can still have confirmed writes, for example when a test fails but its execution record is saved.
+
+Use the exact `IHelmClient` method name and a catalog code. Severity, category and message come from the code, not from caller-supplied text. The current catalog is:
+
+- `Info`: `operation.completed`
+- `Warning`: `dependency.none`, `repository.refresh_failed`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ReleaseName`, `Namespace`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -102,7 +127,7 @@ For inspection, revision zero means the highest stored revision, not necessarily
 
 ## Diagnostics and exceptions
 
-Use `Info`, `Warning` or `Error`, a stable machine code, a category, a safe message and an operation name. Allow only validated context such as phase, field identifier, release identity, revision or HTTP status. Never copy arbitrary input, exception text, response bodies, credentials, URLs with query strings, manifests, values or hook logs into diagnostic fields. Omit unsafe context rather than masking selected substrings. Domain content may itself be sensitive; authorize it separately. Test serialized diagnostics and nested evidence with sentinel secrets.
+Use `Info`, `Warning` or `Error`, a stable machine code, a category, a safe message and an operation name. Allow only validated phase, field identifier, revision or HTTP status as context. Never copy arbitrary input, exception text, response bodies, credentials, URLs with query strings, manifests, values or hook logs into diagnostic fields. Omit unsafe context rather than masking selected substrings. Domain content may itself be sensitive; authorize it separately. Test serialized diagnostics and nested evidence with sentinel secrets.
 
 | Condition at the typed boundary | Contract |
 | --- | --- |

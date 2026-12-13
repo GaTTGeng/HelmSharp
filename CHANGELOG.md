@@ -16,6 +16,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Compare 51 collection, default, reflection and merge helpers with Helm CLI v4.2.2. Track ten observed differences separately from matching cases without changing the renderer (#360).
 - Add seven independent rendering and release interfaces to `HelmSharp.Action`. Use `IHelmRenderer` for templates or `IHelmReleaseClient` for lifecycle operations. Check for revision status, revision values and rollback options separately on custom providers. Existing `IHelmClient` implementations remain supported (#299).
 - Add `HelmValuesOptions` and an additive `HelmValues.BuildAsync` overload with per-call snapshots, validated override paths and source-specific errors. Both existing overloads and their merge behavior remain supported (#304).
+- Add typed operation results, catalog-based diagnostics and structured evidence of cluster writes to `HelmSharp.Action`. Existing command methods and output are unchanged (#294).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 
 ### Fixed

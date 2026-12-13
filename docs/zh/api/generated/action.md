@@ -517,6 +517,62 @@ public Task<CommandResult> VersionAsync(CancellationToken cancellationToken = de
 
 Reports the HelmSharp product version (no cluster access).
 
+## `HelmClusterMutation`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `enum` |
+| 源文件 | [`src/HelmSharp.Action/HelmOperationEvidence.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L7) |
+
+```csharp
+public enum HelmClusterMutation
+```
+
+What is known about Kubernetes writes made by this invocation, including release storage.
+
+### 枚举成员
+
+```csharp
+Failed = 3
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L16`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L16)
+
+A write was definitively rejected and no earlier write took effect.
+
+```csharp
+None = 1
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L12)
+
+No cluster write was dispatched.
+
+```csharp
+Partial = 4
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L18`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L18)
+
+The operation failed after confirmed writes and the relevant effects are known.
+
+```csharp
+Succeeded = 2
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L14)
+
+Requested cluster changes and required persistence are confirmed.
+
+```csharp
+Unknown = 0
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L10`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L10)
+
+A material write has an unresolved outcome. This takes precedence over partial success.
+
 ## `HelmDeletionPropagation`
 
 | 字段 | 值 |
@@ -684,6 +740,153 @@ public bool SkipRepositoryRefresh { get; set; }
 源文件：[`src/HelmSharp.Action/HelmDependencyRequests.cs#L19`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDependencyRequests.cs#L19)
 
 Gets or sets whether skipping repository index refresh is requested. The default is false.
+
+## `HelmDiagnostic`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDiagnostic.cs#L21`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L21) |
+
+```csharp
+public sealed class HelmDiagnostic
+```
+
+A diagnostic built from known operation identifiers and a fixed message catalog. Never carries exception text, server responses, values, credentials or free-form context.
+
+### 构造函数
+
+```csharp
+public HelmDiagnostic(string operation, string code, HelmOperationPhase phase = HelmOperationPhase.Unknown, int? revision = null, int? httpStatus = null, string? field = null)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L30`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L30)
+
+Constructs a diagnostic from a stable code and validated context. Unknown identifiers are rejected.
+
+**参数：**
+
+- `operation`：Exact method name from HelmSharp.Action.IHelmClient, including the Async suffix.
+- `code`：A catalog code such as dependency.none or storage.save.
+- `phase`：The phase where this occurred, if known.
+- `revision`：Resolved positive revision, not a revision selection sentinel.
+- `httpStatus`：HTTP status between 100 and 599, excluding the response body.
+- `field`：A known request field name only, never its value.
+
+### 属性
+
+```csharp
+public string Category { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L85`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L85)
+
+Broad error or notification category.
+
+```csharp
+public string Code { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L79`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L79)
+
+Stable, case-sensitive code. Branch on this rather than the message.
+
+```csharp
+public string? Field { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L100`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L100)
+
+Allowlisted request field identifier, if known.
+
+```csharp
+public int? HttpStatus { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L97`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L97)
+
+HTTP status without response data, if known.
+
+```csharp
+public string Message { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L88`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L88)
+
+Safe display text supplied by the catalog, never copied from an exception.
+
+```csharp
+public string Operation { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L76`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L76)
+
+Known operation name, not a command line.
+
+```csharp
+public HelmOperationPhase Phase { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L91`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L91)
+
+Phase of the operation, when known.
+
+```csharp
+public int? Revision { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L94`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L94)
+
+Resolved positive revision, if known.
+
+```csharp
+public HelmDiagnosticSeverity Severity { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L82`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L82)
+
+Severity assigned by the catalog.
+
+## `HelmDiagnosticSeverity`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `enum` |
+| 源文件 | [`src/HelmSharp.Action/HelmDiagnostic.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L7) |
+
+```csharp
+public enum HelmDiagnosticSeverity
+```
+
+How a diagnostic affects the operation result.
+
+### 枚举成员
+
+```csharp
+Error = 2
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L14)
+
+A failure; the operation cannot return a success value.
+
+```csharp
+Info = 0
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L10`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L10)
+
+Information that does not affect success.
+
+```csharp
+Warning = 1
+```
+
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L12)
+
+A non-fatal finding.
 
 ## `HelmExecutionOptions`
 
@@ -930,6 +1133,300 @@ Test = 8
 ```
 
 源文件：[`src/HelmSharp.Action/HelmHookExecutor.cs#L23`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmHookExecutor.cs#L23)
+
+## `HelmOperationEvidence`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmOperationEvidence.cs#L105`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L105) |
+
+```csharp
+public sealed class HelmOperationEvidence
+```
+
+Structured facts retained even if a later step fails. No arbitrary text is captured.
+
+### 构造函数
+
+```csharp
+public HelmOperationEvidence(int? attemptedRevision = null, int? persistedRevision = null, HelmRecoveryState recovery = HelmRecoveryState.Unknown, IReadOnlyList<HelmOperationStep>? steps = null)
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L108`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L108)
+
+Copies observations in order. Omit unconfirmed revisions rather than substituting zero.
+
+### 属性
+
+```csharp
+public int? AttemptedRevision { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L128`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L128)
+
+Positive revision intended by the operation, if known.
+
+```csharp
+public int? PersistedRevision { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L131`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L131)
+
+Positive revision confirmed written by this operation, if any.
+
+```csharp
+public HelmRecoveryState Recovery { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L134`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L134)
+
+Compensation outcome. Do not infer this from a request flag.
+
+```csharp
+public IReadOnlyList<HelmOperationStep> Steps { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L137`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L137)
+
+Read-only step observations in execution order.
+
+## `HelmOperationPhase`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `enum` |
+| 源文件 | [`src/HelmSharp.Action/HelmOperationEvidence.cs#L37`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L37) |
+
+```csharp
+public enum HelmOperationPhase
+```
+
+Safe context for a diagnostic or an observed step, never user-supplied text.
+
+### 枚举成员
+
+```csharp
+Apply = 4
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L48`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L48)
+
+Apply resources.
+
+```csharp
+Cleanup = 9
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L58`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L58)
+
+Remove or clean up resources.
+
+```csharp
+Hook = 5
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L50`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L50)
+
+Run a lifecycle hook.
+
+```csharp
+Load = 2
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L44`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L44)
+
+Read or resolve inputs.
+
+```csharp
+Recover = 10
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L60`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L60)
+
+Attempt compensation.
+
+```csharp
+Render = 3
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L46`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L46)
+
+Render chart content.
+
+```csharp
+Save = 8
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L56`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L56)
+
+Persist a record.
+
+```csharp
+Test = 6
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L52`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L52)
+
+Execute a release test.
+
+```csharp
+Unknown = 0
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L40`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L40)
+
+The phase is unspecified.
+
+```csharp
+Validate = 1
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L42`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L42)
+
+Validate inputs or preconditions.
+
+```csharp
+Wait = 7
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L54`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L54)
+
+Wait for readiness or deletion.
+
+## `HelmOperationResult<T>`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmOperationResult.cs#L8`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationResult.cs#L8) |
+
+```csharp
+public sealed class HelmOperationResult<T> where T : class
+```
+
+A completed operation. This is not a command transcript or a persisted release record. Caller cancellation propagates as System.OperationCanceledException instead of producing a result.
+
+**类型参数：**
+
+- `T`：An immutable reference payload, such as a domain snapshot or read-only collection.
+
+### 构造函数
+
+```csharp
+public HelmOperationResult(bool succeeded, T? value, IReadOnlyList<HelmDiagnostic> diagnostics, HelmClusterMutation clusterMutation, HelmOperationEvidence? evidence = null)
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationResult.cs#L17`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationResult.cs#L17)
+
+Captures the outcome, copying the diagnostics in order. The payload itself is not cloned.
+
+**参数：**
+
+- `succeeded`：Whether the requested work completed successfully.
+- `value`：Required on success, absent on failure. An empty collection is a valid value.
+- `diagnostics`：Never null. Failure requires an error; success allows only information and warnings.
+- `clusterMutation`：What is known about Kubernetes writes, not local or registry effects.
+- `evidence`：Optional confirmed facts, including facts retained after a failure.
+
+**异常：**
+
+- `System.ArgumentException`：The supplied facts do not describe a consistent terminal result.
+
+### 属性
+
+```csharp
+public HelmClusterMutation ClusterMutation { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationResult.cs#L58`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationResult.cs#L58)
+
+Certainty of this invocation's Kubernetes writes, independent of non-cluster effects.
+
+```csharp
+public IReadOnlyList<HelmDiagnostic> Diagnostics { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationResult.cs#L55`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationResult.cs#L55)
+
+Ordered, read-only diagnostics, separate from the domain payload.
+
+```csharp
+public HelmOperationEvidence? Evidence { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationResult.cs#L61`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationResult.cs#L61)
+
+Confirmed facts, not a substitute for the success payload.
+
+```csharp
+public bool Succeeded { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationResult.cs#L49`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationResult.cs#L49)
+
+True for successful completion, including success with warnings.
+
+```csharp
+public T? Value { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationResult.cs#L52`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationResult.cs#L52)
+
+The domain payload on success. It may contain sensitive content; authorize it before serialization.
+
+## `HelmOperationStep`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmOperationEvidence.cs#L80`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L80) |
+
+```csharp
+public sealed class HelmOperationStep
+```
+
+One observation, using an optional item ordinal instead of names, manifests or raw logs.
+
+### 构造函数
+
+```csharp
+public HelmOperationStep(HelmOperationPhase phase, HelmStepOutcome outcome, int? itemIndex = null)
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L83`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L83)
+
+Captures a phase, its outcome and optionally a zero-based index within the phase.
+
+### 属性
+
+```csharp
+public int? ItemIndex { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L101`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L101)
+
+Zero-based item index, or null for a phase-level observation.
+
+```csharp
+public HelmStepOutcome Outcome { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L98`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L98)
+
+What happened to this step, not the overall operation.
+
+```csharp
+public HelmOperationPhase Phase { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L95`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L95)
+
+Phase in which the observation occurred.
 
 ## `HelmPackageRequest`
 
@@ -1519,6 +2016,54 @@ public string? SignerUserId { get; }
 
 Primary user ID of the signing key, when present.
 
+## `HelmRecoveryState`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `enum` |
+| 源文件 | [`src/HelmSharp.Action/HelmOperationEvidence.cs#L23`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L23) |
+
+```csharp
+public enum HelmRecoveryState
+```
+
+Result of compensation, separate from the original operation.
+
+### 枚举成员
+
+```csharp
+Failed = 3
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L32`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L32)
+
+Recovery failed.
+
+```csharp
+NotAttempted = 1
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L28`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L28)
+
+No recovery was attempted.
+
+```csharp
+Succeeded = 2
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L30`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L30)
+
+Recovery was confirmed; the original failure still stands.
+
+```csharp
+Unknown = 0
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L26`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L26)
+
+Recovery could not be confirmed.
+
 ## `HelmRollbackRequest`
 
 | 字段 | 值 |
@@ -1630,6 +2175,62 @@ public bool WaitForJobs { get; set; }
 源文件：[`src/HelmSharp.Action/HelmRollbackRequest.cs#L27`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRollbackRequest.cs#L27)
 
 When waiting, also wait for Jobs to complete.
+
+## `HelmStepOutcome`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `enum` |
+| 源文件 | [`src/HelmSharp.Action/HelmOperationEvidence.cs#L65`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L65) |
+
+```csharp
+public enum HelmStepOutcome
+```
+
+Observation for a single step. Caller cancellation is not a step outcome.
+
+### 枚举成员
+
+```csharp
+Failed = 3
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L74`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L74)
+
+The step failed.
+
+```csharp
+NotRun = 1
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L70`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L70)
+
+The step was not reached.
+
+```csharp
+Succeeded = 2
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L72`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L72)
+
+The step completed successfully.
+
+```csharp
+TimedOut = 4
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L76`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L76)
+
+An operation-owned deadline expired.
+
+```csharp
+Unknown = 0
+```
+
+源文件：[`src/HelmSharp.Action/HelmOperationEvidence.cs#L68`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L68)
+
+The step's effect could not be confirmed.
 
 ## `HelmTemplateRequest`
 
