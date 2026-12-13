@@ -34,6 +34,28 @@ Complete this checklist before tagging a release or publishing manually:
 - [ ] Review changes to defaults, errors, side effects and Helm compatibility. Record the Helm version and cases tested for parity changes. For persisted release changes, test old and new readers against both formats and document any downgrade limits.
 - [ ] Confirm that the proposed patch, minor or major version fits the policy. Record every observable behavior change in the [changelog](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md) and release notes, even when signatures stay the same. Explain what changed, who is affected, how to migrate and whether a security exception applies.
 
+## Check the release dependency inventory locally
+
+Use the `.nupkg` files in `artifacts/packages` and `src/*/obj/project.assets.json` from **the same restore, build and pack**. This is a local check, not part of the publishing workflow. Prepare the validator once in an isolated Python 3.12 environment from the repository root:
+
+```bash
+mkdir -p artifacts
+python3 -m pip --isolated install --index-url https://pypi.org/simple jsonschema==4.26.0 referencing==0.37.0
+curl -fsSL https://raw.githubusercontent.com/CycloneDX/specification/e833d732337dd33aceb45ff1991f896796f1e5e7/schema/bom-1.6.schema.json -o artifacts/bom-1.6.schema.json
+```
+
+Replace the example version with the normalized `PackageVersion` used for pack. These commands run offline. The script checks the pinned schema digest before validating each [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/) document.
+
+```bash
+python3 -B scripts/test_release_sbom.py
+python3 -B scripts/release_sbom.py --version 2.2.0-preview.1
+python3 -B scripts/release_sbom.py --version 2.2.0-preview.1 --check
+```
+
+Generation requires a new output directory. Use `--output` for a different destination. Each `artifacts/sbom/<id>.<version>.<tfm>.cdx.json` identifies the packed library in `metadata.component`, with package URLs for every reachable dependency and direct edges for every node, including leaves. `--check` regenerates in memory and compares the file set and bytes without writing. A mismatch, missing input or unsupported graph exits nonzero.
+
+The script checks each manifest against the matching restore target. It substitutes the packed version for project references and omits private build-only branches. It supports the repository's SDK layout and plain minimum dependencies that resolve at that minimum; it rejects other ranges, divergent resolutions and runtime-specific targets rather than guessing. The inventory describes this build, not every possible consumer resolution, package integrity or provenance.
+
 ## Release a version
 
 Use NuGet SemVer tags without a leading `v`:
