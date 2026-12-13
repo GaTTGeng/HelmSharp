@@ -36,12 +36,14 @@ The other 34 probes **record differences, not parity**:
 
 ### Numeric helpers, semantic versions and Go built-ins
 
-`NumericFunctionCases` checks 35 supported names against Helm CLI v4.2.2. Of 76 cases, 48 match on the observed value or failure, including numeric conversions, direct and piped calls, and `max` without arguments. The remaining 28 **record differences, not parity**:
+`NumericFunctionCases` checks 35 supported names against Helm CLI v4.2.2. Of 104 cases, 78 match on the observed value or failure, including numeric conversions, direct and piped calls, and `max` without arguments. The remaining 26 **record differences, not parity**:
 
-- 17 calls return different values. For example, `add 9007199254740992 1` loses the increment here, `div 5 2` returns 2.5 instead of 2, and `len "雪"` returns 1 instead of 3 UTF-8 bytes. The probes also cover rounding, pipeline order, `and` with strings, and `printf` precision, mixed verbs and diagnostic text.
+- 15 calls return different values. For example, `add 9007199254740992 1` loses the increment here, `div 5 2` returns 2.5 instead of 2, and `len "雪"` returns 1 instead of 3 UTF-8 bytes. The probes also cover rounding, pipeline order, `and` with strings, and `printf` precision, mixed verbs and diagnostic text.
 - 11 calls fail in Helm but return a value here. These include wrong argument counts, division or remainder by zero, invalid versions and constraints, comparison and indexing errors, and a missing `printf` format. A missing operand for an existing format is different: Helm returns text such as `%!d(MISSING)`.
 
-`add1` takes exactly one argument, directly or through a pipeline. Both renderers return 3 for `add1 2.8` and 1 for `add1 "2.8"`. They [interpret integer strings differently](https://github.com/GaTTGeng/HelmSharp/issues/383): `add1 "010"` and `"0xff" | add1` return 9 and 256 in Helm, but 11 and 1 in the managed renderer.
+`int`, `int64` and `add1` read strings as signed 64-bit integers. A leading zero or `0o` selects octal, `0x` hexadecimal and `0b` binary. Use `"10"` for decimal ten, not `"010"`. As in Helm CLI v4.2.2, `add1 "010"` returns 9 and `"0xff" | add1` returns 256. A zero fractional suffix such as `.00` is stripped before parsing. Surrounding whitespace, nonzero fractions and out-of-range strings convert to zero: `add1 "2.8"` returns 1, while `add1 2.8` returns 3. Incrementing the maximum signed integer wraps to the minimum.
+
+`add`, `sub`, `mul`, `div`, `mod`, `max` and `min` apply the same conversion to string operands before their existing floating-point calculations. The precision, division and pipeline-order differences above still apply. `atoi` remains decimal and `toDecimal` remains octal.
 
 The `semver` and `semverCompare` cases cover normalization, compound constraints and prereleases in templates. They do not exercise the chart's `kubeVersion` validator.
 

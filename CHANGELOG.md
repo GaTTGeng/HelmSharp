@@ -35,6 +35,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Fixed
 
+- Parse string operands of `int`, `int64`, `add1` and the integer math helpers using Helm’s signed base prefixes. Use `"10"` for decimal ten: `"010"` now means eight. Invalid or out-of-range strings convert to zero. `atoi` and `toDecimal` keep their existing bases (#383).
 - Publish plugin files and metadata together after a successful install. Failed or cancelled writes no longer expose a partial plugin to `List` or `RunAsync`. Existing installs are not replaced. See [trusted sources and the external sandbox requirement](docs/packages/action.md#trusted-plugin-sources-unreleased) (#330).
 - Extract remote plugin `.zip` files as ZIP and `.tgz` / `.tar.gz` files as gzip-compressed tar. Use the actual archive extension: mismatches no longer fall back to scripts. [Extraction limits and entry rules](docs/packages/action.md#trusted-plugin-sources-unreleased) apply before writing files (#329).
 - Preserve leading and trailing whitespace from named templates and apply trim markers to source text, matching Helm CLI v4.2.2. Charts that relied on implicit trimming can use `include "name" . | trim` (#358).
