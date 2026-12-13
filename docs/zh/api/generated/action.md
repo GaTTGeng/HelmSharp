@@ -1606,7 +1606,7 @@ Gets or sets the version written to the packaged chart metadata. The source char
 | --- | --- |
 | 命名空间 | `HelmSharp.Action` |
 | 类型类别 | `class` |
-| 源文件 | [`src/HelmSharp.Action/HelmPluginManager.cs#L374`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L374) |
+| 源文件 | [`src/HelmSharp.Action/HelmPluginManager.cs#L377`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L377) |
 
 ```csharp
 public class HelmPluginInfo
@@ -1620,7 +1620,7 @@ Metadata describing an installed plugin.
 public string Description { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L383`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L383)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L386`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L386)
 
 Description from plugin.json; empty when absent.
 
@@ -1628,7 +1628,7 @@ Description from plugin.json; empty when absent.
 public string Name { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L377`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L377)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L380`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L380)
 
 Plugin directory name; the identifier used with run/uninstall.
 
@@ -1636,7 +1636,7 @@ Plugin directory name; the identifier used with run/uninstall.
 public string Path { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L386`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L386)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L389`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L389)
 
 Full path of the plugin directory.
 
@@ -1644,7 +1644,7 @@ Full path of the plugin directory.
 public string Version { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L380`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L380)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L383`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L383)
 
 Version from plugin.json; "unknown" when absent or unreadable.
 
@@ -1660,7 +1660,7 @@ Version from plugin.json; "unknown" when absent or unreadable.
 public sealed class HelmPluginInstallOptions
 ```
 
-Chooses trusted plugin sources for a HelmSharp.Action.HelmPluginManager. These checks do not verify the publisher, validate the downloaded content, or sandbox execution.
+Chooses trusted plugin sources for a HelmSharp.Action.HelmPluginManager. An optional digest pins downloaded bytes. It does not authenticate a publisher or sandbox execution.
 
 ### 属性
 
@@ -1676,9 +1676,9 @@ Permit an initial HTTP URL on a trusted network. HTTP provides no confidentialit
 public bool AllowLocalDirectories { get; init; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L32`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L32)
+源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L54`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L54)
 
-Permit trusted local directory paths, independently of the remote checks. Defaults to false for explicit options. The original manager constructor permits local paths.
+Permit trusted local directory paths. Defaults to false for explicit options. The original constructor permits local paths. A configured digest or content verifier always disables local sources because a directory is not a single download.
 
 ```csharp
 public IReadOnlyCollection<string>? AllowedHosts { get; init; }
@@ -1689,10 +1689,18 @@ public IReadOnlyCollection<string>? AllowedHosts { get; init; }
 Exact, case-insensitive host names compared to System.Uri.IdnHost at every hop. Use ASCII names without ports or wildcards. The manager snapshots this collection. Null allows all hosts; an empty collection denies all remote installs.
 
 ```csharp
+public string? ExpectedSha256 { get; init; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L34`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L34)
+
+Expected SHA-256 of the final download before extraction or text conversion. Use 64 hexadecimal digits with an optional sha256: prefix. A configured pin always applies, even if HelmSharp.Action.HelmPluginInstallOptions.RequireSha256 is false. Obtain this value independently from a trusted source and use one manager per pinned artifact.
+
+```csharp
 public HttpMessageHandler? HttpMessageHandler { get; init; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L39`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L39)
+源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L61`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L61)
 
 Optional trusted, caller-owned, single-hop HTTP transport. It must preserve TLS validation and must not follow redirects, rewrite destinations, or supply credentials or cookies. Custom handlers are responsible for honoring this contract.
 
@@ -1703,6 +1711,22 @@ public Func<Uri, bool>? IsRemoteSourceAllowed { get; init; }
 源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L20`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L20)
 
 Optional additional check of the initial absolute URI and each resolved redirect. Return false to deny a port, path or other source. Cannot override the built-in checks.
+
+```csharp
+public bool RequireSha256 { get; init; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L40`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L40)
+
+Require a non-null HelmSharp.Action.HelmPluginInstallOptions.ExpectedSha256 when constructing the manager. Defaults to false for compatibility. A custom verifier cannot replace a required pin.
+
+```csharp
+public Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask<bool>>? VerifyContentAsync { get; init; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmPluginInstallOptions.cs#L47`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginInstallOptions.cs#L47)
+
+Optional additional check (for example, a host-provided signature check) on a private copy of the response bytes, after any configured digest passes. Return true to accept. Rejection, cancellation or an exception stops installation before writing any files.
 
 ## `HelmPluginManager`
 
@@ -1718,7 +1742,7 @@ public class HelmPluginManager
 
 Manages Helm plugins — install, list, uninstall, and run. Plugins are stored in ~/.helmsharp/plugins/.
 
-**备注：**Security boundary: plugin names are strictly validated (portable ASCII, no path separators, no Windows device names) and every resolved path must stay inside the configured plugin directory. Plugin directories and entry scripts that are symlinks/reparse points are rejected so a link planted under the plugins root cannot redirect reads or execution outside it. Install only trusted content. Plugins run with the caller's OS privileges, not in a sandbox. Source policy is not a signature or digest check; never expose installation or execution directly to untrusted tenants.
+**备注：**Security boundary: plugin names are strictly validated (portable ASCII, no path separators, no Windows device names) and every resolved path must stay inside the configured plugin directory. Plugin directories and entry scripts that are symlinks/reparse points are rejected so a link planted under the plugins root cannot redirect reads or execution outside it. Install only trusted content. Plugins run with the caller's OS privileges, not in a sandbox. A digest only checks the downloaded bytes against the supplied pin. Never expose installation or execution directly to untrusted tenants.
 
 ### 构造函数
 
@@ -1734,7 +1758,7 @@ Creates a manager rooted at pluginsDir, defaulting to ~/.helmsharp/plugins. Acce
 public HelmPluginManager(string? pluginsDir, HelmPluginInstallOptions installOptions)
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L35`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L35)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L36`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L36)
 
 Creates a manager with an explicit source policy for every installation.
 
@@ -1743,17 +1767,21 @@ Creates a manager with an explicit source policy for every installation.
 - `pluginsDir`：Trusted plugin directory, created if missing. Null selects the default.
 - `installOptions`：Installation policy. Local directories require explicit opt-in.
 
+**异常：**
+
+- `System.ArgumentException`：A configured SHA-256 is invalid or a required pin is missing.
+
 ### 方法
 
 ```csharp
 public Task<string> InstallAsync(string name, string source, CancellationToken ct = default)
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L60`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L60)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L63`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L63)
 
 Installs a trusted plugin from a permitted directory or URL. Remote downloads require HTTPS by default. The source policy is checked before each request, including up to five redirects. Never include credentials in a plugin URL.
 
-**备注：**Use only trusted inputs: this method does not verify content integrity or publisher identity. Non-archive downloads become plugin.sh. Running a plugin executes code as the calling user.
+**备注：**Optional integrity checks apply to the final response bytes before creating the plugin directory. Verified scripts are stored byte for byte. An approved digest does not establish publisher identity. Running a plugin executes code as the calling user.
 
 **参数：**
 
@@ -1767,12 +1795,13 @@ Installs a trusted plugin from a permitted directory or URL. Remote downloads re
 
 - `System.ArgumentException`：name is not a portable plugin name.
 - `System.InvalidOperationException`：The source is not permitted or the target already exists.
+- `System.IO.InvalidDataException`：The download is incomplete or fails content verification.
 
 ```csharp
 public List<HelmPluginInfo> List()
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L131`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L131)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L134`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L134)
 
 Lists installed plugins with metadata from plugin.json. Symlinked plugin directories are skipped so a planted link cannot surface as a trusted plugin entry.
 
@@ -1780,7 +1809,7 @@ Lists installed plugins with metadata from plugin.json. Symlinked plugin directo
 public Task<CommandResult> RunAsync(string name, string[] args, CancellationToken ct = default)
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L197`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L197)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L200`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L200)
 
 Runs a plugin command. Plugin names must use only ASCII letters, digits, dots, underscores, and hyphens, and must begin and end with a letter or digit. The entry script is resolved from well-known names (plugin.sh, run, ...); symlinked candidates are ignored. stdout and stderr are captured and returned with the process exit code.
 
@@ -1794,7 +1823,7 @@ Runs a plugin command. Plugin names must use only ASCII letters, digits, dots, u
 public void Uninstall(string name)
 ```
 
-源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L179`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L179)
+源文件：[`src/HelmSharp.Action/HelmPluginManager.cs#L182`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L182)
 
 Uninstalls a plugin by deleting its directory tree. Plugin names must use only ASCII letters, digits, dots, underscores, and hyphens, and must begin and end with a letter or digit.
 

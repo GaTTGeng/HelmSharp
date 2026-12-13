@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 
 namespace HelmSharp.Action;
 
@@ -13,11 +14,13 @@ internal sealed class PluginSourcePolicy
 
     private readonly HelmPluginInstallOptions _options;
     private readonly HashSet<string>? _hosts;
+    private readonly PluginContentVerification _verification;
 
     internal PluginSourcePolicy(HelmPluginInstallOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _verification = new PluginContentVerification(options);
         _hosts = options.AllowedHosts?.ToHashSet(StringComparer.OrdinalIgnoreCase);
         ValidateHandler(options.HttpMessageHandler);
     }
@@ -29,6 +32,8 @@ internal sealed class PluginSourcePolicy
         if (!Path.IsPathFullyQualified(source) && Uri.TryCreate(source, UriKind.Absolute, out var uri))
             return uri;
 
+        if (_verification.Enabled)
+            throw new InvalidOperationException("Plugin verification requires a single remote download.");
         if (!_options.AllowLocalDirectories)
             throw new InvalidOperationException("Local plugin sources are disabled.");
         if (!Directory.Exists(source))
@@ -37,8 +42,7 @@ internal sealed class PluginSourcePolicy
         return null;
     }
 
-    internal async Task<T> ReadAsync<T>(
-        Uri uri, Func<HttpContent, CancellationToken, Task<T>> readContent, CancellationToken ct)
+    internal async Task<byte[]> DownloadAsync(Uri uri, bool script, CancellationToken ct)
     {
         using var client = new HttpClient(_options.HttpMessageHandler ?? DefaultHandler, disposeHandler: false);
         // Keep the request timeout in force while reading the final response body as well.
@@ -53,7 +57,8 @@ internal sealed class PluginSourcePolicy
             ValidateHandler(_options.HttpMessageHandler);
 
             // A fresh anonymous request for each hop. Never copy headers or read a redirect body.
-            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
+            using var response = await FromTransportAsync(
+                () => client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token), token);
             if (response.RequestMessage?.RequestUri is { } actual && actual != uri)
                 throw new InvalidOperationException("The plugin transport changed the request destination.");
 
@@ -62,7 +67,20 @@ internal sealed class PluginSourcePolicy
             {
                 if (!response.IsSuccessStatusCode)
                     throw new HttpRequestException("Plugin download failed.", null, response.StatusCode);
-                return await readContent(response.Content, token);
+                if (response.StatusCode == HttpStatusCode.PartialContent || response.Content.Headers.ContentRange is not null)
+                    throw new InvalidDataException("A complete plugin download is required.");
+
+                var content = response.Content;
+                var length = content.Headers.ContentLength;
+                var bytes = await FromTransportAsync(() => content.ReadAsByteArrayAsync(token), token);
+                if (length.HasValue && length.Value != bytes.LongLength)
+                    throw new InvalidDataException("Plugin download length does not match Content-Length.");
+
+                await _verification.VerifyAsync(bytes, token);
+                // Only legacy, unverified scripts are decoded and written as UTF-8.
+                if (script && !_verification.Enabled)
+                    return Encoding.UTF8.GetBytes(await FromTransportAsync(() => content.ReadAsStringAsync(token), token));
+                return bytes;
             }
 
             if (redirects >= MaxRedirects || response.Headers.Location is not { } location
@@ -72,6 +90,23 @@ internal sealed class PluginSourcePolicy
                 throw new InvalidOperationException("A secure plugin download cannot redirect to an insecure source.");
 
             uri = next;
+        }
+    }
+
+    // Transport exceptions can include source details and response data.
+    private static async Task<T> FromTransportAsync<T>(Func<Task<T>> operation, CancellationToken ct)
+    {
+        try
+        {
+            return await operation();
+        }
+        catch (OperationCanceledException)
+        {
+            throw new OperationCanceledException(ct);
+        }
+        catch (Exception error)
+        {
+            throw new HttpRequestException("Plugin download failed.", null, (error as HttpRequestException)?.StatusCode);
         }
     }
 

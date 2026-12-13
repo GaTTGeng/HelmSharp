@@ -12,8 +12,8 @@ namespace HelmSharp.Action;
 /// directory. Plugin directories and entry scripts that are symlinks/reparse points are rejected
 /// so a link planted under the plugins root cannot redirect reads or execution outside it.
 /// Install only trusted content. Plugins run with the caller's OS privileges, not in a sandbox.
-/// Source policy is not a signature or digest check; never expose installation or execution
-/// directly to untrusted tenants.
+/// A digest only checks the downloaded bytes against the supplied pin. Never expose installation
+/// or execution directly to untrusted tenants.
 /// </remarks>
 public class HelmPluginManager
 {
@@ -32,6 +32,7 @@ public class HelmPluginManager
     /// <summary>Creates a manager with an explicit source policy for every installation.</summary>
     /// <param name="pluginsDir">Trusted plugin directory, created if missing. Null selects the default.</param>
     /// <param name="installOptions">Installation policy. Local directories require explicit opt-in.</param>
+    /// <exception cref="ArgumentException">A configured SHA-256 is invalid or a required pin is missing.</exception>
     public HelmPluginManager(string? pluginsDir, HelmPluginInstallOptions installOptions)
     {
         _sources = new PluginSourcePolicy(installOptions);
@@ -47,8 +48,9 @@ public class HelmPluginManager
     /// redirects. Never include credentials in a plugin URL.
     /// </summary>
     /// <remarks>
-    /// Use only trusted inputs: this method does not verify content integrity or publisher identity.
-    /// Non-archive downloads become plugin.sh. Running a plugin executes code as the calling user.
+    /// Optional integrity checks apply to the final response bytes before creating the plugin directory.
+    /// Verified scripts are stored byte for byte. An approved digest does not establish publisher
+    /// identity. Running a plugin executes code as the calling user.
     /// </remarks>
     /// <param name="name">Portable ASCII name using letters, digits, dots, underscores and hyphens,
     /// starting and ending with a letter or digit.</param>
@@ -57,6 +59,7 @@ public class HelmPluginManager
     /// <returns>The full path of the installed plugin directory.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a portable plugin name.</exception>
     /// <exception cref="InvalidOperationException">The source is not permitted or the target already exists.</exception>
+    /// <exception cref="InvalidDataException">The download is incomplete or fails content verification.</exception>
     public async Task<string> InstallAsync(string name, string source, CancellationToken ct = default)
     {
         var pluginDir = ResolvePluginDirectory(name);
@@ -93,7 +96,7 @@ public class HelmPluginManager
         }
         else if (uri.AbsolutePath.EndsWith(".tgz") || uri.AbsolutePath.EndsWith(".tar.gz"))
         {
-            var archive = await _sources.ReadAsync(uri, static (content, token) => content.ReadAsByteArrayAsync(token), ct);
+            var archive = await _sources.DownloadAsync(uri, script: false, ct);
             CreateDestination();
             var tempFile = Path.GetTempFileName();
             await File.WriteAllBytesAsync(tempFile, archive, ct);
@@ -104,9 +107,9 @@ public class HelmPluginManager
         }
         else
         {
-            var script = await _sources.ReadAsync(uri, static (content, token) => content.ReadAsStringAsync(token), ct);
+            var script = await _sources.DownloadAsync(uri, script: true, ct);
             CreateDestination();
-            await File.WriteAllTextAsync(Path.Combine(pluginDir, "plugin.sh"), script, ct);
+            await File.WriteAllBytesAsync(Path.Combine(pluginDir, "plugin.sh"), script, ct);
         }
 
         // Create plugin metadata
