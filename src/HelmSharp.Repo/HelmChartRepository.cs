@@ -151,6 +151,11 @@ public sealed class HelmChartRepository : IDisposable
     public async Task<string> PullChartAsync(
         HelmPullRequest request,
         CancellationToken cancellationToken = default)
+        => (await PullWithReferenceAsync(request, cancellationToken)).Path;
+
+    // Preserve the selection from this download; never reconstruct it from a filename or a signed URL.
+    internal async Task<(string Path, string? ResolvedReference)> PullWithReferenceAsync(
+        HelmPullRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ChartReference))
@@ -159,7 +164,7 @@ public sealed class HelmChartRepository : IDisposable
 
         // Local path
         if (Directory.Exists(chartRef) || File.Exists(chartRef))
-            return chartRef;
+            return (chartRef, null);
 
         // OCI reference
         if (chartRef.StartsWith("oci://", StringComparison.OrdinalIgnoreCase))
@@ -537,7 +542,7 @@ public sealed class HelmChartRepository : IDisposable
             validationChain.ChainPolicy.ExtraStore.Add(serverChain.ChainElements[index].Certificate);
     }
 
-    private async Task<string> PullTraditionalChartAsync(
+    private async Task<(string Path, string? ResolvedReference)> PullTraditionalChartAsync(
         HelmPullRequest request,
         CancellationToken cancellationToken)
     {
@@ -546,6 +551,7 @@ public sealed class HelmChartRepository : IDisposable
         string archiveFileName;
         string archiveUrl;
         string? expectedDigest = null;
+        string? resolvedReference = null;
         var username = request.Username;
         var password = request.Password;
         bool passCredentials;
@@ -646,6 +652,7 @@ public sealed class HelmChartRepository : IDisposable
             archiveUrl = archiveUri.AbsoluteUri;
             archiveFileName = $"{chartName}-{entry.Version}.tgz";
             expectedDigest = entry.Digest;
+            resolvedReference = $"{chartName}:{entry.Version}";
         }
 
         var chartBytes = configuredRepository is null
@@ -677,7 +684,7 @@ public sealed class HelmChartRepository : IDisposable
         await WriteAllBytesAtomicallyAsync(archivePath, chartBytes, cancellationToken);
 
         if (!request.Untar)
-            return archivePath;
+            return (archivePath, resolvedReference);
 
         var extractionRoot = Path.GetFullPath(string.IsNullOrWhiteSpace(request.UntarDirectory)
             ? destination
@@ -703,7 +710,7 @@ public sealed class HelmChartRepository : IDisposable
                 Directory.Delete(extractDirectory, recursive: true);
 
             Directory.Move(tempExtractDirectory, extractDirectory);
-            return extractDirectory;
+            return (extractDirectory, resolvedReference);
         }
         catch
         {
@@ -876,7 +883,7 @@ public sealed class HelmChartRepository : IDisposable
         return await ExtractChartToCacheAsync(pulled.ChartArchive, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<string> PullFromOciAsync(
+    private async Task<(string Path, string? ResolvedReference)> PullFromOciAsync(
         HelmPullRequest request,
         CancellationToken cancellationToken)
     {
@@ -917,7 +924,7 @@ public sealed class HelmChartRepository : IDisposable
                 provenancePath,
                 pulled.Provenance,
                 cancellationToken).ConfigureAwait(false);
-            return archivePath;
+            return (archivePath, pulled.ResolvedReference);
         }
 
         var extractionRoot = Path.GetFullPath(string.IsNullOrWhiteSpace(request.UntarDirectory)
@@ -948,7 +955,7 @@ public sealed class HelmChartRepository : IDisposable
                 extractDirectory,
                 tempExtractDirectory).ConfigureAwait(false);
 
-            return extractDirectory;
+            return (extractDirectory, pulled.ResolvedReference);
         }
         finally
         {

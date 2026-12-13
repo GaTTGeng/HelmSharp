@@ -40,11 +40,19 @@ internal sealed class ChartDistributionOperation(
         HelmPullRequest request,
         CancellationToken cancellationToken = default)
     {
+        var download = await DownloadAsync(request, cancellationToken);
+        return Ok($"Chart pulled to: {download.Path}");
+    }
+
+    internal async Task<HelmChartDownload> DownloadAsync(
+        HelmPullRequest request, CancellationToken cancellationToken, DistributionAttempt? attempt = null)
+    {
         ArgumentNullException.ThrowIfNull(request);
         var options = await contexts.GetOptionsAsync(cancellationToken);
+        attempt?.Enter(DistributionStep.Download);
         using var repo = createChartRepository(ChartResolver.CreateRepositoryOptions(options));
-        var path = await repo.PullChartAsync(request, cancellationToken);
-        return Ok($"Chart pulled to: {path}");
+        var (path, reference) = await repo.PullWithReferenceAsync(request, cancellationToken);
+        return new HelmChartDownload(path, reference);
     }
 
     public async Task<CommandResult> PackageAsync(
@@ -102,17 +110,55 @@ internal sealed class ChartDistributionOperation(
         if (!RequestValidator.IsValidPushDestination(remote))
             return Fail(InvalidPushDestination);
 
-        var isArchive = File.Exists(chartRef) && chartRef.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
+        var isArchive = IsArchive(chartRef);
         var isDirectory = !isArchive && Directory.Exists(chartRef);
         if (!isArchive && !isDirectory)
             return Fail($"Chart not found: {chartRef}");
 
         var options = await contexts.GetOptionsAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var pushResult = await PublishAsync(chartRef, remote, isArchive, options, cancellationToken).ConfigureAwait(false);
+            return Ok($"Pushed: {pushResult.Reference}\nDigest: {pushResult.Digest}\nResolved: {pushResult.ResolvedReference}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (ArgumentException)
+        {
+            return Fail(InvalidPushDestination);
+        }
+        catch (Exception ex) when (ex is OciRegistryException
+            or InvalidDataException
+            or InvalidOperationException
+            or FileNotFoundException
+            or DirectoryNotFoundException
+            or YamlDotNet.Core.YamlException
+            or ChartArchiveLimitExceededException
+            or RegistryCredentialStoreException
+            or TimeoutException)
+        {
+            return Fail(ex.Message);
+        }
+        catch (HttpRequestException)
+        {
+            return Fail("OCI chart push failed: unable to reach registry.");
+        }
+    }
+
+    internal static bool IsArchive(string chartRef)
+        => File.Exists(chartRef) && chartRef.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
+
+    internal async Task<OciChartPushResult> PublishAsync(
+        string chartRef, string remote, bool isArchive, HelmExecutionOptions options,
+        CancellationToken cancellationToken, DistributionAttempt? attempt = null)
+    {
         string? tempDir = null;
         try
         {
             string archivePath;
-            if (isDirectory)
+            if (!isArchive)
             {
                 tempDir = Path.Combine(Path.GetTempPath(), "helmsharp-push-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(tempDir);
@@ -156,9 +202,10 @@ internal sealed class ChartDistributionOperation(
                 }
             }
 
+            attempt?.Enter(DistributionStep.Publish);
             using var ociClient = createRegistryClient(options);
 
-            var pushResult = await ociClient.PushContentAsync(
+            return await ociClient.PushContentAsync(
                 targetReference,
                 archiveBytes,
                 configBytes,
@@ -168,32 +215,6 @@ internal sealed class ChartDistributionOperation(
                 explicitCredential: null,
                 maxChartBytes: maxChartBytes,
                 cancellationToken).ConfigureAwait(false);
-
-            return Ok($"Pushed: {pushResult.Reference}\nDigest: {pushResult.Digest}\nResolved: {pushResult.ResolvedReference}");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (ArgumentException)
-        {
-            return Fail(InvalidPushDestination);
-        }
-        catch (Exception ex) when (ex is OciRegistryException
-            or InvalidDataException
-            or InvalidOperationException
-            or FileNotFoundException
-            or DirectoryNotFoundException
-            or YamlDotNet.Core.YamlException
-            or ChartArchiveLimitExceededException
-            or RegistryCredentialStoreException
-            or TimeoutException)
-        {
-            return Fail(ex.Message);
-        }
-        catch (HttpRequestException)
-        {
-            return Fail("OCI chart push failed: unable to reach registry.");
         }
         finally
         {

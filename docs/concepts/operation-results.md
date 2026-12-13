@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering) and [typed release tests](../packages/action.md#typed-release-tests). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests) and [typed chart distribution](../packages/action.md#typed-distribution). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 Use the exact `IHelmClient` method name and a catalog code. Severity, category and message come from the code, not from caller-supplied text. The current catalog is:
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
 
-Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -98,19 +98,21 @@ On the development branch, `HelmRenderOperations` implements the first ten rows.
 
 ### Distribution and dependencies
 
-| # | Member | Now | Proposed | Meaning |
+On the development branch, [`HelmDistributionOperations`](../packages/action.md#typed-distribution) implements all eleven rows. Replace the command suffix `Async` with `ResultAsync`.
+
+| # | Member | Command | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
-| 19 | `PackageAsync(HelmPackageRequest)` | C | `ChartPackage` | Archive path and packaged chart identity. |
-| 20 | `PackageAsync(string)` | C | `ChartPackage` | Same archive outcome with scalar options. |
-| 21 | `PullAsync(HelmPullRequest)` | C | `ChartDownload` | Local output path and resolved chart reference when known. |
-| 22 | `PullAsync(string)` | C | `ChartDownload` | Same download outcome with scalar options. |
-| 23 | `PushAsync` | C | `Publication` | OCI reference, manifest digest and resolved reference. |
-| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `DependencyBuild` | Locked dependencies, staged archive outcomes and commit status. |
-| 3 | `DependencyBuildAsync(string)` | C | `DependencyBuild` | Same build outcome for a chart path. |
-| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `DependencyStatus[]` | Name, version, repository identity and observed status. |
-| 5 | `DependencyListAsync(string)` | C | `DependencyStatus[]` | Same list for a chart path. |
-| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `DependencyUpdate` | Resolved versions, lock write and archive outcomes. |
-| 7 | `DependencyUpdateAsync(string)` | C | `DependencyUpdate` | Same update outcome for a chart path. |
+| 19 | `PackageAsync(HelmPackageRequest)` | C | `HelmChartPackage` | Archive path and packaged chart identity. |
+| 20 | `PackageAsync(string)` | C | `HelmChartPackage` | Same archive outcome with scalar options. |
+| 21 | `PullAsync(HelmPullRequest)` | C | `HelmChartDownload` | Local output path and resolved chart reference when known. |
+| 22 | `PullAsync(string)` | C | `HelmChartDownload` | Same download outcome with scalar options. |
+| 23 | `PushAsync` | C | `OciChartPushResult` | OCI reference, manifest digest and resolved reference. |
+| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `HelmDependencyBuild` | Locked dependencies, staged archive outcomes and commit status. |
+| 3 | `DependencyBuildAsync(string)` | C | `HelmDependencyBuild` | Same build outcome for a chart path. |
+| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `IReadOnlyList<HelmDependencyStatus>` | Name, version, repository identity and observed status. |
+| 5 | `DependencyListAsync(string)` | C | `IReadOnlyList<HelmDependencyStatus>` | Same list for a chart path. |
+| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `HelmDependencyUpdate` | Resolved versions, lock write and archive outcomes. |
+| 7 | `DependencyUpdateAsync(string)` | C | `HelmDependencyUpdate` | Same update outcome for a chart path. |
 
 ### Repositories, search and metadata
 

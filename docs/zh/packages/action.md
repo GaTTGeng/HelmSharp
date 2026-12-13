@@ -79,6 +79,17 @@ static async Task<string?> PreviewAsync(
 - `Evidence.Steps` 中的 `Test` 步骤按权重、名称、种类、路径排序，从零开始编号。单项失败后继续执行；操作超时记为 `TimedOut`，余下测试记为 `NotRun`。失败时 `Value` 为空，仍可查看步骤。只有确认保存了 hook 元数据，才会设置 `PersistedRevision`。调用方取消时仍会尝试保存，随后抛出异常。重试前先核对历史记录和集群状态。
 - 两种入口都不读取 Pod 日志。类型化入口请求 `showLogs: true` 会收到 `test.logs_unavailable` 警告。执行记录不包含 hook 名称、原始日志或异常消息。旧版 `TestAsync` 的文本输出和 `showLogs` 行为不变。
 
+## 类型化 Chart 分发与依赖 {#typed-distribution}
+
+开发分支已提供 `HelmDistributionOperations`，尚未包含在 `2.1.0` 中。将[操作映射](../concepts/operation-results.md)中这 11 行方法名末尾的 `Async` 换成 `ResultAsync`。每项操作只执行一次，不要为获取路径或摘要再调用命令版。
+
+<<< @/snippets/HelmSharp.DocsSnippets/DistributionExample.cs#package{csharp}
+
+- 打包结果提供实际归档路径、名称和版本。启用 `DependencyUpdate` 时，先完成更新；更新失败则不打包。类型化方法在执行前拒绝 `SkipSchemaValidation = true`。
+- 拉取结果提供本地路径。索引解析返回 `名称:版本`，OCI 拉取返回实际请求的标签或摘要引用。直接归档 URL 或本地路径没有解析出的引用，该值为 null。仅 OCI 支持推送。只有 Registry 确认清单后，才会返回 `OciChartPushResult` 的引用、清单摘要和固定摘要引用。
+- 依赖列表区分实际状态和告警。`IncludeDiagnostics = false` 可关闭 `dependency.attention`。未声明依赖时，列表、更新和构建都成功并返回 `dependency.none`，不提交归档或锁文件。构建前先校验 `Chart.lock`，不重写它。更新与构建都区分实际版本和锁定约束，以最终路径报告归档的安装、复用和删除。更新还报告是否改写了锁文件。
+- 仅向授权调用方返回载荷。不要记录含路径的完整结果。`ClusterMutation.None` 只表示没有向 Kubernetes 写入数据，不能排除本地或仓库变化。调用方取消会抛出异常；失败或取消后，重试前先核实目标状态。
+
 ## 只依赖需要的操作
 
 以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。

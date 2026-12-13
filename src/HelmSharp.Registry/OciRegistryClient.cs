@@ -1272,7 +1272,8 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
         string Version,
         byte[] ChartArchive,
         byte[]? Provenance,
-        string ChartDigest);
+        string ChartDigest,
+        string ResolvedReference);
 
     internal async Task<OciPulledChart> PullContentAsync(
         string reference,
@@ -1407,7 +1408,11 @@ public sealed class OciRegistryClient : IOciRegistryClient, IDisposable
                 cancellationToken).ConfigureAwait(false);
         }
 
-        return new OciPulledChart(parsed, chartName, chartVersion, chartBytes, provenanceBytes, manifest.Chart.Digest);
+        var resolvedReference = parsed.Digest is not null || parsed.Tag is not null
+            ? parsed.ToString()
+            : $"{parsed}:{manifestSelector}";
+        return new OciPulledChart(parsed, chartName, chartVersion, chartBytes, provenanceBytes,
+            manifest.Chart.Digest, resolvedReference);
     }
 
     internal static string BuildSafeArchiveFileName(string name, string version)

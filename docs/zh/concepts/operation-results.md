@@ -2,7 +2,7 @@
 
 [English](../../concepts/operation-results.md) · [现有 Action API](../../api/generated/action.md) · [兼容性策略](../../versioning.md)
 
-**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)和[类型化发布测试](../packages/action.md#typed-release-tests)，其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
+**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)、[类型化发布测试](../packages/action.md#typed-release-tests)和[类型化 Chart 分发](../packages/action.md#typed-distribution)，其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
 
 命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 操作标识使用 `IHelmClient` 方法的完整名称。级别、类别和消息取自以下代码目录，不接受调用方提供的任意文本：
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
 
-可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ReleaseName`、`Namespace`、`Selector`、`OutputDir`、`ServerSideApply`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
+可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ChartPath`、`ChartReference`、`Remote`、`SkipSchemaValidation`、`ReleaseName`、`Namespace`、`Selector`、`OutputDir`、`ServerSideApply`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
 
 ## 操作映射
 
@@ -98,19 +98,21 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 ### 分发与依赖
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+开发分支的 [`HelmDistributionOperations`](../packages/action.md#typed-distribution) 使用以下 11 个入口。将命令名末尾的 `Async` 替换为 `ResultAsync`。
+
+| # | 成员 | 命令 | 类型化载荷 | 语义 |
 | ---: | --- | --- | --- | --- |
-| 19 | `PackageAsync(HelmPackageRequest)` | C | `ChartPackage` | 归档文件路径和打包后的 Chart 标识。 |
-| 20 | `PackageAsync(string)` | C | `ChartPackage` | 按独立参数传入选项，归档结果同上。 |
-| 21 | `PullAsync(HelmPullRequest)` | C | `ChartDownload` | 本地输出路径，以及能确认时的已解析 Chart 引用。 |
-| 22 | `PullAsync(string)` | C | `ChartDownload` | 按独立参数传入选项，下载结果同上。 |
-| 23 | `PushAsync` | C | `Publication` | OCI 引用、清单摘要及已解析引用。 |
-| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `DependencyBuild` | 锁定的依赖、暂存归档结果和提交状态。 |
-| 3 | `DependencyBuildAsync(string)` | C | `DependencyBuild` | 以 Chart 路径发起构建，结果同上。 |
-| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `DependencyStatus[]` | 名称、版本、仓库标识和观测到的状态。 |
-| 5 | `DependencyListAsync(string)` | C | `DependencyStatus[]` | 按 Chart 路径查询，结果同上。 |
-| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `DependencyUpdate` | 解析后的版本、锁文件写入和归档结果。 |
-| 7 | `DependencyUpdateAsync(string)` | C | `DependencyUpdate` | 按 Chart 路径更新，结果同上。 |
+| 19 | `PackageAsync(HelmPackageRequest)` | C | `HelmChartPackage` | 归档文件路径和打包后的 Chart 标识。 |
+| 20 | `PackageAsync(string)` | C | `HelmChartPackage` | 按独立参数传入选项，归档结果同上。 |
+| 21 | `PullAsync(HelmPullRequest)` | C | `HelmChartDownload` | 本地输出路径，以及能确认时的已解析 Chart 引用。 |
+| 22 | `PullAsync(string)` | C | `HelmChartDownload` | 按独立参数传入选项，下载结果同上。 |
+| 23 | `PushAsync` | C | `OciChartPushResult` | OCI 引用、清单摘要及已解析引用。 |
+| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `HelmDependencyBuild` | 锁定的依赖、暂存归档结果和提交状态。 |
+| 3 | `DependencyBuildAsync(string)` | C | `HelmDependencyBuild` | 以 Chart 路径发起构建，结果同上。 |
+| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `IReadOnlyList<HelmDependencyStatus>` | 名称、版本、仓库标识和观测到的状态。 |
+| 5 | `DependencyListAsync(string)` | C | `IReadOnlyList<HelmDependencyStatus>` | 按 Chart 路径查询，结果同上。 |
+| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `HelmDependencyUpdate` | 解析后的版本、锁文件写入和归档结果。 |
+| 7 | `DependencyUpdateAsync(string)` | C | `HelmDependencyUpdate` | 按 Chart 路径更新，结果同上。 |
 
 ### 仓库、搜索与元数据
 

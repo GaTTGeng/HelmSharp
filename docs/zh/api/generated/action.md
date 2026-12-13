@@ -350,6 +350,48 @@ public string? Version { get; }
 
 Declared version constraint.
 
+## `HelmChartDownload`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L17`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L17) |
+
+```csharp
+public sealed class HelmChartDownload
+```
+
+The selected download, not a request or a transcript.
+
+### 构造函数
+
+```csharp
+public HelmChartDownload(string path, string? resolvedReference)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L17`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L17)
+
+The selected download, not a request or a transcript.
+
+### 属性
+
+```csharp
+public string Path { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L20`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L20)
+
+Local file or extracted directory. Local inputs pass through unchanged.
+
+```csharp
+public string? ResolvedReference { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L22`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L22)
+
+OCI selector or indexed name:version. Null for local inputs and direct archive URLs.
+
 ## `HelmChartMaintainer`
 
 | 字段 | 值 |
@@ -569,6 +611,56 @@ public string Version { get; }
 源文件：[`src/HelmSharp.Action/HelmRenderResults.cs#L141`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L141)
 
 Chart version.
+
+## `HelmChartPackage`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L6`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L6) |
+
+```csharp
+public sealed class HelmChartPackage
+```
+
+The archive written by a package operation, including any version override.
+
+### 构造函数
+
+```csharp
+public HelmChartPackage(string archivePath, string name, string version)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L6`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L6)
+
+The archive written by a package operation, including any version override.
+
+### 属性
+
+```csharp
+public string ArchivePath { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L9`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L9)
+
+Actual output path, relative if a relative destination was used.
+
+```csharp
+public string Name { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L11`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L11)
+
+Chart name from the packaged metadata.
+
+```csharp
+public string Version { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L13`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L13)
+
+Effective chart version in the archive.
 
 ## `HelmChartReadme`
 
@@ -1163,6 +1255,136 @@ Orphan = 2
 
 Delete the owner while leaving dependents orphaned.
 
+## `HelmDependencyArchive`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L63`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L63) |
+
+```csharp
+public sealed class HelmDependencyArchive
+```
+
+A final archive path and its observed disposition, never a temporary staging path.
+
+### 构造函数
+
+```csharp
+public HelmDependencyArchive(string path, HelmDependencyArchiveChange change)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L63`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L63)
+
+A final archive path and its observed disposition, never a temporary staging path.
+
+### 属性
+
+```csharp
+public HelmDependencyArchiveChange Change { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L68`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L68)
+
+Whether the file was written, retained or deleted.
+
+```csharp
+public string Path { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L66`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L66)
+
+Final path under charts/.
+
+## `HelmDependencyArchiveChange`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `enum` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L52`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L52) |
+
+```csharp
+public enum HelmDependencyArchiveChange
+```
+
+Observed effect on a dependency archive in charts/.
+
+### 枚举成员
+
+```csharp
+Deleted = 2
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L59`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L59)
+
+An obsolete archive was removed.
+
+```csharp
+Unchanged = 1
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L57`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L57)
+
+The existing file already matched the staged archive.
+
+```csharp
+Written = 0
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L55`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L55)
+
+A staged archive was installed.
+
+## `HelmDependencyBuild`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L72`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L72) |
+
+```csharp
+public sealed class HelmDependencyBuild
+```
+
+The result of rebuilding from a validated lock. A build never rewrites the lock.
+
+### 属性
+
+```csharp
+public ImmutableArray<HelmDependencyArchive> Archives { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L84`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L84)
+
+Completed archive operations in commit order.
+
+```csharp
+public bool Committed { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L88`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L88)
+
+True after the install phase completed. False for the no-dependencies shortcut.
+
+```csharp
+public ImmutableArray<HelmDependencyResolution> Dependencies { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L82`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L82)
+
+Dependencies in lock order.
+
+```csharp
+public string? LockDigest { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L86`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L86)
+
+Verified lock digest, or null when no dependencies were declared.
+
 ## `HelmDependencyBuildRequest`
 
 | 字段 | 值 |
@@ -1242,6 +1464,170 @@ public bool IncludeDiagnostics { get; set; }
 源文件：[`src/HelmSharp.Action/HelmDependencyRequests.cs#L49`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDependencyRequests.cs#L49)
 
 Gets or sets whether dependency status diagnostics are requested. The default is true.
+
+## `HelmDependencyResolution`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L39`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L39) |
+
+```csharp
+public sealed class HelmDependencyResolution
+```
+
+A resolved dependency, keeping the observed version distinct from any vendored constraint.
+
+### 构造函数
+
+```csharp
+public HelmDependencyResolution(string name, string version, string lockedVersion, string? repository)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L39`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L39)
+
+A resolved dependency, keeping the observed version distinct from any vendored constraint.
+
+### 属性
+
+```csharp
+public string LockedVersion { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L46`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L46)
+
+Version or constraint recorded in Chart.lock.
+
+```csharp
+public string Name { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L42`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L42)
+
+Dependency name.
+
+```csharp
+public string? Repository { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L48`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L48)
+
+Repository identity without URL credentials, query or fragment. Null for a vendored chart.
+
+```csharp
+public string Version { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L44`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L44)
+
+Version observed while validating the local or staged chart.
+
+## `HelmDependencyStatus`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L26`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L26) |
+
+```csharp
+public sealed class HelmDependencyStatus
+```
+
+One declared dependency and the status observed by the chart inspector.
+
+### 构造函数
+
+```csharp
+public HelmDependencyStatus(string name, string? version, string? repository, string status)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L26`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L26)
+
+One declared dependency and the status observed by the chart inspector.
+
+### 属性
+
+```csharp
+public string Name { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L29`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L29)
+
+Dependency name from Chart.yaml.
+
+```csharp
+public string? Repository { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L33`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L33)
+
+Repository identity, without URL credentials, query or fragment. Null for a vendored chart.
+
+```csharp
+public string Status { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L35`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L35)
+
+Observed status: ok, unpacked, missing, wrong version, misnamed, corrupt or too many matches.
+
+```csharp
+public string? Version { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L31`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L31)
+
+Declared version constraint, if any.
+
+## `HelmDependencyUpdate`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionResults.cs#L92`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L92) |
+
+```csharp
+public sealed class HelmDependencyUpdate
+```
+
+The resolved dependencies and archive and lock effects of a completed update.
+
+### 属性
+
+```csharp
+public ImmutableArray<HelmDependencyArchive> Archives { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L105`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L105)
+
+Completed archive operations in commit order.
+
+```csharp
+public ImmutableArray<HelmDependencyResolution> Dependencies { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L103`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L103)
+
+Dependencies in declaration order.
+
+```csharp
+public string? LockDigest { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L107`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L107)
+
+Computed lock digest, or null when no dependencies were declared.
+
+```csharp
+public bool LockWritten { get; }
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionResults.cs#L109`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionResults.cs#L109)
+
+True only if the lock file was replaced.
 
 ## `HelmDependencyUpdateRequest`
 
@@ -1330,7 +1716,7 @@ Constructs a diagnostic from a stable code and validated context. Unknown identi
 public string Category { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L91`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L91)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L94`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L94)
 
 Broad error or notification category.
 
@@ -1338,7 +1724,7 @@ Broad error or notification category.
 public string Code { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L85`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L85)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L88`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L88)
 
 Stable, case-sensitive code. Branch on this rather than the message.
 
@@ -1346,7 +1732,7 @@ Stable, case-sensitive code. Branch on this rather than the message.
 public string? Field { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L106`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L106)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L109`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L109)
 
 Allowlisted request field identifier, if known.
 
@@ -1354,7 +1740,7 @@ Allowlisted request field identifier, if known.
 public int? HttpStatus { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L103`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L103)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L106`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L106)
 
 HTTP status without response data, if known.
 
@@ -1362,7 +1748,7 @@ HTTP status without response data, if known.
 public string Message { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L94`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L94)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L97`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L97)
 
 Safe display text supplied by the catalog, never copied from an exception.
 
@@ -1370,7 +1756,7 @@ Safe display text supplied by the catalog, never copied from an exception.
 public string Operation { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L82`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L82)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L85`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L85)
 
 Known operation name, not a command line.
 
@@ -1378,7 +1764,7 @@ Known operation name, not a command line.
 public HelmOperationPhase Phase { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L97`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L97)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L100`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L100)
 
 Phase of the operation, when known.
 
@@ -1386,7 +1772,7 @@ Phase of the operation, when known.
 public int? Revision { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L100`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L100)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L103`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L103)
 
 Resolved positive revision, if known.
 
@@ -1394,7 +1780,7 @@ Resolved positive revision, if known.
 public HelmDiagnosticSeverity Severity { get; }
 ```
 
-源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L88`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L88)
+源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L91`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L91)
 
 Severity assigned by the catalog.
 
@@ -1437,6 +1823,120 @@ Warning = 1
 源文件：[`src/HelmSharp.Action/HelmDiagnostic.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L12)
 
 A non-fatal finding.
+
+## `HelmDistributionOperations`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmDistributionOperations.cs#L11`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L11) |
+
+```csharp
+public sealed class HelmDistributionOperations
+```
+
+Typed chart distribution and dependency operations. None writes to Kubernetes. Authorize paths, chart inputs and destinations before use. Files and registry changes are not transactional. Caller cancellation throws; a missing receipt does not guarantee that a write did not happen.
+
+### 构造函数
+
+```csharp
+public HelmDistributionOperations(IHelmOptionsProvider optionsProvider)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L18`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L18)
+
+Uses the same repository and OCI defaults as the command client.
+
+### 方法
+
+```csharp
+public Task<HelmOperationResult<HelmDependencyBuild>> DependencyBuildResultAsync(HelmDependencyBuildRequest request, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L153`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L153)
+
+Returns the validated lock digest, observed versions and committed archive outcomes.
+
+```csharp
+public Task<HelmOperationResult<HelmDependencyBuild>> DependencyBuildResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L148`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L148)
+
+Rebuilds dependencies from Chart.lock without rewriting the lock.
+
+```csharp
+public Task<HelmOperationResult<IReadOnlyList<HelmDependencyStatus>>> DependencyListResultAsync(HelmDependencyListRequest request, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L111`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L111)
+
+Reports missing or inconsistent entries as statuses, not failed list operations.
+
+```csharp
+public Task<HelmOperationResult<IReadOnlyList<HelmDependencyStatus>>> DependencyListResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L106`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L106)
+
+Returns observed dependency statuses in declaration order.
+
+```csharp
+public Task<HelmOperationResult<HelmDependencyUpdate>> DependencyUpdateResultAsync(HelmDependencyUpdateRequest request, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L134`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L134)
+
+Returns resolved versions and the observed archive and lock outcomes.
+
+```csharp
+public Task<HelmOperationResult<HelmDependencyUpdate>> DependencyUpdateResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L129`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L129)
+
+Resolves dependencies, installs staged archives and writes a changed lock.
+
+```csharp
+public Task<HelmOperationResult<HelmChartPackage>> PackageResultAsync(HelmPackageRequest request, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L45`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L45)
+
+Optionally updates dependencies first. SkipSchemaValidation is unsupported.
+
+```csharp
+public Task<HelmOperationResult<HelmChartPackage>> PackageResultAsync(string chartPath, string? destination = null, string? version = null, string? appVersion = null, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L36`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L36)
+
+Packages a local chart and returns the effective name, version and archive path.
+
+```csharp
+public Task<HelmOperationResult<HelmChartDownload>> PullResultAsync(HelmPullRequest request, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L72`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L72)
+
+Returns the extracted directory when requested, otherwise the archive or unchanged local path.
+
+```csharp
+public Task<HelmOperationResult<HelmChartDownload>> PullResultAsync(string chartRef, string? version = null, string? destination = null, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L64`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L64)
+
+Returns the local path and the chart selector when resolved by the transport.
+
+```csharp
+public Task<HelmOperationResult<OciChartPushResult>> PushResultAsync(string chartRef, string remote, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Action/HelmDistributionOperations.cs#L88`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDistributionOperations.cs#L88)
+
+Returns the OCI client's publication receipt only after manifest acknowledgement.
 
 ## `HelmExecutionOptions`
 

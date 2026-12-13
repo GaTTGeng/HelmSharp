@@ -46,6 +46,10 @@ internal static class HelmChartPackager
         string? version = null,
         string? appVersion = null,
         CancellationToken cancellationToken = default)
+        => (await PackageChartAsync(chartPath, destination, version, appVersion, cancellationToken)).ArchivePath;
+
+    internal static async Task<HelmChartPackage> PackageChartAsync(
+        string chartPath, string? destination, string? version, string? appVersion, CancellationToken cancellationToken)
     {
         // Package stages:
         //   1. Load Chart.yaml and validate name/version/apiVersion/type.
@@ -112,7 +116,7 @@ internal static class HelmChartPackager
         var ignoreRules = await HelmIgnoreRules.LoadAsync(chartPath, cancellationToken);
         await AddDirectoryToTarAsync(tar, chartPath, chartName, chartYamlContent, outputFullPath, ignoreRules, cancellationToken);
 
-        return outputPath;
+        return new HelmChartPackage(outputPath, chartName, chartVersion);
     }
 
     private static string GetMissingFileMessage()
