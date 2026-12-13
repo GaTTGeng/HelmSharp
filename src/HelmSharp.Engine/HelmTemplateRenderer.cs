@@ -1126,7 +1126,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             if (i == 0 && parts.Count > 1 && SprigFloat.IsLiteral(parts[0]))
             {
                 var receiver = SplitArguments(parts[1]).FirstOrDefault();
-                if (receiver is "seq" or "toStrings")
+                if (receiver is "seq" or "toStrings" or "mustSlice")
                 {
                     value = SequenceFunctions.Literal(parts[0]);
                     continue;
@@ -1346,6 +1346,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             // List functions
             "list" => tokens.Skip(1).Select(t => EvaluateToken(t, context)).ToList(),
             "tuple" => tokens.Skip(1).Select(t => EvaluateToken(t, context)).ToList(),
+            "chunk" or "mustChunk" or "mustFirst" or "mustInitial" or "mustLast" or "mustRest" or "mustSlice"
+                => StrictCollections.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
             "first" => CollectionsHelpers.First(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "last" => CollectionsHelpers.Last(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "rest" => CollectionsHelpers.Rest(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
@@ -1819,6 +1821,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "false") return false;
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
+        if (token is "chunk" or "mustChunk" or "mustFirst" or "mustInitial" or "mustLast" or "mustRest" or "mustSlice")
+            return StrictCollections.Evaluate([token], context, null, null, this);
         if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);
         if (token is "all" or "any") return EvaluateAllAny([token], context, null, null);
         if (SprigFloat.IsHelper(token)) return SprigFloat.Evaluate([token], context, null, null, this);

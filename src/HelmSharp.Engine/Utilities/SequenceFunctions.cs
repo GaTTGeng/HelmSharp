@@ -75,7 +75,7 @@ internal static class SequenceFunctions
         return integer;
     }
 
-    private static long Integer(object? value, string source, bool piped, TemplateContext context)
+    internal static long Integer(object? value, string source, bool piped, TemplateContext context)
     {
         if (value is int i) return i;
         if (value is long n && (SprigFloat.IsLiteral(source) || context.IntegerLiterals.TryGetValue(value, out _)
@@ -95,7 +95,7 @@ internal static class SequenceFunctions
     private static TemplateData.Slice ToStrings(object? value)
     {
         var result = new TemplateData.Slice();
-        var remaining = MaxItems;
+        var formatter = new ItemDisplay("toStrings");
         if (value is IEnumerable items and not string and not IDictionary)
         {
             foreach (var item in items) Add(item);
@@ -107,22 +107,26 @@ internal static class SequenceFunctions
         {
             if (item is null or UrlByteString)
             {
-                CountItem();
+                formatter.CountItem();
                 if (item is not null) result.Add(item);
                 return;
             }
-            result.Add(Display(item, 0));
+            result.Add(formatter.Display(item, 0));
         }
+    }
 
-        void CountItem()
+    internal sealed class ItemDisplay(string function)
+    {
+        private int _remaining = MaxItems;
+
+        internal void CountItem()
         {
-            if (--remaining < 0)
-                throw new InvalidOperationException($"toStrings exceeds the {MaxItems} element limit.");
+            if (--_remaining < 0)
+                throw new InvalidOperationException($"{function} exceeds the {MaxItems} element limit.");
         }
 
-        // Omit nil only at the top level. Nested slices and maps are single
-        // strings, not flattened output or CLR collection type names.
-        string Display(object? item, int depth)
+        // Format nested values without flattening them or printing CLR type names.
+        internal string Display(object? item, int depth)
         {
             CountItem();
             if (depth > 64) throw new InvalidOperationException("Exceeded the template value nesting limit.");
@@ -131,8 +135,8 @@ internal static class SequenceFunctions
                 null => "<nil>",
                 string text => text,
                 byte[] bytes when depth == 0 => Encoding.UTF8.GetString(bytes),
-                IDictionary map when map.Count > remaining => throw new InvalidOperationException(
-                    $"toStrings exceeds the {MaxItems} element limit."),
+                IDictionary map when map.Count > _remaining => throw new InvalidOperationException(
+                    $"{function} exceeds the {MaxItems} element limit."),
                 IDictionary map => "map[" + string.Join(" ", map.Keys.Cast<object>()
                     .OrderBy(TypeConverters.ToTemplateString, StringComparer.Ordinal)
                     .Select(key => TypeConverters.ToTemplateString(key) + ":" + Display(map[key], depth + 1))) + "]",
