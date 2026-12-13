@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using HelmSharp.Repo;
 using static HelmSharp.Action.CommandFormatter;
 
@@ -36,7 +35,7 @@ internal sealed class RepositoryOperation(
     {
         using var repo = openRepository();
         var repos = await repo.ListRepositoriesAsync(cancellationToken);
-        return Ok(JsonSerializer.Serialize(repos, JsonDefaults));
+        return Ok(FormatJson(repos));
     }
 
     public async Task<CommandResult> SearchAsync(
@@ -48,7 +47,7 @@ internal sealed class RepositoryOperation(
         var results = repoUrl is null
             ? await repo.SearchRepoAsync(keyword, cancellationToken)
             : await repo.SearchRepoAsync(repoUrl, keyword, cancellationToken: cancellationToken);
-        return Ok(JsonSerializer.Serialize(results, JsonDefaults));
+        return Ok(FormatJson(results));
     }
 
     public async Task<CommandResult> IndexAsync(

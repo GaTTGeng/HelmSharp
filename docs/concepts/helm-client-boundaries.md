@@ -62,7 +62,7 @@ The existing three-argument constructor composes two internal factories. They re
 
 List filters exact labels before applying a positive limit. History keeps store order. A revision lookup opens its reader before rejecting a negative revision, then reads history once for a nonnegative revision. Zero selects the highest revision regardless of status. This is not the deployment selection used by diff or rollback.
 
-`StoredHookCodec` decodes hook records or falls back to extracting legacy hooks from the manifest. It does not execute hooks. Inspection and lifecycle callers share this decoder. The existing `Ok`, `Fail` and `JsonDefaults` moved unchanged into `CommandFormatter` so neither operation needs a reference back to the façade. Request validation and release naming remain separate work.
+`StoredHookCodec` decodes hook records or falls back to extracting legacy hooks from the manifest. It does not execute hooks. Inspection and lifecycle callers share this decoder. The existing `Ok`, `Fail` and `JsonDefaults` moved unchanged into `CommandFormatter` so neither operation needs a reference back to the façade. For the subsequent validation, formatting and naming changes, see #285 below.
 
 ### Rendering and diff in [#279](https://github.com/GaTTGeng/HelmSharp/issues/279)
 
@@ -105,6 +105,14 @@ All three index overloads use the same local request handler. It copies the requ
 `HubSearchOperation` borrows a process-wide HTTP client. It escapes the keyword before entering the HTTP error handler and returns successful response text unchanged. Transport errors, including cancellation during the request, become failed commands.
 
 `EnvironmentOperation` caches the assembly version, not the environment values. It reads settings in the existing order on every call. Version and environment retain their synchronous results even for a canceled token. `LeafOperationTests` exercises the boundaries with an in-memory store, temporary metadata, a fake HTTP handler and a dictionary of settings.
+
+### Request validation, formatting and naming in [#285](https://github.com/GaTTGeng/HelmSharp/issues/285)
+
+`RequestValidator` checks upgrade and rollback fields before the options read. The stream still starts validation on its first move. Unsupported options are reported by name, in the existing order. Each lifecycle caller checks server-side apply after reading options. An invalid uninstall request returns a failed command before starting its timer. Push checks cancellation, then validates the destination before looking for a chart.
+
+`CommandFormatter` owns the result streams, shared release diagnostics, lint report and indented web JSON. Operations still choose the data to serialize and whether to throw or return a failed command. Lint keeps warnings before errors and a final platform newline. JSON has no added newline.
+
+`HelmClient.GenerateReleaseName` delegates to `ReleaseNameGenerator`. Nonblank templates replace each case-insensitive `%RELEASE-NAME%` with the original chart argument. The default uses the filename without its last extension, truncates the stem to 20 characters and appends whole Unix seconds from the system clock. The naming tests use a fixed clock.
 
 ## Observable behavior and regression evidence
 

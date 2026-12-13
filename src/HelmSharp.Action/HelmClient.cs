@@ -113,20 +113,7 @@ public class HelmClient : IHelmClient,
     /// When no template is given, produces <c>{chart-stem}-{unix-seconds}</c> with the stem truncated to 20 characters.
     /// </summary>
     public static string GenerateReleaseName(string chartName, string? nameTemplate = null)
-    {
-        if (!string.IsNullOrWhiteSpace(nameTemplate))
-        {
-            // Helm's name template supports Go template functions; only the
-            // %RELEASE-NAME% placeholder is expanded here.
-            return nameTemplate.Replace("%RELEASE-NAME%", chartName, StringComparison.OrdinalIgnoreCase);
-        }
-
-        // Default: chart-name + timestamp
-        var baseName = Path.GetFileNameWithoutExtension(chartName);
-        if (baseName.Length > 20)
-            baseName = baseName[..20];
-        return $"{baseName}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
-    }
+        => ReleaseNameGenerator.Generate(chartName, nameTemplate, TimeProvider.System);
 
     /// <summary>
     /// Installs or upgrades a release (equivalent to <c>helm install</c> / <c>helm upgrade</c>).
@@ -160,10 +147,10 @@ public class HelmClient : IHelmClient,
         // --- 1. Validate request and pin down the operation scope ---
         // A single timeout covers hooks, apply, and readiness wait, matching Helm's
         // --timeout semantics for the whole lifecycle operation.
-        ValidateUpgradeRequest(request);
+        RequestValidator.ValidateUpgradeRequest(request);
         var context = await _contexts.CreateAsync(cancellationToken);
         var options = context.Options;
-        ValidateServerSideApplyOption(options);
+        RequestValidator.ValidateServerSideApplyOption(options);
         var timeout = context.ResolveTimeout(request.TimeoutSeconds);
         using var operation = OperationTimeout.Start(cancellationToken, timeout);
         var operationToken = operation.Token;
@@ -222,14 +209,14 @@ public class HelmClient : IHelmClient,
             request.CreateNamespace || !request.Install,
             operationToken);
         if (HasActivePendingOperation(existingHistory))
-            throw new InvalidOperationException($"another operation is in progress for release {request.ReleaseName}");
+            throw new InvalidOperationException(OperationInProgress(request.ReleaseName));
 
         // --- 5. Resolve install-vs-upgrade state and render the manifest ---
         // isUpgrade drives .Release.IsUpgrade and which pre/post hook events fire;
         // revision is the number this operation will store if it succeeds.
         var (isUpgrade, revision) = ReleaseHistoryPolicy.ResolveReleaseRenderState(existingHistory);
         if (!isUpgrade && !request.Install)
-            throw new InvalidOperationException($"release: not found: {request.ReleaseName}");
+            throw new InvalidOperationException(ReleaseNotFound(request.ReleaseName));
 
         var overrides = ResolveUpgradeOverrides(existingHistory, isUpgrade, request.ReuseValues, providedOverrides);
         var values = HelmValues.BuildFromOverrides(chart, overrides);
@@ -1355,17 +1342,15 @@ public class HelmClient : IHelmClient,
         CancellationToken cancellationToken = default)
     {
         // --- 1. Validate request and pin down the operation scope ---
-        if (string.IsNullOrWhiteSpace(request.ReleaseName))
-            return Fail("release name is required");
-        if (!Enum.IsDefined(request.DeletionPropagation))
-            return Fail($"unsupported Kubernetes deletion propagation value: {(int)request.DeletionPropagation}");
+        if (RequestValidator.GetUninstallError(request) is { } error)
+            return Fail(error);
 
         using var operation = OperationTimeout.StartIfPositive(cancellationToken, request.TimeoutSeconds);
         var operationToken = operation.Token;
 
         var context = await _contexts.CreateAsync(operationToken);
         var options = context.Options;
-        ValidateServerSideApplyOption(options);
+        RequestValidator.ValidateServerSideApplyOption(options);
         var ns = context.ResolveNamespace(request.Namespace);
         using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
         var client = session.Client;
@@ -1375,7 +1360,7 @@ public class HelmClient : IHelmClient,
         var latest = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
         var history = await store.HistoryAsync(request.ReleaseName, ns, operationToken);
         if (HasActivePendingOperation(history))
-            return Fail($"another operation is in progress for release {request.ReleaseName}");
+            return Fail(OperationInProgress(request.ReleaseName));
 
         // --- 3. Second-uninstall purge path ---
         // When KeepHistory was used on the first uninstall, the records remain with status
@@ -1390,7 +1375,7 @@ public class HelmClient : IHelmClient,
             }
         }
         if (latest is null)
-            return Fail($"release: not found: {request.ReleaseName}");
+            return Fail(ReleaseNotFound(request.ReleaseName));
 
         var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
         var hookTimeout = context.ResolveUninstallHookTimeout(request.TimeoutSeconds);
@@ -1541,10 +1526,10 @@ public class HelmClient : IHelmClient,
         CancellationToken cancellationToken = default)
     {
         // --- 1. Validate request and pin down the operation scope ---
-        ValidateRollbackRequest(request);
+        RequestValidator.ValidateRollbackRequest(request);
         var context = await _contexts.CreateAsync(cancellationToken);
         var options = context.Options;
-        ValidateServerSideApplyOption(options);
+        RequestValidator.ValidateServerSideApplyOption(options);
         var timeout = context.ResolveTimeout(request.TimeoutSeconds);
         using var operation = OperationTimeout.Start(cancellationToken, timeout);
         var operationToken = operation.Token;
@@ -1556,11 +1541,11 @@ public class HelmClient : IHelmClient,
         // --- 2. Load release history and guard against concurrent operations ---
         var current = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
         if (current is null)
-            return Fail($"release: not found: {request.ReleaseName}");
+            return Fail(ReleaseNotFound(request.ReleaseName));
 
         var storedHistory = await store.HistoryAsync(request.ReleaseName, ns, operationToken);
         if (HasActivePendingOperation(storedHistory))
-            return Fail($"another operation is in progress for release {request.ReleaseName}");
+            return Fail(OperationInProgress(request.ReleaseName));
 
         // --- 3. Select the target revision ---
         // Explicit revision > 0 picks that exact record; revision 0 means "previous", the
@@ -1849,7 +1834,7 @@ public class HelmClient : IHelmClient,
     {
         var context = await _contexts.CreateAsync(cancellationToken);
         var options = context.Options;
-        ValidateServerSideApplyOption(options);
+        RequestValidator.ValidateServerSideApplyOption(options);
         var ns = context.ResolveNamespace(@namespace);
         var timeout = context.ResolveTimeout(timeoutSeconds);
         using var operation = OperationTimeout.StartIfPositive(cancellationToken, timeout);
@@ -1860,7 +1845,7 @@ public class HelmClient : IHelmClient,
 
         var latest = await store.GetLatestAsync(releaseName, ns, operationToken);
         if (latest is null)
-            return Fail($"release: not found: {releaseName}");
+            return Fail(ReleaseNotFound(releaseName));
 
         // Test hooks are ordered by weight first (Helm semantics), then name/kind/path so
         // equal-weight hooks still run in a deterministic order across invocations.
@@ -2210,92 +2195,6 @@ public class HelmClient : IHelmClient,
         HelmDependencyListRequest request,
         CancellationToken cancellationToken = default)
         => _dependencies.ListAsync(request, cancellationToken);
-
-    /// <summary>
-    /// Validates an upgrade/install request: required fields, mutually exclusive flags
-    /// (ReuseValues/ResetValues), dependent flags (WaitForJobs requires Wait or Atomic), and
-    /// rejects options the managed lifecycle does not implement.
-    /// </summary>
-    private static void ValidateUpgradeRequest(HelmUpgradeInstallRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        if (string.IsNullOrWhiteSpace(request.ReleaseName))
-            throw new ArgumentException("ReleaseName is required.", nameof(request));
-        if (string.IsNullOrWhiteSpace(request.Chart))
-            throw new ArgumentException("Chart is required.", nameof(request));
-        if (request.TimeoutSeconds is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "TimeoutSeconds must be greater than zero.");
-        if (request.MaxHistory is < 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "MaxHistory cannot be negative.");
-        if (request is { ReuseValues: true, ResetValues: true })
-            throw new ArgumentException("ReuseValues and ResetValues cannot both be enabled.", nameof(request));
-        if (request is { WaitForJobs: true, Wait: false, Atomic: false })
-            throw new ArgumentException("WaitForJobs requires Wait or Atomic.", nameof(request));
-        if (request is { ReuseValues: true, DryRun: true })
-            throw new NotSupportedException("ReuseValues is not supported for DryRun because it requires stored release values.");
-
-        var unsupported = new List<string>();
-        if (request.Force) unsupported.Add(nameof(request.Force));
-        if (request.Devel) unsupported.Add(nameof(request.Devel));
-        if (request.GenerateName) unsupported.Add(nameof(request.GenerateName));
-        if (!string.IsNullOrWhiteSpace(request.NameTemplate)) unsupported.Add(nameof(request.NameTemplate));
-        if (request.TakeOwnership) unsupported.Add(nameof(request.TakeOwnership));
-        if (request.RollbackOnFailure) unsupported.Add(nameof(request.RollbackOnFailure));
-        if (request.RenderSubchartNotes) unsupported.Add(nameof(request.RenderSubchartNotes));
-        if (request.HideSecret) unsupported.Add(nameof(request.HideSecret));
-        if (!string.IsNullOrWhiteSpace(request.ServerSideApply)) unsupported.Add(nameof(request.ServerSideApply));
-        if (!string.IsNullOrWhiteSpace(request.CaFile)) unsupported.Add(nameof(request.CaFile));
-        if (!string.IsNullOrWhiteSpace(request.CertFile)) unsupported.Add(nameof(request.CertFile));
-        if (!string.IsNullOrWhiteSpace(request.KeyFile)) unsupported.Add(nameof(request.KeyFile));
-        if (request.InsecureSkipTlsVerify) unsupported.Add(nameof(request.InsecureSkipTlsVerify));
-        if (!string.IsNullOrWhiteSpace(request.Username)) unsupported.Add(nameof(request.Username));
-        if (!string.IsNullOrWhiteSpace(request.Password)) unsupported.Add(nameof(request.Password));
-        if (!string.IsNullOrWhiteSpace(request.RepoUrl)) unsupported.Add(nameof(request.RepoUrl));
-        if (request.PassCredentials) unsupported.Add(nameof(request.PassCredentials));
-        if (request.PlainHttp) unsupported.Add(nameof(request.PlainHttp));
-        if (!string.IsNullOrWhiteSpace(request.Keyring)) unsupported.Add(nameof(request.Keyring));
-        if (request.Verify) unsupported.Add(nameof(request.Verify));
-        if (request.DisableOpenApiValidation) unsupported.Add(nameof(request.DisableOpenApiValidation));
-        if (request.SkipSchemaValidation) unsupported.Add(nameof(request.SkipSchemaValidation));
-        if (request.EnableDns) unsupported.Add(nameof(request.EnableDns));
-        if (request.DependencyUpdate) unsupported.Add(nameof(request.DependencyUpdate));
-        if (unsupported.Count > 0)
-        {
-            throw new NotSupportedException(
-                $"The managed lifecycle API does not support: {string.Join(", ", unsupported)}.");
-        }
-    }
-
-    // The managed lifecycle only performs client-side apply; server-side apply would change
-    // field ownership semantics and is rejected rather than silently downgraded.
-    private static void ValidateServerSideApplyOption(HelmExecutionOptions options)
-    {
-        if (options.ServerSideApply)
-        {
-            throw new NotSupportedException(
-                "HelmExecutionOptions.ServerSideApply is not supported by the managed lifecycle API. " +
-                "Set it to false before applying resources.");
-        }
-    }
-
-    /// <summary>
-    /// Validates a rollback request: required fields, non-negative revision, positive timeout,
-    /// and dependent flags (WaitForJobs requires Wait).
-    /// </summary>
-    private static void ValidateRollbackRequest(HelmRollbackRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        if (string.IsNullOrWhiteSpace(request.ReleaseName))
-            throw new ArgumentException("ReleaseName is required.", nameof(request));
-        if (request.Revision < 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "Revision cannot be negative.");
-        if (request.TimeoutSeconds is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "TimeoutSeconds must be greater than zero.");
-        if (request.MaxHistory is < 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "MaxHistory cannot be negative.");
-        if (request is { WaitForJobs: true, Wait: false })
-            throw new ArgumentException("WaitForJobs requires Wait.", nameof(request));
-    }
 
     private static HelmReleaseHookRecord ToReleaseHook(HelmHook hook)
         => new()
