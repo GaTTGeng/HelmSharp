@@ -64,6 +64,14 @@ List filters exact labels before applying a positive limit. History keeps store 
 
 `StoredHookCodec` decodes hook records or falls back to extracting legacy hooks from the manifest. It does not execute hooks. Inspection and lifecycle callers share this decoder. The existing `Ok`, `Fail` and `JsonDefaults` moved unchanged into `CommandFormatter` so neither operation needs a reference back to the façade. Request validation and release naming remain separate work.
 
+### Rendering and diff in [#279](https://github.com/GaTTGeng/HelmSharp/issues/279)
+
+`TemplateOperation` has no release reader or Kubernetes client. Plain template resolves chart references and can write the post-rendered documents to disk. Template with notes loads the path directly and appends notes **after** post-rendering the manifest, even when an output directory was supplied. Both use the request's capabilities and upgrade flag.
+
+`DiffOperation` opens an `IReleaseReader` with the request's kubeconfig overrides and reads history before loading the local chart. It disposes the reader after rendering or on failure. The current side uses only the highest deployed revision. The new side uses the explicit release name, configured capabilities and the highest revision of **any** status to decide the next number. This command does not run lifecycle validation, post-renderers or apply logic.
+
+Install/upgrade and these operations share `ValuesFileOrder` for the single file followed by the file list. Only exact matches of the single path are removed from that list. Diff and install/upgrade also share the pure render-state rule in `ReleaseHistoryPolicy`. Renderers, output buffers and history remain local to each call.
+
 ## Observable behavior and regression evidence
 
 The names below identify tests or test classes in `tests/HelmSharp.Tests` unless otherwise noted. They are representative checks, not a claim that every failure boundary is covered.
