@@ -1319,6 +1319,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "b32dec" => EncodingHelpers.Base32Decode(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
 
             // Path functions
+            "osBase" or "osClean" or "osDir" or "osExt" or "osIsAbs" =>
+                OsPath.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
             "dir" => Path.GetDirectoryName(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))) ?? string.Empty,
             "base" => Path.GetFileName(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "ext" => Path.GetExtension(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
@@ -1820,6 +1822,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);
         if (token is "all" or "any") return EvaluateAllAny([token], context, null, null);
         if (SprigFloat.IsHelper(token)) return SprigFloat.Evaluate([token], context, null, null, this);
+        if (token is "osBase" or "osClean" or "osDir" or "osExt" or "osIsAbs")
+            return OsPath.Evaluate([token], context, null, null, this);
         if (token == "dict") return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (long.TryParse(token, out var l))
         {
