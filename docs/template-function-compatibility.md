@@ -13,19 +13,19 @@ Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds 
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
-| Supported | 178 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
-| Unsupported | 58 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
+| Supported | 183 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
+| Unsupported | 53 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
 | Intentionally excluded | 2 | Helm removes this Sprig helper from its function map. HelmSharp rejects it with the same path-aware diagnostic. |
 
 ## Named CLI checks
 
-`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 177 supported upstream names to #358–#362. The 178th entry, `mustSortAlpha`, is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
+`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 182 supported upstream names to #358–#362. The 183rd entry, `mustSortAlpha`, is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
 ### Text, regular expressions, paths, URLs, JSON, encodings and digests
 
-`TextFunctionCases` checks all 60 names in this group against Helm CLI v4.2.2. Each has a direct and a pipeline call with the same operands. With 39 boundary cases, this gives 159 probes. Of these, 125 match on the observed value or failure, including 10 shared errors for invalid ranges, counts, patterns and URL inputs. The probes compare the basename and rootedness of `clean` results separately, never the machine's working directory. They normalize CRLF to LF for wrapped lines and pretty JSON.
+`TextFunctionCases` checks all 63 names in this group against Helm CLI v4.2.2. Each has a direct and a pipeline call with the same operands. With 61 boundary cases, this gives 187 probes. Of these, 153 match on the observed value or failure, including 18 shared errors for invalid ranges, counts, patterns, URL and JSON inputs. The probes compare the basename and rootedness of `clean` results separately, never the machine's working directory. They normalize CRLF to LF for wrapped lines and pretty JSON.
 
 The other 34 probes **record differences, not parity**:
 
@@ -53,9 +53,11 @@ The other 10 probes **record differences, not parity**. They assert each rendere
 
 ## Sprig v3.3.0
 
-### Supported (156)
+### Supported (159)
 
-`abbrev`, `add`, `adler32sum`, `ago`, `append`, `atoi`, `b32dec`, `b32enc`, `b64dec`, `b64enc`, `base`, `bcrypt`, `camelcase`, `cat`, `ceil`, `clean`, `coalesce`, `compact`, `concat`, `contains`, `date`, `date_in_zone`, `date_modify`, `dateInZone`, `dateModify`, `deepCopy`, `deepEqual`, `default`, `dict`, `dig`, `dir`, `div`, `duration`, `durationRound`, `empty`, `ext`, `fail`, `first`, `float64`, `floor`, `fromJson`, `genPrivateKey`, `get`, `has`, `hasKey`, `hasPrefix`, `hasSuffix`, `htmlDate`, `htmlDateInZone`, `indent`, `initial`, `initials`, `int`, `int64`, `isAbs`, `join`, `kebabcase`, `keys`, `kindIs`, `kindOf`, `last`, `list`, `lower`, `max`, `merge`, `mergeOverwrite`, `min`, `mod`, `mul`, `must_date_modify`, `mustAppend`, `mustCompact`, `mustDateModify`, `mustDeepCopy`, `mustHas`, `mustMerge`, `mustMergeOverwrite`, `mustPrepend`, `mustRegexReplaceAllLiteral`, `mustReverse`, `mustToDate`, `mustToJson`, `mustUniq`, `mustWithout`, `nindent`, `nospace`, `now`, `omit`, `pick`, `pluck`, `plural`, `prepend`, `quote`, `randAlpha`, `randAlphaNum`, `randAscii`, `randInt`, `randNumeric`, `regexFind`, `regexFindAll`, `regexMatch`, `regexReplaceAll`, `regexReplaceAllLiteral`, `regexSplit`, `repeat`, `replace`, `rest`, `reverse`, `round`, `semver`, `semverCompare`, `set`, `sha1sum`, `sha256sum`, `sha512sum`, `shuffle`, `slice`, `snakecase`, `sortAlpha`, `split`, `splitList`, `squote`, `sub`, `substr`, `swapcase`, `ternary`, `title`, `toDate`, `toDecimal`, `toJson`, `toPrettyJson`, `toRawJson`, `toString`, `trim`, `trimAll`, `trimPrefix`, `trimSuffix`, `trunc`, `tuple`, `typeIs`, `typeIsLike`, `typeOf`, `uniq`, `unixEpoch`, `unset`, `until`, `untilStep`, `untitle`, `upper`, `urlJoin`, `urlParse`, `uuidv4`, `values`, `without`, `wrap`, `wrapWith`.
+`abbrev`, `add`, `adler32sum`, `ago`, `append`, `atoi`, `b32dec`, `b32enc`, `b64dec`, `b64enc`, `base`, `bcrypt`, `camelcase`, `cat`, `ceil`, `clean`, `coalesce`, `compact`, `concat`, `contains`, `date`, `date_in_zone`, `date_modify`, `dateInZone`, `dateModify`, `deepCopy`, `deepEqual`, `default`, `dict`, `dig`, `dir`, `div`, `duration`, `durationRound`, `empty`, `ext`, `fail`, `first`, `float64`, `floor`, `fromJson`, `genPrivateKey`, `get`, `has`, `hasKey`, `hasPrefix`, `hasSuffix`, `htmlDate`, `htmlDateInZone`, `indent`, `initial`, `initials`, `int`, `int64`, `isAbs`, `join`, `kebabcase`, `keys`, `kindIs`, `kindOf`, `last`, `list`, `lower`, `max`, `merge`, `mergeOverwrite`, `min`, `mod`, `mul`, `must_date_modify`, `mustAppend`, `mustCompact`, `mustDateModify`, `mustDeepCopy`, `mustFromJson`, `mustHas`, `mustMerge`, `mustMergeOverwrite`, `mustPrepend`, `mustRegexReplaceAllLiteral`, `mustReverse`, `mustToDate`, `mustToJson`, `mustToPrettyJson`, `mustToRawJson`, `mustUniq`, `mustWithout`, `nindent`, `nospace`, `now`, `omit`, `pick`, `pluck`, `plural`, `prepend`, `quote`, `randAlpha`, `randAlphaNum`, `randAscii`, `randInt`, `randNumeric`, `regexFind`, `regexFindAll`, `regexMatch`, `regexReplaceAll`, `regexReplaceAllLiteral`, `regexSplit`, `repeat`, `replace`, `rest`, `reverse`, `round`, `semver`, `semverCompare`, `set`, `sha1sum`, `sha256sum`, `sha512sum`, `shuffle`, `slice`, `snakecase`, `sortAlpha`, `split`, `splitList`, `squote`, `sub`, `substr`, `swapcase`, `ternary`, `title`, `toDate`, `toDecimal`, `toJson`, `toPrettyJson`, `toRawJson`, `toString`, `trim`, `trimAll`, `trimPrefix`, `trimSuffix`, `trunc`, `tuple`, `typeIs`, `typeIsLike`, `typeOf`, `uniq`, `unixEpoch`, `unset`, `until`, `untilStep`, `untitle`, `upper`, `urlJoin`, `urlParse`, `uuidv4`, `values`, `without`, `wrap`, `wrapWith`.
+
+`mustFromJson` decodes objects, arrays, scalars and `null`. Malformed JSON fails rendering. `mustToPrettyJson` indents by two spaces and escapes HTML-sensitive characters. `mustToRawJson` produces compact JSON with literal `<`, `>` and `&`. Both fail rendering on values that JSON cannot represent, such as non-finite numbers.
 
 For `urlParse` and `urlJoin`, percent escapes carry bytes, not necessarily valid UTF-8. The Helm CLI v4.2.2 fixture checks paths, fragments, userinfo and accepted host names, including mixed Unicode and invalid bytes. For example, `http://x/%FF` rejoins as `http://x/%FF`, while a literal percent in `http://x/%25FF` stays escaped. The query remains raw, userinfo is re-escaped, and malformed escapes in decoded components still fail.
 
@@ -65,9 +67,9 @@ Use `quote` on a decoded path, host or fragment for Go-style `\xff` escapes, or 
 
 `dateModify` and `date_modify` take a signed duration followed by a time. Combine `h`, `m`, `s`, `ms`, `us` (also `µs` or `μs`) and `ns`, as in `-1h30m`. Invalid durations such as `1d` leave the time unchanged; `mustDateModify` and `must_date_modify` instead stop rendering. `date_in_zone` takes a Go layout, a time or Unix seconds, then a zone. An unknown zone falls back to UTC. The Helm CLI v4.2.2 probes check elapsed time across clock changes: in New York on March 10, 2024, one hour after 01:30 EST is 03:30 EDT.
 
-### Unsupported (50)
+### Unsupported (47)
 
-`abbrevboth`, `add1`, `add1f`, `addf`, `all`, `any`, `biggest`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustFromJson`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `mustToPrettyJson`, `mustToRawJson`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `splitn`, `subf`, `toStrings`.
+`abbrevboth`, `add1`, `add1f`, `addf`, `all`, `any`, `biggest`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `splitn`, `subf`, `toStrings`.
 
 ### Intentionally excluded by Helm (2)
 
@@ -87,23 +89,25 @@ The following names are available independently of Helm's `FuncMap`. Native temp
 
 ## Helm-only additions
 
-### Supported (7)
+### Supported (9)
 
-`fromYaml`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`.
+`fromJsonArray`, `fromYaml`, `fromYamlArray`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`.
 
-`HelmHelperCases` checks all seven names in 46 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+`HelmHelperCases` checks all nine names in 79 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+
+Both array decoders take strings. A scalar, a map or malformed input returns a list containing one diagnostic rather than stopping rendering. The result of `fromJsonArray "null"` has length zero but serializes back to `null`; `fromYamlArray "null"` and empty YAML return `[]`. YAML reads only the first document. Detailed error wording can vary between parsers.
 
 `toYamlPretty` indents lists under mapping keys by two spaces. It removes only the encoder's final newline, preserving line breaks inside literal text. A null argument produces `null`; an encoding failure produces an empty string. Wrong argument counts and errors evaluating an argument still fail rendering. Use `toYaml` to retain its existing list layout.
 
 The pretty encoder writes timestamps and non-finite numbers as YAML scalars. The existing `float64` conversion accepts `"NaN"`, `"+Infinity"` and `"-Infinity"`; the shorter `"+Inf"` and `"-Inf"` become zero before encoding.
 
-Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `toYamlPretty (float64 "1")` emits `1`. This matches the rendered text, not a type-preserving round trip: a reader may interpret `<<` as a merge key or `1` as an integer. One of the 46 cases records a difference rather than a match: for `0.00001` and `1000000` as floating-point inputs, Helm writes `1e-05` and `1e+06`; HelmSharp writes `1E-05` and `1000000`.
+Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `toYamlPretty (float64 "1")` emits `1`. This matches the rendered text, not a type-preserving round trip: a reader may interpret `<<` as a merge key or `1` as an integer. One of the 79 cases records a difference rather than a match: for `0.00001` and `1000000` as floating-point inputs, Helm writes `1e-05` and `1e+06`; HelmSharp writes `1E-05` and `1000000`.
 
 `include` preserves the helper's rendered whitespace. Trim markers act on adjacent template text, not values produced by actions. The probes compare exact strings, explicit trimming and missing-template errors. If a chart relied on implicit trimming, pipe the result through `trim` explicitly.
 
-### Unsupported (4)
+### Unsupported (2)
 
-`fromJsonArray`, `fromToml`, `fromYamlArray`, `toToml`.
+`fromToml`, `toToml`.
 
 ## HelmSharp renderer-only extension
 

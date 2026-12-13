@@ -75,9 +75,7 @@ public class TemplateFunctionTests(ITestOutputHelper output)
     [Theory]
     [InlineData("abbrevinitial", "10 \"example.text\"")]
     [InlineData("auto", "")]
-    [InlineData("fromJsonArray", ".Values.input")]
     [InlineData("fromToml", ".Values.input")]
-    [InlineData("fromYamlArray", ".Values.input")]
     [InlineData("toToml", ".Values")]
     public void Render_UnsupportedFunctions_ReportPathAwareDiagnostic(string functionName, string arguments)
     {

@@ -1375,6 +1375,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "ge" => CoreFunctions.CompareOp(tokens, context, pipelineValue, (a, _) => a >= 0, this),
 
             // JSON / YAML / TOML
+            "fromJsonArray" or "fromYamlArray" or "mustFromJson" or "mustToPrettyJson" or "mustToRawJson"
+                => EvaluateSerialization(tokens, context, pipelineValue, hasPipelineValue),
             "toJson" => SerializationFunctions.ToJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "mustToJson" => SerializationFunctions.ToJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "fromJson" => SerializationFunctions.FromJson(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
@@ -1430,6 +1432,24 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (tokens.Count - 1 + (hasPipelineValue ? 1 : 0) != 1)
             throw new InvalidOperationException($"wrong number of args for {tokens[0]}: want 1");
         return hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
+    }
+
+    private object? EvaluateSerialization(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
+    {
+        var function = tokens[0];
+        var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
+        if (count != 1)
+            throw new InvalidOperationException($"wrong number of args for {function}: want 1 got {count}");
+
+        // A missing value still occupies a pipeline argument. Evaluate before decoding:
+        // only parse failures, not upstream template errors, become diagnostic lists.
+        var value = hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
+        if (function is "mustToPrettyJson" or "mustToRawJson")
+            return MustJson.Encode(function, value);
+        if (!hasPipelineValue && tokens[1] == "nil")
+            throw new InvalidOperationException("cannot assign nil to string");
+        return TemplateData.Decode(function, value);
     }
 
     private string ToYamlPretty(
