@@ -17,7 +17,14 @@ namespace HelmSharp.Action;
 /// Managed Helm-compatible client. It renders charts and applies Kubernetes resources without invoking helm.
 /// Release state is stored as Kubernetes secrets via <see cref="HelmReleaseStore"/>, mirroring Helm's secret driver.
 /// </summary>
-public class HelmClient : IHelmClient
+public class HelmClient : IHelmClient,
+    IHelmRenderer,
+    IHelmReleaseDiff,
+    IHelmReleaseReader,
+    IHelmReleaseClient,
+    IHelmRevisionStatusReader,
+    IHelmRevisionValuesReader,
+    IHelmRollbackRequestClient
 {
     private static readonly HttpClient SharedHttpClient = new();
     private static readonly string ProductVersion =

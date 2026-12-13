@@ -15,6 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../docs/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs" Link="Examples/ClientCapabilities.cs" />
     <Compile Include="../../docs/snippets/HelmSharp.DocsSnippets/ValuesExamples.cs" Link="Examples/ValuesExamples.cs" />
   </ItemGroup>
 

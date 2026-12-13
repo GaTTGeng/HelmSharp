@@ -1,10 +1,10 @@
 # ADR: Discover Helm client capabilities before calling them
 
-**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** Today, use [`IHelmClient` and `HelmClient`](../api/generated/action.md). The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
+**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** The [rendering and release interfaces](../packages/action.md#request-only-the-operations-you-use) are implemented on the development branch. The chart, dependency, repository, registry, metadata and search interfaces remain proposals. The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
 
 ## Decision
 
-Add independent interfaces to the **`HelmSharp.Action` package and namespace**, alongside the façade, its requests and `CommandResult`. The built-in `HelmClient` will implement each contract directly. A renderer or a test double can implement just one. No narrow interface inherits `IHelmClient` or another capability, and `IHelmClient` does not inherit them. Lower-level packages need no reference back to Action.
+Add independent interfaces to the **`HelmSharp.Action` package and namespace**, alongside the façade, its requests and `CommandResult`. The built-in `HelmClient` implements each contract directly as it is introduced. A renderer or a test double can implement just one. No narrow interface inherits `IHelmClient` or another capability, and `IHelmClient` does not inherit them. Lower-level packages need no reference back to Action.
 
 A capability promises **every** operation in its row. All members of the proposed contracts are abstract, with the same signatures as today, including parameter names, nullability, defaults, cancellation and the asynchronous stream. Do not add throwing defaults. Adding an operation to a published interface could break implementers; use a separate opt-in contract for new optional behavior.
 
@@ -14,7 +14,7 @@ Numbers are one-based lines in the [frozen signature baseline](https://github.co
 
 ### Rendering and releases · [#299](https://github.com/GaTTGeng/HelmSharp/issues/299)
 
-| Proposed owner | Lines | Members |
+| Owner | Lines | Members |
 | --- | --- | --- |
 | `IHelmRenderer` | 44, 45 | `TemplateAsync`, `TemplateWithNotesAsync` |
 | `IHelmReleaseDiff` | 8 | `DiffAsync` |
