@@ -79,7 +79,6 @@ public class TemplateFunctionTests(ITestOutputHelper output)
     [InlineData("fromToml", ".Values.input")]
     [InlineData("fromYamlArray", ".Values.input")]
     [InlineData("toToml", ".Values")]
-    [InlineData("toYamlPretty", ".Values")]
     public void Render_UnsupportedFunctions_ReportPathAwareDiagnostic(string functionName, string arguments)
     {
         var chart = new HelmChart {
