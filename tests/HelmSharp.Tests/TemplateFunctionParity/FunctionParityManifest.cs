@@ -83,6 +83,7 @@ internal static class FunctionParityManifest
             "randAlphaNum", "randAscii", "randInt", "randNumeric", "shuffle", "unixEpoch",
         ],
         [
+            .. DateFunctionCases.All,
             new("uuidv4", "version-and-variant", ValidShape: IsUuidV4),
         ]),
     ];

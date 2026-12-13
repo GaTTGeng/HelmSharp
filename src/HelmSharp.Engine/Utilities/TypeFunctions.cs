@@ -7,6 +7,8 @@ namespace HelmSharp.Engine;
 /// </summary>
 internal static class TypeFunctions
 {
+    public static string TypeOf(object? value) => value is TemplateDate ? "time.Time" : value?.GetType().FullName ?? "nil";
+
     /// <summary>
     /// Sprig <c>kindOf</c>: Go-style kind name for a value
     /// (<c>nil</c>, <c>bool</c>, <c>int64</c>, <c>float64</c>, <c>string</c>,
@@ -17,6 +19,7 @@ internal static class TypeFunctions
         => value switch
         {
             null => "nil",
+            TemplateDate => "struct",
             bool => "bool",
             int or long => "int64",
             double or float => "float64",
@@ -75,6 +78,7 @@ internal static class TypeFunctions
         {
             "string" => val is string or UrlByteString,
             "bool" => val is bool,
+            "time.Time" => val is TemplateDate,
             "int" => val is int or long,
             "float64" => val is double or float,
             "[]interface {}" => val is IList<object?>,
