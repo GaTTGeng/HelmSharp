@@ -10,6 +10,32 @@ namespace HelmSharp.Repo;
 /// </summary>
 internal static class HelmChartVersionResolver
 {
+    internal static HelmChartVersion ResolveEntry(
+        HelmRepoIndex index,
+        string chartName,
+        string? versionConstraint,
+        bool exactVersion)
+    {
+        if (!index.Entries.TryGetValue(chartName, out var versions))
+            throw new InvalidOperationException($"Chart '{chartName}' not found in repository.");
+
+        var entry = exactVersion
+            ? versions.FirstOrDefault(candidate =>
+                string.Equals(candidate.Version, versionConstraint?.Trim(), StringComparison.Ordinal))
+            : Resolve(versions, versionConstraint);
+        if (entry is not null)
+            return entry;
+
+        var requested = string.IsNullOrWhiteSpace(versionConstraint)
+            ? "latest stable version"
+            : exactVersion
+                ? $"exact version '{versionConstraint}'"
+                : $"version constraint '{versionConstraint}'";
+        throw new InvalidOperationException(
+            $"Chart '{chartName}' has no version satisfying {requested}. Available versions: " +
+            string.Join(", ", versions.Select(candidate => candidate.Version)));
+    }
+
     /// <summary>
     /// Picks the highest chart version satisfying <paramref name="constraint"/>.
     /// When the constraint is not a valid range it is treated as an exact version string.
