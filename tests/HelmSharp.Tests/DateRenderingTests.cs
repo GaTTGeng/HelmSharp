@@ -121,8 +121,8 @@ public sealed class DateRenderingTests
     }
 
     [Theory]
-    [InlineData("mustFirst")]
-    [InlineData("mustLast")]
+    [InlineData("mustToToml")]
+    [InlineData("mustToYaml")]
     public void RemainingUnsupportedHelpersRetainTheTemplatePath(string function)
     {
         var error = Assert.Throws<InvalidOperationException>(() => Render(function + " \"argument\""));
