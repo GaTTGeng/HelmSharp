@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection) and [typed rendering and chart inspection](../packages/action.md#typed-rendering). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering) and [typed release tests](../packages/action.md#typed-release-tests). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 Use the exact `IHelmClient` method name and a catalog code. Severity, category and message come from the code, not from caller-supplied text. The current catalog is:
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`
+- `Warning`: `dependency.none`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`
 - `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
 
-Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -66,7 +66,7 @@ The implemented and proposed columns name the payload `T`, not a new interface. 
 
 ### Release lifecycle and tests
 
-| # | Member | Now | Proposed | Meaning |
+| # | Member | Now | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
 | 49 | `UpgradeInstallAsync` | C | `Deployment` | Install or upgrade, preview flag, attempted and persisted revision, recovery evidence. |
 | 50 | `UpgradeInstallStreamAsync` | S | Stream adapter | Keep progress, dry-run output and completion text. Choose the typed operation instead of replaying the stream. |
@@ -74,7 +74,9 @@ The implemented and proposed columns name the payload `T`, not a new interface. 
 | 33 | `RollbackAsync(string)` | C | `Rollback` | Same outcome using the short form’s defaults. |
 | 47 | `UninstallAsync(HelmUninstallRequest)` | C | `Removal` | Deleted and retained resources, purge or retained history, tombstone revision if saved. |
 | 48 | `UninstallAsync(string)` | C | `Removal` | Same outcome using the short form’s defaults. |
-| 46 | `TestAsync` | C | `TestRun` | Per-hook pass, failure, timeout or not run; record evidence persistence separately. No raw logs. |
+| 46 | `TestAsync` | C | `HelmTestRun` | Per-hook pass, failure, timeout or not run; record evidence persistence separately. No raw logs. |
+
+Row 46 is implemented on the development branch. [Release tests](../packages/action.md#typed-release-tests) return `HelmTestRun` on success. The structured execution log in `Evidence.Steps` identifies each test by index even when the run fails. A final `Save` step reports hook metadata persistence, not whether the tests passed.
 
 ### Rendering and chart inspection
 

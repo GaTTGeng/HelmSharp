@@ -71,6 +71,16 @@ static async Task<string?> PreviewAsync(
 - Lint warnings allow success. Errors leave the payload absent. Chart inspection returns original defaults, ordered CRD documents and template text by path. Missing README text is null, even though the command prints a placeholder. A packaged chart's root README is available to the typed reader.
 - `CreateAsync` and `EnvAsync` stay command-only: scaffolding returns a confirmation and environment output is for display. Neither is a typed query. Never log the whole result; even metadata can contain private references.
 
+## Typed release tests {#typed-release-tests}
+
+`HelmReleaseTestOperations` is on the development branch, not in `2.1.0`. Authorize the release first and run only trusted hooks: they can create or delete resources and update release storage. Call `TestResultAsync` **instead of** `TestAsync`, not in addition to it. Use a positive timeout.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ReleaseTestExample.cs#test{csharp}
+
+- The latest deployed revision is selected. No deployed revision returns `release.not_found`. No tests means success, empty `Value.Tests` and no cluster writes. After all tests pass and metadata is saved, the payload includes hook names, kinds and timestamps in execution order. Keep names out of public logs.
+- Read the `Test` steps in `Evidence.Steps` by zero-based index in weight/name/kind/path order. An ordinary failure lets later tests run. The operation deadline records `TimedOut` and leaves later tests `NotRun`. On failure the steps survive even though `Value` is null. Only a confirmed hook metadata save sets `PersistedRevision`. Caller cancellation still attempts finalization and then throws. Check history and cluster state before retrying.
+- Neither entry point reads pod logs. Requesting `showLogs: true` on the typed method yields a `test.logs_unavailable` warning. The execution log excludes hook names, raw output and exception text. Legacy `TestAsync` keeps its command text and ignores `showLogs` as before.
+
 ## Request only the operations you use
 
 The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.

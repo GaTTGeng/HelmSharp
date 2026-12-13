@@ -2,7 +2,7 @@
 
 [English](../../concepts/operation-results.md) · [现有 Action API](../../api/generated/action.md) · [兼容性策略](../../versioning.md)
 
-**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)和[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)，其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
+**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)和[类型化发布测试](../packages/action.md#typed-release-tests)，其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
 
 命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 操作标识使用 `IHelmClient` 方法的完整名称。级别、类别和消息取自以下代码目录，不接受调用方提供的任意文本：
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`
+- `Warning`: `dependency.none`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`
 - `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
 
-可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ReleaseName`、`Namespace`、`Selector`、`OutputDir`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
+可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ReleaseName`、`Namespace`、`Selector`、`OutputDir`、`ServerSideApply`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
 
 ## 操作映射
 
@@ -66,7 +66,7 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 ### 发布生命周期与测试
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+| # | 成员 | 当前 | 类型化结果值 | 语义 |
 | ---: | --- | --- | --- | --- |
 | 49 | `UpgradeInstallAsync` | C | `Deployment` | 安装或升级、预览标志、尝试及已持久化的修订、恢复证据。 |
 | 50 | `UpgradeInstallStreamAsync` | S | Stream adapter | 保留进度、预演输出和完成消息。需要类型化结果时改用对应入口，不重复消费或执行。 |
@@ -74,7 +74,9 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 | 33 | `RollbackAsync(string)` | C | `Rollback` | 沿用简写参数默认值，结果同上。 |
 | 47 | `UninstallAsync(HelmUninstallRequest)` | C | `Removal` | 已删除和保留的资源、清除或保留历史、已保存的卸载修订号。 |
 | 48 | `UninstallAsync(string)` | C | `Removal` | 沿用简写参数默认值，结果同上。 |
-| 46 | `TestAsync` | C | `TestRun` | 按 hook 记录通过、失败、超时或未执行；另记执行证据的持久化情况。无原始日志。 |
+| 46 | `TestAsync` | C | `HelmTestRun` | 按 hook 记录通过、失败、超时或未执行；另记执行证据的持久化情况。无原始日志。 |
+
+开发分支已实现第 46 行：[发布测试](../packages/action.md#typed-release-tests)返回 `HelmTestRun`。执行记录使用 `Evidence.Steps`，即使整个操作失败，也能按序号区分各测试的结果。最后的 `Save` 步骤只表示 hook 元数据的保存结果，不表示所有测试均已通过。
 
 ### 渲染与 Chart 检查
 
