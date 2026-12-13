@@ -162,6 +162,448 @@ Adapts a known implementation of every HelmSharp.Action.IHelmChartPublisher oper
 
 - `System.ArgumentNullException`: client is null.
 
+## `HelmChartContents`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L169`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L169) |
+
+```csharp
+public sealed class HelmChartContents
+```
+
+Chart contents taken from a single load, with no CLI headings or placeholders.
+
+### Properties
+
+```csharp
+public ImmutableArray<string> Crds { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L187`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L187)
+
+Individual CRD YAML documents in loader order.
+
+```csharp
+public HelmChartMetadata Metadata { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L181`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L181)
+
+Loaded chart metadata.
+
+```csharp
+public string? Notes { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L189`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L189)
+
+Notes rendered with the show-all identity, or null when absent or empty.
+
+```csharp
+public ImmutableSortedDictionary<string, string> Templates { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L185`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L185)
+
+Original template text keyed by chart-relative path, in ordinal order.
+
+```csharp
+public string ValuesYaml { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L183`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L183)
+
+Original default values.
+
+## `HelmChartCrds`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L68`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L68) |
+
+```csharp
+public sealed class HelmChartCrds
+```
+
+Custom resource definitions in chart loader order.
+
+### Constructors
+
+```csharp
+public HelmChartCrds(ImmutableArray<string> documents)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L68`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L68)
+
+Custom resource definitions in chart loader order.
+
+### Properties
+
+```csharp
+public ImmutableArray<string> Documents { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L71`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L71)
+
+Individual serialized YAML documents, empty when there are no CRDs.
+
+## `HelmChartDefaults`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L54`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L54) |
+
+```csharp
+public sealed class HelmChartDefaults
+```
+
+Unmodified chart defaults, without release values or overrides.
+
+### Constructors
+
+```csharp
+public HelmChartDefaults(string valuesYaml)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L54`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L54)
+
+Unmodified chart defaults, without release values or overrides.
+
+### Properties
+
+```csharp
+public string ValuesYaml { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L57`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L57)
+
+Original values.yaml content, empty when absent.
+
+## `HelmChartDependencyInfo`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L86`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L86) |
+
+```csharp
+public sealed class HelmChartDependencyInfo
+```
+
+Declared dependency metadata, not a resolved or downloaded dependency.
+
+### Properties
+
+```csharp
+public string? Alias { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L109`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L109)
+
+Optional alternate name.
+
+```csharp
+public string? Condition { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L105`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L105)
+
+Values path controlling enablement.
+
+```csharp
+public bool Enabled { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L107`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L107)
+
+Declared enablement, before evaluating values.
+
+```csharp
+public string Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L99`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L99)
+
+Dependency name.
+
+```csharp
+public string? Repository { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L103`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L103)
+
+Declared repository reference. Authorize this field before exposing it.
+
+```csharp
+public string? Version { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L101`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L101)
+
+Declared version constraint.
+
+## `HelmChartMaintainer`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L75`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L75) |
+
+```csharp
+public sealed class HelmChartMaintainer
+```
+
+A chart maintainer as declared in Chart.yaml.
+
+### Constructors
+
+```csharp
+public HelmChartMaintainer(string? name, string? email, string? url)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L75`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L75)
+
+A chart maintainer as declared in Chart.yaml.
+
+### Properties
+
+```csharp
+public string? Email { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L80`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L80)
+
+Optional contact address.
+
+```csharp
+public string? Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L78`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L78)
+
+Maintainer name.
+
+```csharp
+public string? Url { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L82`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L82)
+
+Optional profile URL.
+
+## `HelmChartManifest`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L47`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L47) |
+
+```csharp
+public sealed class HelmChartManifest
+```
+
+Chart YAML rendered under the show identity, not a stored release.
+
+### Constructors
+
+```csharp
+public HelmChartManifest(string manifest)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L47`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L47)
+
+Chart YAML rendered under the show identity, not a stored release.
+
+### Properties
+
+```csharp
+public string Manifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L50`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L50)
+
+Rendered manifest YAML.
+
+## `HelmChartMetadata`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L113`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L113) |
+
+```csharp
+public sealed class HelmChartMetadata
+```
+
+Immutable metadata from the loaded chart. This is domain content, not safe diagnostic text.
+
+### Properties
+
+```csharp
+public string ApiVersion { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L137`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L137)
+
+Chart metadata API version.
+
+```csharp
+public string? AppVersion { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L143`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L143)
+
+Informational application version.
+
+```csharp
+public ImmutableArray<HelmChartDependencyInfo> Dependencies { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L163`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L163)
+
+Declared dependencies in order.
+
+```csharp
+public bool Deprecated { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L149`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L149)
+
+Whether the chart declares itself deprecated.
+
+```csharp
+public string? Description { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L145`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L145)
+
+Chart description.
+
+```csharp
+public string? Home { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L151`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L151)
+
+Optional home page.
+
+```csharp
+public string? Icon { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L153`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L153)
+
+Optional icon reference.
+
+```csharp
+public ImmutableArray<string> Keywords { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L159`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L159)
+
+Declared keyword strings in order.
+
+```csharp
+public string? KubeVersion { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L155`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L155)
+
+Declared Kubernetes version constraint.
+
+```csharp
+public ImmutableArray<HelmChartMaintainer> Maintainers { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L161`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L161)
+
+Maintainer entries in declaration order.
+
+```csharp
+public string Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L139`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L139)
+
+Chart name.
+
+```csharp
+public ImmutableArray<string> Sources { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L157`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L157)
+
+Declared source strings in order.
+
+```csharp
+public ImmutableArray<string> TemplatePaths { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L165`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L165)
+
+Chart-relative template paths in ordinal order.
+
+```csharp
+public string Type { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L147`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L147)
+
+Chart type, defaulting to application.
+
+```csharp
+public string Version { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L141`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L141)
+
+Chart version.
+
+## `HelmChartReadme`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L61`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L61) |
+
+```csharp
+public sealed class HelmChartReadme
+```
+
+Chart documentation without a command placeholder.
+
+### Constructors
+
+```csharp
+public HelmChartReadme(string? content)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L61`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L61)
+
+Chart documentation without a command placeholder.
+
+### Properties
+
+```csharp
+public string? Content { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L64`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L64)
+
+Original text, or null when no README is available.
+
 ## `HelmClient`
 
 | Field | Value |
@@ -888,7 +1330,7 @@ Constructs a diagnostic from a stable code and validated context. Unknown identi
 public string Category { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L87`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L87)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L90`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L90)
 
 Broad error or notification category.
 
@@ -896,7 +1338,7 @@ Broad error or notification category.
 public string Code { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L81`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L81)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L84`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L84)
 
 Stable, case-sensitive code. Branch on this rather than the message.
 
@@ -904,7 +1346,7 @@ Stable, case-sensitive code. Branch on this rather than the message.
 public string? Field { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L102`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L102)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L105`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L105)
 
 Allowlisted request field identifier, if known.
 
@@ -912,7 +1354,7 @@ Allowlisted request field identifier, if known.
 public int? HttpStatus { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L99`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L99)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L102`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L102)
 
 HTTP status without response data, if known.
 
@@ -920,7 +1362,7 @@ HTTP status without response data, if known.
 public string Message { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L90`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L90)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L93`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L93)
 
 Safe display text supplied by the catalog, never copied from an exception.
 
@@ -928,7 +1370,7 @@ Safe display text supplied by the catalog, never copied from an exception.
 public string Operation { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L78`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L78)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L81`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L81)
 
 Known operation name, not a command line.
 
@@ -936,7 +1378,7 @@ Known operation name, not a command line.
 public HelmOperationPhase Phase { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L93`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L93)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L96`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L96)
 
 Phase of the operation, when known.
 
@@ -944,7 +1386,7 @@ Phase of the operation, when known.
 public int? Revision { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L96`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L96)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L99`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L99)
 
 Resolved positive revision, if known.
 
@@ -952,7 +1394,7 @@ Resolved positive revision, if known.
 public HelmDiagnosticSeverity Severity { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L84`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L84)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L87`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L87)
 
 Severity assigned by the catalog.
 
@@ -1241,6 +1683,114 @@ Test = 8
 ```
 
 Source: [`src/HelmSharp.Action/HelmHookExecutor.cs#L23`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmHookExecutor.cs#L23)
+
+## `HelmLintReport`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L32`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L32) |
+
+```csharp
+public sealed class HelmLintReport
+```
+
+Summary of a successful lint pass. Findings are on the operation result.
+
+### Constructors
+
+```csharp
+public HelmLintReport(string name, string version, int templateCount, int warningCount)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L32`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L32)
+
+Summary of a successful lint pass. Findings are on the operation result.
+
+### Properties
+
+```csharp
+public int CheckCount { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L41`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L41)
+
+Name, version, template presence and render checks plus one syntax check per template.
+
+```csharp
+public string Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L35`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L35)
+
+Chart name.
+
+```csharp
+public int TemplateCount { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L39`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L39)
+
+Number of template files checked.
+
+```csharp
+public string Version { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L37`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L37)
+
+Chart version.
+
+```csharp
+public int WarningCount { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L43`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L43)
+
+Number of non-fatal findings.
+
+## `HelmManifestComparison`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L23`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L23) |
+
+```csharp
+public sealed class HelmManifestComparison
+```
+
+The two inputs of a manifest comparison, not a unified diff.
+
+### Constructors
+
+```csharp
+public HelmManifestComparison(string? currentManifest, string proposedManifest)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L23`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L23)
+
+The two inputs of a manifest comparison, not a unified diff.
+
+### Properties
+
+```csharp
+public string? CurrentManifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L26`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L26)
+
+The latest deployed revision's manifest, or null if no revision is deployed.
+
+```csharp
+public string ProposedManifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L28`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L28)
+
+Rendered YAML using the revision after the highest stored revision.
 
 ## `HelmOperationEvidence`
 
@@ -2599,6 +3149,188 @@ public string Yaml { get; }
 Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L85`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L85)
 
 User-supplied values or computed values including chart defaults.
+
+## `HelmRender`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L7) |
+
+```csharp
+public sealed class HelmRender
+```
+
+The post-rendered YAML, without progress or a file export confirmation.
+
+### Constructors
+
+```csharp
+public HelmRender(string manifest)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L7)
+
+The post-rendered YAML, without progress or a file export confirmation.
+
+### Properties
+
+```csharp
+public string Manifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L10`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L10)
+
+Rendered YAML. Treat the content as sensitive.
+
+## `HelmRenderOperations`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderOperations.cs#L11`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L11) |
+
+```csharp
+public sealed class HelmRenderOperations
+```
+
+Typed rendering and chart inspection. Only diff reads cluster history. No operation writes to the cluster. Diagnostics use fixed catalog text. Authorize the payload separately: it can contain sensitive chart or release data. Caller cancellation throws System.OperationCanceledException; unexpected faults propagate.
+
+### Constructors
+
+```csharp
+public HelmRenderOperations(IHelmOptionsProvider optionsProvider)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L19`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L19)
+
+Uses the supplied options provider on demand, not a snapshot of its settings.
+
+### Methods
+
+```csharp
+public Task<HelmOperationResult<HelmManifestComparison>> DiffResultAsync(string releaseName, HelmUpgradeInstallRequest request, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L62`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L62)
+
+Reads history for the explicit release name and renders the proposal without applying it.
+
+```csharp
+public Task<HelmOperationResult<HelmLintReport>> LintResultAsync(string chartPath, string? valuesContent = null, Dictionary<string, string>? setValues = null, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L72`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L72)
+
+Returns counts on success and ordered findings as diagnostics. Warnings alone do not fail lint.
+
+```csharp
+public Task<HelmOperationResult<HelmChartContents>> ShowAllResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L122`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L122)
+
+Loads the chart once and returns its contents and rendered notes without CLI formatting.
+
+```csharp
+public Task<HelmOperationResult<HelmChartMetadata>> ShowChartResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L94`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L94)
+
+Returns loaded chart metadata and ordered template paths without rendering.
+
+```csharp
+public Task<HelmOperationResult<HelmChartCrds>> ShowCrdsResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L116`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L116)
+
+Returns ordered CRD documents. A chart with no CRDs returns an empty collection.
+
+```csharp
+public Task<HelmOperationResult<HelmChartManifest>> ShowManifestResultAsync(string chartPath, string? version = null, string? valuesContent = null, Dictionary<string, string>? setValues = null, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L83`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L83)
+
+Renders a chart or resolved chart reference under the show identity.
+
+```csharp
+public Task<HelmOperationResult<HelmChartReadme>> ShowReadmeResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L106`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L106)
+
+Returns the README if present. Missing content is not a failure.
+
+```csharp
+public Task<HelmOperationResult<HelmChartDefaults>> ShowValuesResultAsync(string chartPath, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L100`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L100)
+
+Returns the chart's original values.yaml text, not computed release values.
+
+```csharp
+public Task<HelmOperationResult<HelmRender>> TemplateResultAsync(HelmTemplateRequest request, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L36`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L36)
+
+Returns the post-rendered manifest. Use the command API for directory export.
+
+```csharp
+public Task<HelmOperationResult<HelmRenderWithNotes>> TemplateWithNotesResultAsync(HelmTemplateRequest request, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderOperations.cs#L49`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderOperations.cs#L49)
+
+Loads a chart path and returns manifest and optional notes separately. Does not export files.
+
+## `HelmRenderWithNotes`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRenderResults.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L14) |
+
+```csharp
+public sealed class HelmRenderWithNotes
+```
+
+A single render with the NOTES template evaluated separately.
+
+### Constructors
+
+```csharp
+public HelmRenderWithNotes(string manifest, string? notes)
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L14)
+
+A single render with the NOTES template evaluated separately.
+
+### Properties
+
+```csharp
+public string Manifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L17`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L17)
+
+The post-rendered YAML before any NOTES separator.
+
+```csharp
+public string? Notes { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L19`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L19)
+
+Rendered NOTES text, or null when absent or empty.
 
 ## `HelmRevisionSummary`
 

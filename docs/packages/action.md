@@ -40,6 +40,37 @@ On the development branch (not in `2.1.0`), create `new HelmReleaseInspection(op
 
 `GetManifestResultAsync` never re-renders. Absent notes and hooks produce null `Notes` from `GetNotesResultAsync` and an empty collection from `GetHooksResultAsync`. `GetAllResultAsync` reads metadata, manifest and user values from one revision in one call. Payloads can contain sensitive data. Do not log the whole result or forward it to unauthorized callers. See the [inspection payloads](../concepts/operation-results.md#release-inspection).
 
+## Typed rendering and chart inspection {#typed-rendering}
+
+Available on the development branch, not in `2.1.0`. The [operation map](../concepts/operation-results.md) lists all ten payloads.
+
+Use `HelmRenderOperations` for these ten operations. Replace the command suffix `Async` with `ResultAsync`. This is a separate service, not a new requirement on `IHelmClient`. Only diff reads release history. All ten report `HelmClusterMutation.None`; that does not rule out a chart download or a caller-supplied post-renderer.
+
+```csharp
+using HelmSharp.Action;
+
+static async Task<string?> PreviewAsync(
+    IHelmOptionsProvider options, string chartPath, CancellationToken cancellationToken)
+{
+    var operations = new HelmRenderOperations(options);
+    var result = await operations.TemplateResultAsync(
+        new HelmTemplateRequest { Chart = chartPath, ReleaseName = "preview" }, cancellationToken);
+    if (!result.Succeeded)
+    {
+        // Select diagnostics, not the submitted values or exception messages.
+        foreach (var finding in result.Diagnostics)
+            Console.Error.WriteLine($"{finding.Operation}: {finding.Code}");
+        return null;
+    }
+    return result.Value!.Manifest; // Deliver only to an authorized caller.
+}
+```
+
+- Template and diff need a nonblank chart and release name. Diff requires a nonblank resolved namespace and an explicit name valid as a Kubernetes label value. It returns null for `CurrentManifest` when nothing is deployed. `ProposedManifest` still uses the next revision after the entire history.
+- `TemplateResultAsync` returns post-rendered YAML. A nonblank `OutputDir` produces `validation.unsupported` before any reads or writes. Use `TemplateAsync` for file export. `TemplateWithNotesResultAsync` loads a local path and ignores the output directory like its command counterpart. `Notes` is separate from the transformed manifest and null when empty.
+- Lint warnings allow success. Errors leave the payload absent. Chart inspection returns original defaults, ordered CRD documents and template text by path. Missing README text is null, even though the command prints a placeholder. A packaged chart's root README is available to the typed reader.
+- `CreateAsync` and `EnvAsync` stay command-only: scaffolding returns a confirmation and environment output is for display. Neither is a typed query. Never log the whole result; even metadata can contain private references.
+
 ## Request only the operations you use
 
 The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.

@@ -17,35 +17,46 @@ internal sealed class DiffOperation(
         HelmUpgradeInstallRequest request,
         CancellationToken cancellationToken = default)
     {
+        var comparison = await CompareAsync(releaseName, request, cancellationToken);
+        var output = new StringBuilder();
+        output.AppendLine("=== Current Manifest ===");
+        output.AppendLine(comparison.CurrentManifest);
+        output.AppendLine("=== New Manifest ===");
+        output.AppendLine(comparison.ProposedManifest);
+        return Ok(output.ToString());
+    }
+
+    internal async Task<HelmManifestComparison> CompareAsync(string releaseName, HelmUpgradeInstallRequest request,
+        CancellationToken cancellationToken, RenderAttempt? attempt = null)
+    {
         var context = await contexts.CreateAsync(cancellationToken);
         var options = context.Options;
         var ns = context.ResolveNamespace(request.Namespace);
+        attempt?.BeforeReader(ns);
         using var reader = await openReader(
             options, request.KubeConfigPath, request.KubeConfigContent, cancellationToken);
 
         // --- 1. Current side: the latest deployed revision's stored manifest ---
         // Only "deployed" records count; a failed/pending latest must not be shown as current.
+        attempt?.Enter(RenderStep.History);
         var history = await reader.HistoryAsync(releaseName, ns, cancellationToken);
         var currentManifest = history
             .Where(record => string.Equals(record.Status, "deployed", StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(record => record.Revision)
             .Select(record => record.Manifest)
-            .FirstOrDefault() ?? string.Empty;
+            .FirstOrDefault();
 
         // --- 2. New side: render with the same install/upgrade render-state rules ---
-        var chart = await charts.LoadAsync(request.Chart, cancellationToken);
+        var chart = await charts.LoadAsync(request.Chart, cancellationToken, attempt);
+        attempt?.Enter(RenderStep.Values);
         var valuesFiles = ValuesFileOrder.Combine(request.ValuesFile, request.ValuesFiles);
         var values = await HelmValues.BuildAsync(
             chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues,
             request.SetStringValues, request.SetJsonValues, cancellationToken);
+        attempt?.Enter(RenderStep.Render);
         var newManifest = RenderDiffManifest(chart, releaseName, ns, values, options, history);
 
-        var output = new StringBuilder();
-        output.AppendLine("=== Current Manifest ===");
-        output.AppendLine(currentManifest);
-        output.AppendLine("=== New Manifest ===");
-        output.AppendLine(newManifest);
-        return Ok(output.ToString());
+        return new HelmManifestComparison(currentManifest, newManifest);
     }
 
     /// <summary>
