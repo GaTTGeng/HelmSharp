@@ -60,6 +60,24 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 如果已知旧版客户端实现了某个接口的**全部操作**，可以使用 `HelmServiceAdapters` 中对应的工厂方法：`ForRepositories`、`ForRegistry`、`ForMetadata` 或 `ForHubSearch`。适配器只暴露所选接口，不接管客户端的生命周期，不探测能力，也不改变原有客户端的类型。
 
+## 迁移到按作用域注册的客户端
+
+开发分支上的 `HelmSharp.Action` 引用了 `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2。使用宿主应用的容器，导入 `HelmSharp.Action` 和 `Microsoft.Extensions.DependencyInjection` 即可。注册是可选的，原有的直接构造方式仍然可用。
+
+**内置客户端。** 保留应用已有的 `IHelmOptionsProvider` 注册，通常使用 scoped 生命周期。在启动时，将宿主的服务集合传给以下方法。原来单独注册的 `AddScoped<IHelmClient, HelmClient>()` 或 `AddScoped<HelmClient>()` 可以保留。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientRegistration.cs#register-previews{csharp}
+
+从请求或任务的作用域中解析使用方，不要从根容器解析。在同一作用域内，具体客户端、`IHelmClient` 和全部 16 个默认能力接口指向同一个实例。新的作用域会获得新的客户端。已有的能力接口注册和按键注册保持不变。每次操作使用各自的请求和取消令牌，以下两个使用方都无需依赖服务提供程序。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientRegistration.cs#preview-consumers{csharp}
+
+**自定义客户端。** 先注册客户端。对于未指定键的客户端，如果使用自定义实现、工厂、现有实例或非 scoped 生命周期，或者存在多个客户端注册，`AddHelmClientCapabilities()` 不会添加任何服务。这样既不会创建第二个客户端，也不会试调用未支持的操作或改变对象的释放责任。
+
+启动时只绑定已确认支持的能力。例如，旧版 scoped 客户端已实现 Hub 搜索时，可导入 `Microsoft.Extensions.DependencyInjection.Extensions`，注册以下不接管客户端生命周期的适配器。不确定是否支持时请省略此注册。必须搜索 Hub 的使用方直接依赖 `IHelmHubSearch`；可选功能应单独检查此绑定。被包装的客户端类型不会改变。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientRegistration.cs#register-hub{csharp}
+
 ## 重要的生命周期约束
 
 评审时使用试运行。安装、升级、回滚和保留历史的卸载会留下供后续检查的 Secret 生命周期记录；默认卸载会清除历史。成功升级和回滚会 supersede 之前的已部署 revision。只有在构造生命周期记录并启动持久化处理后发生的失败才会保留失败 revision；验证、Chart 加载或渲染、客户端或历史初始化以及命名空间创建可能更早失败，因而不会留下 revision。未实现的选项会在变更集群前失败，不会被悄悄忽略。
