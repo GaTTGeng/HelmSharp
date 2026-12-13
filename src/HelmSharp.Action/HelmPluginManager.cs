@@ -11,18 +11,30 @@ namespace HelmSharp.Action;
 /// no Windows device names) and every resolved path must stay inside the configured plugin
 /// directory. Plugin directories and entry scripts that are symlinks/reparse points are rejected
 /// so a link planted under the plugins root cannot redirect reads or execution outside it.
+/// Install only trusted content. Plugins run with the caller's OS privileges, not in a sandbox.
+/// Source policy is not a signature or digest check; never expose installation or execution
+/// directly to untrusted tenants.
 /// </remarks>
 public class HelmPluginManager
 {
-    private static readonly HttpClient SharedHttpClient = new();
+    private readonly PluginSourcePolicy _sources;
     private readonly string _pluginsDir;
 
     /// <summary>
     /// Creates a manager rooted at <paramref name="pluginsDir"/>, defaulting to
-    /// <c>~/.helmsharp/plugins</c>. The directory is created if missing.
+    /// <c>~/.helmsharp/plugins</c>. Accepts trusted local directories and HTTPS sources.
     /// </summary>
     public HelmPluginManager(string? pluginsDir = null)
+        : this(pluginsDir, new HelmPluginInstallOptions { AllowLocalDirectories = true })
     {
+    }
+
+    /// <summary>Creates a manager with an explicit source policy for every installation.</summary>
+    /// <param name="pluginsDir">Trusted plugin directory, created if missing. Null selects the default.</param>
+    /// <param name="installOptions">Installation policy. Local directories require explicit opt-in.</param>
+    public HelmPluginManager(string? pluginsDir, HelmPluginInstallOptions installOptions)
+    {
+        _sources = new PluginSourcePolicy(installOptions);
         _pluginsDir = Path.GetFullPath(pluginsDir ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".helmsharp", "plugins"));
@@ -30,57 +42,71 @@ public class HelmPluginManager
     }
 
     /// <summary>
-    /// Installs a plugin from a URL or local directory. Plugin names must use only ASCII letters,
-    /// digits, dots, underscores, and hyphens, and must begin and end with a letter or digit.
-    /// Remote sources ending in .tgz/.tar.gz are downloaded and extracted; other URLs are saved
-    /// as plugin.sh. Writes a plugin.json metadata file on success.
+    /// Installs a trusted plugin from a permitted directory or URL. Remote downloads require
+    /// HTTPS by default. The source policy is checked before each request, including up to five
+    /// redirects. Never include credentials in a plugin URL.
     /// </summary>
+    /// <remarks>
+    /// Use only trusted inputs: this method does not verify content integrity or publisher identity.
+    /// Non-archive downloads become plugin.sh. Running a plugin executes code as the calling user.
+    /// </remarks>
+    /// <param name="name">Portable ASCII name using letters, digits, dots, underscores and hyphens,
+    /// starting and ending with a letter or digit.</param>
+    /// <param name="source">An existing trusted directory path or an absolute URL without credentials.</param>
+    /// <param name="ct">Cancels the installation.</param>
     /// <returns>The full path of the installed plugin directory.</returns>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a portable plugin name.</exception>
-    /// <exception cref="InvalidOperationException">The plugin is already installed, or its directory is a symlink.</exception>
+    /// <exception cref="InvalidOperationException">The source is not permitted or the target already exists.</exception>
     public async Task<string> InstallAsync(string name, string source, CancellationToken ct = default)
     {
         var pluginDir = ResolvePluginDirectory(name);
-        EnsurePluginDirectoryIsNotLink(pluginDir, name);
-        if (Directory.Exists(pluginDir))
-            throw new InvalidOperationException($"Plugin '{name}' is already installed");
-
-        Directory.CreateDirectory(pluginDir);
-        // Re-check after creation in case the parent was manipulated into a link race.
-        EnsurePluginDirectoryIsNotLink(pluginDir, name);
-
-        if (Directory.Exists(source))
+        void EnsureAvailable()
         {
-            // Copy from local directory
-            foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            EnsurePluginDirectoryIsNotLink(pluginDir, name);
+            if (Directory.Exists(pluginDir))
+                throw new InvalidOperationException($"Plugin '{name}' is already installed");
+        }
+
+        void CreateDestination()
+        {
+            ct.ThrowIfCancellationRequested();
+            EnsureAvailable();
+            Directory.CreateDirectory(pluginDir);
+            EnsurePluginDirectoryIsNotLink(pluginDir, name);
+        }
+
+        EnsureAvailable();
+        ct.ThrowIfCancellationRequested();
+        var uri = _sources.Resolve(source);
+        if (uri is null)
+        {
+            var files = GetLocalFiles(new DirectoryInfo(source), ct);
+            CreateDestination();
+            foreach (var file in files)
             {
+                ct.ThrowIfCancellationRequested();
                 var relative = Path.GetRelativePath(source, file);
                 var dest = Path.Combine(pluginDir, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 File.Copy(file, dest);
             }
         }
-        else if (Uri.TryCreate(source, UriKind.Absolute, out var uri))
+        else if (uri.AbsolutePath.EndsWith(".tgz") || uri.AbsolutePath.EndsWith(".tar.gz"))
         {
-            // Download from URL
-            var response = await SharedHttpClient.GetAsync(uri, ct);
-            response.EnsureSuccessStatusCode();
-
-            if (uri.AbsolutePath.EndsWith(".tgz") || uri.AbsolutePath.EndsWith(".tar.gz"))
-            {
-                var tempFile = Path.GetTempFileName();
-                await File.WriteAllBytesAsync(tempFile, await response.Content.ReadAsByteArrayAsync(ct), ct);
-                // The supported target frameworks do not provide an async ZIP extraction API.
-                // ReSharper disable once MethodHasAsyncOverloadWithCancellation
-                System.IO.Compression.ZipFile.ExtractToDirectory(tempFile, pluginDir, overwriteFiles: true);
-                File.Delete(tempFile);
-            }
-            else
-            {
-                // Assume it's a script
-                var content = await response.Content.ReadAsStringAsync(ct);
-                await File.WriteAllTextAsync(Path.Combine(pluginDir, "plugin.sh"), content, ct);
-            }
+            var archive = await _sources.ReadAsync(uri, static (content, token) => content.ReadAsByteArrayAsync(token), ct);
+            CreateDestination();
+            var tempFile = Path.GetTempFileName();
+            await File.WriteAllBytesAsync(tempFile, archive, ct);
+            // The supported target frameworks do not provide an async ZIP extraction API.
+            // ReSharper disable once MethodHasAsyncOverloadWithCancellation
+            System.IO.Compression.ZipFile.ExtractToDirectory(tempFile, pluginDir, overwriteFiles: true);
+            File.Delete(tempFile);
+        }
+        else
+        {
+            var script = await _sources.ReadAsync(uri, static (content, token) => content.ReadAsStringAsync(token), ct);
+            CreateDestination();
+            await File.WriteAllTextAsync(Path.Combine(pluginDir, "plugin.sh"), script, ct);
         }
 
         // Create plugin metadata
@@ -166,6 +192,7 @@ public class HelmPluginManager
     /// from well-known names (plugin.sh, run, ...); symlinked candidates are ignored. stdout and
     /// stderr are captured and returned with the process exit code.
     /// </summary>
+    /// <remarks>Executes trusted code with the caller's OS privileges. No sandbox or publisher check is provided.</remarks>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a portable plugin name.</exception>
     public async Task<CommandResult> RunAsync(string name, string[] args, CancellationToken ct = default)
     {
@@ -204,6 +231,31 @@ public class HelmPluginManager
             StandardOutput = stdout,
             StandardError = stderr
         };
+    }
+
+    // Inventory the source before creating the destination. Do not follow links while walking it.
+    private static List<string> GetLocalFiles(DirectoryInfo source, CancellationToken ct)
+    {
+        var files = new List<string>();
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(source);
+        while (pending.TryPop(out var directory))
+        {
+            if (IsLink(directory))
+                throw new InvalidOperationException("Local plugin directories must not be symbolic links or reparse points.");
+            foreach (var entry in directory.EnumerateFileSystemInfos())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (entry is DirectoryInfo child)
+                    pending.Push(child);
+                else if (IsLink(entry))
+                    throw new InvalidOperationException("Local plugin files must not be symbolic links or reparse points.");
+                else
+                    files.Add(entry.FullName);
+            }
+        }
+
+        return files;
     }
 
     private static string? FindPluginExecutable(string pluginDir)

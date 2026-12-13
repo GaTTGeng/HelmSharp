@@ -60,6 +60,24 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 `HelmPluginManager` 将配置的插件目录视为安全边界。请传入一个可移植的插件名称，而不是路径：名称可包含 ASCII 字母、数字、点、下划线和连字符，且必须以字母或数字开头和结尾。安装、卸载和运行操作都会拒绝绝对路径、目录分隔符、`.`、`..`、空白字符、`CON` 或 `NUL` 等 Windows 设备名，以及链接形式的插件目录。
 
+### 可信插件来源（尚未发布）
+
+**插件以调用进程的系统用户身份运行。** HTTPS 和允许的主机都不能证明发布者身份，也不能保证代码安全。不要通过服务 API 让不可信租户直接安装或运行插件。请确保源目录和安装目录均由可信方管理。
+
+原构造函数仍允许可信本地目录，远程地址现在默认要求 HTTPS。若服务只允许指定主机和路径，可在创建管理器时配置：
+
+```csharp
+var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOptions
+{
+    AllowedHosts = ["packages.example.org"],
+    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo"
+});
+```
+
+- 管理器在构造时复制主机列表，按 ASCII 主机名精确匹配，不区分大小写，不含端口或通配符。列表为 null 时不限主机，空列表则禁止所有远程来源。额外检查函数可进一步限制初始地址和每一次解析后的重定向地址，最多允许五次重定向。仅使用不含凭据或片段标识的可信地址。
+- 原有 HTTP 地址应迁移到 HTTPS。显式启用 `AllowInsecureHttp` 可接受初始 HTTP 地址，但 HTTP 不提供机密性和完整性保护。HTTPS 请求不能重定向至 HTTP。自定义 `HttpMessageHandler` 由调用方管理生命周期，必须可信、保留 TLS 验证、仅发送单次匿名请求，并禁用自动重定向、Cookie 和凭据。
+- 显式传入选项时默认禁止本地路径，须通过 `AllowLocalDirectories` 单独启用，不受远程策略控制。请传入已存在且不含符号链接或重解析点的目录路径，不要使用文件 URL。此次变更不会改写已安装插件的元数据。
+
 `RegistryLoginAsync` 和 `RegistryLogoutAsync` 会规范化注册表主机，通过 `HelmExecutionOptions.RegistryCredentialStore`（默认 `SecureRegistryCredentialStore`）持久化秘密，并原子更新 `HelmExecutionOptions.RegistryConfigPath` 中的无秘密元数据，默认不写入明文密码或 Base64 `auth`。支持的操作系统提供程序、回退 opt-in 和配置边界请见 [HelmSharp.Registry](registry.md)。
 
 成员级信息请看[生成的 Action API](../api/generated/action.md)。
