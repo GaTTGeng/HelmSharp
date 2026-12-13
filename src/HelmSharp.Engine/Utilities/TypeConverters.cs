@@ -21,6 +21,7 @@ internal static class TypeConverters
             bool b => b ? "true" : "false",
             long l => l.ToString(CultureInfo.InvariantCulture),
             int i => i.ToString(CultureInfo.InvariantCulture),
+            double when SprigFloat.TryFormat(value, out var text) => text,
             double d => d.ToString("G", CultureInfo.InvariantCulture),
             float f => f.ToString("G", CultureInfo.InvariantCulture),
             DateTimeOffset dto => dto.ToString("o", CultureInfo.InvariantCulture),
