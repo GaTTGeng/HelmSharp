@@ -49,6 +49,20 @@ public class SequenceRenderingTests
         => Assert.Equal(expected, Render(expression));
 
     [Fact]
+    public void Render_PreservesWideIntCastsButNotInt64Results()
+    {
+        const string setup = "$n := int \"4294967296\"";
+        Assert.Equal("4294967296 4294967297 4294967298", Render("seq $n 4294967298", setup: setup));
+        Assert.Equal("4294967296", Render("int \"4294967296\" | seq 4294967296"));
+        Assert.Equal("4294967297 4294967296", Render("$n | seq 4294967297", setup: setup));
+
+        string[] invalid = ["seq (int64 $n) 4294967298", "int64 $n | seq 4294967296", "seq $n (int64 \"4294967296\")"];
+        foreach (var rejected in invalid)
+            Assert.Contains("wrong type for value; expected int",
+                Assert.Throws<InvalidOperationException>(() => Render(rejected, setup: setup)).Message);
+    }
+
+    [Fact]
     public void Render_ConvertsTypedArraysAndListsWithoutMutatingCallerValues()
     {
         object?[] mixed = [null, false, 42, "x"];
@@ -91,12 +105,13 @@ public class SequenceRenderingTests
         Assert.Contains("seq exceeds the 100000 element limit", Assert.Throws<InvalidOperationException>(() => Render("seq 0 -1 -100000")).Message);
     }
 
-    private static string Render(string expression, object? input = null)
+    private static string Render(string expression, object? input = null, string? setup = null)
     {
+        var prefix = setup is null ? "" : "{{ " + setup + " }}";
         var chart = new HelmChart
         {
             Name = "sequences", Version = "1.0.0",
-            Templates = { ["templates/probe.yaml"] = "observed: <{{ " + expression + " }}>" }
+            Templates = { ["templates/probe.yaml"] = prefix + "observed: <{{ " + expression + " }}>" }
         };
         var values = new Dictionary<string, object?> { ["input"] = input };
         var output = new HelmTemplateRenderer(chart, "probe", "default", values).Render();

@@ -78,12 +78,8 @@ internal static class SequenceFunctions
     private static long Integer(object? value, string source, bool piped, TemplateContext context)
     {
         if (value is int i) return i;
-        if (value is long n)
-        {
-            // A wide int cast and a typed int64 can share the same CLR storage.
-            var intCast = source == "int" || (source.StartsWith("(int ", StringComparison.Ordinal) && !source.Contains('|'));
-            if (intCast || SprigFloat.IsLiteral(source) || context.IntegerLiterals.TryGetValue(value, out _)) return n;
-        }
+        if (value is long n && (SprigFloat.IsLiteral(source) || context.IntegerLiterals.TryGetValue(value, out _)
+            || context.WideIntCasts.TryGetValue(value, out _))) return n;
         // Go accepts an integral floating-point constant in an int argument slot,
         // but not a computed float64 (including one arriving through a pipeline).
         if (!piped && value is double d && source[0] != '(' && SprigFloat.IsLiteral(source) &&
