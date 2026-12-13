@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace HelmSharp.Engine;
 
@@ -9,17 +11,21 @@ namespace HelmSharp.Engine;
 /// The byte representation stays local to the field, never in a global cache
 /// or a reserved Unicode character that could collide with a valid input.
 /// </summary>
+[JsonConverter(typeof(UrlByteString.StringConverter))]
 internal sealed class UrlByteString(byte[] bytes)
 {
+    private enum Output { Bare, Quoted, Json }
+
     internal ReadOnlySpan<byte> Bytes => bytes;
 
     // Render() returns text, so retain unreadable bytes as %HH in unquoted
     // output. Sprig quote instead emits a lowercase \xHH for each bad byte.
-    public override string ToString() => Format(quoted: false);
-    internal string Quote() => Format(quoted: true);
+    public override string ToString() => Format(Output.Bare);
+    internal string Quote() => Format(Output.Quoted);
 
-    private string Format(bool quoted)
+    private string Format(Output mode)
     {
+        var quoted = mode == Output.Quoted;
         var output = new StringBuilder();
         if (quoted) output.Append('"');
         var remaining = Bytes;
@@ -27,7 +33,8 @@ internal sealed class UrlByteString(byte[] bytes)
         {
             if (Rune.DecodeFromUtf8(remaining, out var rune, out var consumed) != OperationStatus.Done)
             {
-                output.Append(quoted ? "\\x" : "%").Append(remaining[0].ToString(quoted ? "x2" : "X2"));
+                if (mode == Output.Json) output.Append('\uFFFD');
+                else output.Append(quoted ? "\\x" : "%").Append(remaining[0].ToString(quoted ? "x2" : "X2"));
                 remaining = remaining[1..];
                 continue;
             }
@@ -56,6 +63,17 @@ internal sealed class UrlByteString(byte[] bytes)
         }
         if (quoted) output.Append('"');
         return output.ToString();
+    }
+
+    // Go's encoding/json replaces each bad byte with U+FFFD. Keep the JSON
+    // string shape even when the field is nested inside the parsed URL map.
+    internal sealed class StringConverter : JsonConverter<UrlByteString>
+    {
+        public override void Write(Utf8JsonWriter writer, UrlByteString value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value.Format(Output.Json));
+
+        public override UrlByteString Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException("Only urlParse can produce an invalid UTF-8 field.");
     }
 
     // Go's %q leaves letters, marks, numbers, punctuation, symbols and ASCII space visible.

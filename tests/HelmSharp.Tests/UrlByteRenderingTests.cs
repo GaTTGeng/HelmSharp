@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HelmSharp.Chart;
 using HelmSharp.Engine;
 
@@ -25,6 +26,27 @@ public class UrlByteRenderingTests
         Assert.Contains("joined: http://x/%FF", rendered);
         Assert.Contains("literal: http://x/%25FF", rendered);
         Assert.Contains("equal: false", rendered);
+    }
+
+    [Fact]
+    public void JsonKeepsStringFieldsAndReplacesEachInvalidByte()
+    {
+        var rendered = Render("""
+            {{- $url := urlParse "https://exa%FE.test/a%FF/%E2%82/中/%22%5C#f%80" -}}
+            {{ dict "field" $url.path "parts" $url "joined" (urlJoin $url) | toJson }}
+            """);
+
+        const string separator = "---\n";
+        Assert.StartsWith(separator, rendered);
+        using var document = JsonDocument.Parse(rendered.AsMemory(separator.Length));
+        var root = document.RootElement;
+        var parts = root.GetProperty("parts");
+        const string expectedPath = "/a\uFFFD/\uFFFD\uFFFD/中/\"\\";
+        Assert.Equal(expectedPath, root.GetProperty("field").GetString());
+        Assert.Equal(expectedPath, parts.GetProperty("path").GetString());
+        Assert.Equal("exa\uFFFD.test", parts.GetProperty("host").GetString());
+        Assert.Equal("f\uFFFD", parts.GetProperty("fragment").GetString());
+        Assert.Equal("https://exa%FE.test/a%FF/%E2%82/%E4%B8%AD/%22%5C#f%80", root.GetProperty("joined").GetString());
     }
 
     [Theory]

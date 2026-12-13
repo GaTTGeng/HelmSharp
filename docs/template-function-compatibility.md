@@ -31,7 +31,7 @@ Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunct
 
 For `urlParse` and `urlJoin`, percent escapes carry bytes, not necessarily valid UTF-8. The Helm CLI v4.2.2 fixture checks paths, fragments, userinfo and accepted host names, including mixed Unicode and invalid bytes. For example, `http://x/%FF` rejoins as `http://x/%FF`, while a literal percent in `http://x/%25FF` stays escaped. The query remains raw, userinfo is re-escaped, and malformed escapes in decoded components still fail.
 
-Use `quote` on a decoded path, host or fragment for Go-style `\xff` escapes, or `b64enc` for the original bytes. `Render()` returns a .NET string: bare fields keep invalid bytes as `%HH`, not raw binary. This text projection can look identical to a literal percent sequence. Pass the parsed field directly to `urlJoin` rather than converting it to text first. Byte preservation does not extend to arbitrary string transformations.
+Use `quote` on a decoded path, host or fragment for Go-style `\xff` escapes, or `b64enc` for the original bytes. `Render()` returns a .NET string: bare fields keep invalid bytes as `%HH`, not raw binary. This text projection can look identical to a literal percent sequence. Pass the parsed field directly to `urlJoin` rather than converting it to text first. JSON serialization keeps fields as strings but replaces each invalid byte with `U+FFFD`, even inside a URL dictionary. Byte preservation does not extend to arbitrary string transformations.
 
 ### Unsupported (60)
 
