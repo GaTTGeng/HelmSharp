@@ -80,9 +80,17 @@ Install/upgrade and these operations share `ValuesFileOrder` for the single file
 
 ### Chart distribution in [#281](https://github.com/GaTTGeng/HelmSharp/issues/281)
 
-`ChartDistributionOperation` owns both package and pull overloads and OCI push. Pull forwards the complete request to a fresh repository and disposes it before returning. Packaging without a dependency update uses the supplied destination and metadata overrides without reading options. When asked to update dependencies first, it uses the same delegate as the public update command. The delegate captures only the options factory, chart resolver and repository factory. A failed update returns its original result without packaging.
+`ChartDistributionOperation` owns both package and pull overloads and OCI push. Pull forwards the complete request to a fresh repository and disposes it before returning. Packaging without a dependency update uses the supplied destination and metadata overrides without reading options. When asked to update dependencies first, it calls a delegate bound to the same `DependencyOperation.UpdateAsync` request handler as the public update command. A failed update returns its original result without packaging.
 
 Push still accepts a registry and optional namespace, not a tagged or digest-pinned destination. It derives the chart name and normalized tag from the archive and includes an adjacent provenance file for archive inputs. Each call disposes its own registry client and cleans up only its temporary directory for directory inputs. `ChartDistributionOperationTests` exercises these boundaries with local files and in-memory transports.
+
+### Dependency handling in [#282](https://github.com/GaTTGeng/HelmSharp/issues/282)
+
+`DependencyOperation` owns both overloads of update, build and list. The path overloads construct requests. Update and list read options again when loading the chart through `ChartResolver`. List checks local artifacts against the declared constraints and formats status rows or the existing warning without opening a repository.
+
+Update stages resolved archives before installing them and writing `Chart.lock`. Build checks the lock against `Chart.yaml` before staging, uses exact pins for downloaded and `file://` archives, and never rewrites the lock. Vendored directories retain constraint matching in both paths. Each operation disposes its own repository and removes its staging directory on exit. A resolution error prevents installation; the later file moves are not a transaction.
+
+`DependencyOperationTests` covers cancellation, missing dependencies, invalid locks, optional digest verification, aliases and packaging with an update. The dependency cases in `PackagingRepositoryGoldenTests` and `DependencyListStatusTests` compare local fixtures with the Helm CLI.
 
 ## Observable behavior and regression evidence
 
