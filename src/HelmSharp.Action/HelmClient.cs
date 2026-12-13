@@ -138,6 +138,41 @@ public class HelmClient : IHelmClient,
     }
 
     /// <summary>
+    /// Installs, upgrades or previews a trusted release once. Returns its identity on success
+    /// and separate evidence of confirmed writes and recovery, without command output.
+    /// </summary>
+    /// <param name="request">The same request used by the command API.</param>
+    /// <param name="cancellationToken">Caller cancellation throws, even if writes have already occurred.</param>
+    /// <returns>Inspect mutation certainty and persisted revision before considering a retry.</returns>
+    public async Task<HelmOperationResult<HelmDeployment>> UpgradeInstallResultAsync(
+        HelmUpgradeInstallRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(request);
+        var attempt = new DeploymentAttempt();
+        try
+        {
+            // Observe domain transitions, not the text yielded to legacy callers.
+            await foreach (var _ in UpgradeInstallCoreAsync(request, attempt, cancellationToken))
+            {
+            }
+        }
+        catch (Exception error) when (cancellationToken.IsCancellationRequested && error is not OperationCanceledException)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+        catch (Exception error) when (attempt.Classify(error) is { } diagnostic)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return attempt.Failed(diagnostic);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return attempt.Completed();
+    }
+
+    /// <summary>
     /// Streams progress lines for an install/upgrade: chart load, CRD install, pre-hooks,
     /// apply, post-hooks, readiness wait, and release persistence. Failure recovery lines
     /// (atomic restore / cleanup-on-fail) are streamed before the original error is thrown.
@@ -147,17 +182,32 @@ public class HelmClient : IHelmClient,
         HelmUpgradeInstallRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
+        await foreach (var line in UpgradeInstallCoreAsync(request, null, cancellationToken))
+            yield return line;
+    }
+
+    private async IAsyncEnumerable<string> UpgradeInstallCoreAsync(
+        HelmUpgradeInstallRequest request, DeploymentAttempt? attempt,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
         // --- 1. Validate request and pin down the operation scope ---
         // A single timeout covers hooks, apply, and readiness wait, matching Helm's
         // --timeout semantics for the whole lifecycle operation.
-        RequestValidator.ValidateUpgradeRequest(request);
+        RequestValidator.ValidateUpgradeRequest(request, attempt is null ? null : attempt.InvalidField);
+        attempt?.ValidateTarget(request);
+        attempt?.Enter(DeploymentStage.Options);
         var context = await _contexts.CreateAsync(cancellationToken);
         var options = context.Options;
+        attempt?.Enter(DeploymentStage.Validation);
+        if (options.ServerSideApply)
+            attempt?.InvalidField(nameof(options.ServerSideApply));
         RequestValidator.ValidateServerSideApplyOption(options);
         var timeout = context.ResolveTimeout(request.TimeoutSeconds);
+        attempt?.ValidateTimeout(timeout);
         using var operation = OperationTimeout.Start(cancellationToken, timeout);
         var operationToken = operation.Token;
         var ns = context.ResolveNamespace(request.Namespace);
+        attempt?.Start(ns, operationToken);
 
         // --- 2. Load chart and collect the user-supplied values overrides ---
         yield return $"Loading chart {request.Chart}";
@@ -174,6 +224,7 @@ public class HelmClient : IHelmClient,
             }
         }
 
+        attempt?.Enter(DeploymentStage.Values);
         var valuesFiles = ValuesFileOrder.Combine(request.ValuesFile, request.ValuesFiles);
         var providedOverrides = await HelmValues.BuildOverridesAsync(valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, operationToken);
 
@@ -182,6 +233,7 @@ public class HelmClient : IHelmClient,
         // writes; DryRunIsUpgrade/DryRunRevision let callers preview an upgrade render.
         if (request.DryRun)
         {
+            attempt?.Target(request.ReleaseName, ns, request.DryRunRevision, request.DryRunIsUpgrade, preview: true);
             var dryRunValues = HelmValues.BuildFromOverrides(chart, providedOverrides);
             var dryRunRenderer = new HelmTemplateRenderer(
                 chart,
@@ -202,9 +254,11 @@ public class HelmClient : IHelmClient,
         }
 
         // --- 4. Load release history and guard against concurrent operations ---
+        attempt?.Enter(DeploymentStage.OpenSession);
         using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
         var client = session.Client;
         var store = session.Store;
+        attempt?.Enter(DeploymentStage.History);
         var existingHistory = await LoadReleaseHistoryForUpgradeInstallAsync(
             store,
             request.ReleaseName,
@@ -212,14 +266,24 @@ public class HelmClient : IHelmClient,
             request.CreateNamespace || !request.Install,
             operationToken);
         if (HasActivePendingOperation(existingHistory))
+        {
+            attempt?.Conflict(existingHistory.Max(r => r.Revision));
             throw new InvalidOperationException(OperationInProgress(request.ReleaseName));
+        }
 
         // --- 5. Resolve install-vs-upgrade state and render the manifest ---
         // isUpgrade drives .Release.IsUpgrade and which pre/post hook events fire;
         // revision is the number this operation will store if it succeeds.
         var (isUpgrade, revision) = ReleaseHistoryPolicy.ResolveReleaseRenderState(existingHistory);
         if (!isUpgrade && !request.Install)
+        {
+            attempt?.Missing();
             throw new InvalidOperationException(ReleaseNotFound(request.ReleaseName));
+        }
+
+        attempt?.Target(request.ReleaseName, ns, revision, isUpgrade, preview: false);
+        if (!isUpgrade && request.ReuseValues)
+            attempt?.Missing();
 
         var overrides = ResolveUpgradeOverrides(existingHistory, isUpgrade, request.ReuseValues, providedOverrides);
         var values = HelmValues.BuildFromOverrides(chart, overrides);
@@ -239,6 +303,7 @@ public class HelmClient : IHelmClient,
         // --- 6. Namespace and CRDs, before any release resources are applied ---
         if (request.CreateNamespace)
         {
+            attempt?.Enter(DeploymentStage.Namespace);
             await KubernetesManifestApplier.EnsureNamespaceAsync(client, ns, operationToken);
             yield return $"Namespace {ns} is ready";
         }
@@ -247,6 +312,7 @@ public class HelmClient : IHelmClient,
         if (!request.SkipCRDs && chart.Crds.Count > 0)
         {
             yield return $"Installing {chart.Crds.Count} CRDs...";
+            attempt?.Enter(DeploymentStage.Crd);
             var crdApplier = new KubernetesManifestApplier(client, options.FieldManager);
             foreach (var crd in chart.Crds)
             {
@@ -257,6 +323,7 @@ public class HelmClient : IHelmClient,
                 {
                     await foreach (var resource in crdApplier.ApplyAsync(crdYaml, ns, operationToken))
                     {
+                        attempt?.Applied();
                         crdResults.Add($"  CRD applied: {resource}");
                     }
                 }
@@ -264,6 +331,12 @@ public class HelmClient : IHelmClient,
                 {
                     // CRD failures are downgraded to warnings: a partially-managed CRD set
                     // must not abort the release. The main apply below is the hard failure point.
+                    if (attempt is not null && ex is OperationCanceledException)
+                    {
+                        attempt.FailedStep(ex);
+                        throw;
+                    }
+                    attempt?.CrdFailure(ex);
                     crdError = ex.Message;
                 }
                 foreach (var line in crdResults) yield return line;
@@ -275,6 +348,7 @@ public class HelmClient : IHelmClient,
         // Status is optimistically "deployed"; any later failure rewrites it via
         // PersistFailedLifecycleAsync before the original error is rethrown.
         // Extract hooks from manifest
+        attempt?.Enter(DeploymentStage.Render);
         var (mainManifest, hooks) = HelmHookExecutor.ExtractHooks(manifest, ns);
         var attemptedAt = DateTimeOffset.UtcNow;
         var firstDeployedAt = existingHistory.Count == 0
@@ -309,12 +383,13 @@ public class HelmClient : IHelmClient,
         // --- 8. Pre-hooks: run before any resource is applied ---
         if (!request.DisableHooks && hooks.Count > 0)
         {
+            attempt?.Enter(DeploymentStage.Hook);
             var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
             var preEvent = isUpgrade ? HelmHookEvent.PreUpgrade : HelmHookEvent.PreInstall;
             await foreach (var hookLine in StreamWithFailureHandlingAsync(
                                hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, preEvent, ns, operationToken),
                                // ReSharper disable once AccessToModifiedClosure // Recovery runs before the outer iterator advances or changes this operation state.
-                               error => PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), error, null, mainManifest, existingHistory, isUpgrade, request, ns))
+                               error => PersistFailedLifecycleAsync(attempt, store, WithHookExecution(releaseRecord, hooks), error, null, mainManifest, existingHistory, isUpgrade, request, ns))
                                .WithCancellation(operationToken))
             {
                 yield return hookLine;
@@ -322,6 +397,7 @@ public class HelmClient : IHelmClient,
         }
 
         // --- 9. Apply the main manifest ---
+        attempt?.Enter(DeploymentStage.Apply);
         var applier = new KubernetesManifestApplier(client, options.FieldManager);
         var previousManifest = isUpgrade
             ? ResolvePreviousManifestForUpgrade(existingHistory, ns)
@@ -336,6 +412,7 @@ public class HelmClient : IHelmClient,
         {
             await foreach (var resource in applyOperation.WithCancellation(operationToken))
             {
+                attempt?.Applied();
                 applied++;
                 appliedResources.Add($"Applied {resource}");
             }
@@ -354,6 +431,7 @@ public class HelmClient : IHelmClient,
             // Failure-recovery branch: persist the failed record, run atomic/cleanup-on-fail
             // recovery, stream its lines, then rethrow the original apply error.
             var recovery = await PersistFailedLifecycleAsync(
+                attempt,
                 store,
                 WithHookExecution(releaseRecord, hooks),
                 applyError,
@@ -369,15 +447,17 @@ public class HelmClient : IHelmClient,
             throw applyError;
         }
 
+        attempt?.AppliedManifest();
         // --- 10. Post-hooks: run only after a successful apply ---
         if (!request.DisableHooks && hooks.Count > 0)
         {
+            attempt?.Enter(DeploymentStage.Hook);
             var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
             var postEvent = isUpgrade ? HelmHookEvent.PostUpgrade : HelmHookEvent.PostInstall;
             await foreach (var hookLine in StreamWithFailureHandlingAsync(
                                hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, postEvent, ns, operationToken),
                                // ReSharper disable once AccessToModifiedClosure // Recovery runs before the outer iterator advances or changes this operation state.
-                               error => PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), error, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest))
+                               error => PersistFailedLifecycleAsync(attempt, store, WithHookExecution(releaseRecord, hooks), error, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest))
                                .WithCancellation(operationToken))
             {
                 yield return hookLine;
@@ -390,6 +470,7 @@ public class HelmClient : IHelmClient,
         if ((request.Wait || request.Atomic) && !request.DryRun)
         {
             yield return $"Waiting for resources to be ready (timeout: {timeout}s)...";
+            attempt?.Enter(DeploymentStage.Wait);
             var waiter = new KubernetesResourceWaiter(client, timeout);
             await using var waitEnumerator = waiter
                 .WaitForReadyAsync(mainManifest, ns, waitForJobs: request.WaitForJobs, cancellationToken: operationToken)
@@ -416,7 +497,7 @@ public class HelmClient : IHelmClient,
                 {
                     // Failure-recovery branch, same as apply: atomic restores the previous
                     // revision, cleanup-on-fail deletes what this attempt introduced.
-                    var recovery = await PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), waitError, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest);
+                    var recovery = await PersistFailedLifecycleAsync(attempt, store, WithHookExecution(releaseRecord, hooks), waitError, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest);
                     foreach (var line in recovery)
                         yield return line;
                     throw waitError;
@@ -427,6 +508,7 @@ public class HelmClient : IHelmClient,
         }
 
         // --- 12. Persist the completed revision ---
+        attempt?.Enter(DeploymentStage.Save);
         List<string>? saveRecovery = null;
         Exception? saveError = null;
         try
@@ -439,12 +521,13 @@ public class HelmClient : IHelmClient,
                 Hooks = hooks.Select(ToReleaseHook).ToList()
             };
             await store.SaveAsync(releaseRecord, operationToken);
+            attempt?.Saved();
         }
         catch (Exception ex)
         {
             // Resources are already live even though the record could not be stored.
             // Recovery still runs so atomic/cleanup-on-fail semantics hold here too.
-            saveRecovery = await PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), ex, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest);
+            saveRecovery = await PersistFailedLifecycleAsync(attempt, store, WithHookExecution(releaseRecord, hooks), ex, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest);
             saveError = ex;
         }
         if (saveRecovery is not null)
@@ -457,6 +540,7 @@ public class HelmClient : IHelmClient,
         // Final-save vs operation-timeout: everything below runs under CancellationToken.None.
         // Once the new revision is durable, preserve the single-active-revision invariant
         // even if the caller's operation timeout expires during finalization.
+        attempt?.Enter(DeploymentStage.Finalize);
         await SupersedeDeployedReleasesAsync(store, existingHistory, CancellationToken.None);
 
         // Enforce max history
@@ -707,6 +791,7 @@ public class HelmClient : IHelmClient,
     /// remains inspectable. Returns human-readable recovery lines for the caller's output stream.
     /// </summary>
     private static async Task<List<string>> PersistFailedLifecycleAsync(
+        DeploymentAttempt? attempt,
         HelmReleaseStore store,
         HelmReleaseRecord attemptedRecord,
         Exception error,
@@ -718,6 +803,7 @@ public class HelmClient : IHelmClient,
         string ns,
         string? appliedManifest = null)
     {
+        attempt?.FailedStep(error);
         var output = new List<string>();
         var failedRecord = attemptedRecord with
         {
@@ -732,9 +818,11 @@ public class HelmClient : IHelmClient,
             // Do not use the caller's cancellation token here: a cancellation is itself
             // lifecycle evidence that must remain inspectable.
             await store.SaveAsync(failedRecord, CancellationToken.None);
+            attempt?.Saved();
         }
-        catch
+        catch (Exception saveFailure)
         {
+            attempt?.SaveFailed(saveFailure);
             // Preserve the operation error; storage failures cannot safely replace it.
         }
 
@@ -780,10 +868,13 @@ public class HelmClient : IHelmClient,
                             output.Add($"Removed failed-upgrade resource {resource}");
                             cleanedResources.Add(resource);
                         }
+                        if (cleanedResources.Count > 0)
+                            attempt?.Recovered();
                     }
                 }
-                catch
+                catch (Exception recoveryFailure)
                 {
+                    attempt?.RecoveryFailed(recoveryFailure);
                     output.Add("Unable to fully clean up resources from the failed upgrade.");
                 }
 
@@ -802,9 +893,11 @@ public class HelmClient : IHelmClient,
                 try
                 {
                     await store.SaveAsync(failedRecord, CancellationToken.None);
+                    attempt?.Saved();
                 }
-                catch
+                catch (Exception saveFailure)
                 {
+                    attempt?.SaveFailed(saveFailure);
                     // Preserve the original apply failure if recovery metadata cannot be saved.
                 }
 
@@ -841,9 +934,12 @@ public class HelmClient : IHelmClient,
                             output.Add($"Restored {resource}");
                             restoredResources.Add($"Applied {resource}");
                         }
+                        if (restoredResources.Count > 0)
+                            attempt?.Recovered();
                     }
-                    catch
+                    catch (Exception recoveryFailure)
                     {
+                        attempt?.RecoveryFailed(recoveryFailure);
                         output.Add("Unable to fully restore the previous deployed revision.");
                     }
 
@@ -864,17 +960,21 @@ public class HelmClient : IHelmClient,
                     try
                     {
                         await store.SaveAsync(failedRecord, CancellationToken.None);
+                        attempt?.Saved();
                     }
-                    catch
+                    catch (Exception saveFailure)
                     {
+                        attempt?.SaveFailed(saveFailure);
                         // A transient write failure must not leave the earlier failed-attempt
                         // baseline durable after restoration has already changed live resources.
                         try
                         {
                             await store.SaveAsync(failedRecord, CancellationToken.None);
+                            attempt?.Saved();
                         }
-                        catch
+                        catch (Exception retryFailure)
                         {
+                            attempt?.SaveFailed(retryFailure);
                             // Keep the original operation failure if recovery metadata remains unavailable.
                         }
                     }
@@ -892,9 +992,12 @@ public class HelmClient : IHelmClient,
                         output.Add($"Cleaned up {resource}");
                         cleanedResources.Add(resource);
                     }
+                    if (cleanedResources.Count > 0)
+                        attempt?.Recovered();
                 }
-                catch
+                catch (Exception recoveryFailure)
                 {
+                    attempt?.RecoveryFailed(recoveryFailure);
                     output.Add("Unable to fully clean up resources from the failed installation.");
                 }
                 var cleanedManifest = GetSuccessfullyDeletedManifest(mainManifest, cleanedResources, ns);
@@ -913,9 +1016,11 @@ public class HelmClient : IHelmClient,
                 try
                 {
                     await store.SaveAsync(failedRecord, CancellationToken.None);
+                    attempt?.Saved();
                 }
-                catch
+                catch (Exception saveFailure)
                 {
+                    attempt?.SaveFailed(saveFailure);
                     // Preserve the original apply failure if recovery metadata cannot be saved.
                 }
             }
@@ -934,9 +1039,12 @@ public class HelmClient : IHelmClient,
                     output.Add($"Cleaned up {resource}");
                     cleanedResources.Add(resource);
                 }
+                if (cleanedResources.Count > 0)
+                    attempt?.Recovered();
             }
-            catch
+            catch (Exception recoveryFailure)
             {
+                attempt?.RecoveryFailed(recoveryFailure);
                 output.Add("Unable to fully clean up resources from the failed installation.");
             }
             var cleanedManifest = GetSuccessfullyDeletedManifest(mainManifest, cleanedResources, ns);
@@ -948,9 +1056,11 @@ public class HelmClient : IHelmClient,
             try
             {
                 await store.SaveAsync(failedRecord, CancellationToken.None);
+                attempt?.Saved();
             }
-            catch
+            catch (Exception saveFailure)
             {
+                attempt?.SaveFailed(saveFailure);
                 // Preserve the original apply failure if recovery metadata cannot be saved.
             }
         }

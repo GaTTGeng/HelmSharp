@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests) and [typed chart distribution](../packages/action.md#typed-distribution). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution) and [typed installation and upgrade](../packages/action.md#typed-deployment). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 Use the exact `IHelmClient` method name and a catalog code. Severity, category and message come from the code, not from caller-supplied text. The current catalog is:
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
 
-Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Deployments can also identify these option names, never their values: `DryRunRevision`, `Force`, `Devel`, `GenerateName`, `NameTemplate`, `TakeOwnership`, `RollbackOnFailure`, `RenderSubchartNotes`, `HideSecret`, `CaFile`, `CertFile`, `KeyFile`, `InsecureSkipTlsVerify`, `Username`, `Password`, `RepoUrl`, `PassCredentials`, `PlainHttp`, `Keyring`, `Verify`, `DisableOpenApiValidation`, `EnableDns`, `DependencyUpdate`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -68,7 +68,7 @@ The implemented and proposed columns name the payload `T`, not a new interface. 
 
 | # | Member | Now | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
-| 49 | `UpgradeInstallAsync` | C | `Deployment` | Install or upgrade, preview flag, attempted and persisted revision, recovery evidence. |
+| 49 | `UpgradeInstallAsync` | C | `HelmDeployment` | Install or upgrade, preview flag, attempted and persisted revision, recovery evidence. |
 | 50 | `UpgradeInstallStreamAsync` | S | Stream adapter | Keep progress, dry-run output and completion text. Choose the typed operation instead of replaying the stream. |
 | 32 | `RollbackAsync(HelmRollbackRequest)` | C | `Rollback` | Target, newly reserved revision if any, final persistence and recovery. |
 | 33 | `RollbackAsync(string)` | C | `Rollback` | Same outcome using the short form’s defaults. |
@@ -173,7 +173,7 @@ The original 1.x plan was additive: use `<Operation>ResultAsync` (for example `S
 ### Two caller migrations
 
 - **HTTP preview:** on the development branch call `HelmRenderOperations.TemplateResultAsync` once. For an authorized successful request, return the manifest field as YAML. Map a validation error to HTTP 400 with an allowlisted code, not stderr. A warning can accompany HTTP 200. Propagate request cancellation.
-- **Release automation (proposed):** replace the buffered `UpgradeInstallAsync` call with `UpgradeInstallResultAsync`, not an additional call after consuming the stream. Record the confirmed revision on success. For a pending conflict with `None`, wait for the active operation. For `Partial` or `Unknown`, inspect history and affected resources before retrying. On cancellation after dispatch, schedule the same reconciliation separately and rethrow.
+- **Release automation:** on the built-in client replace the buffered `UpgradeInstallAsync` call with `HelmClient.UpgradeInstallResultAsync`, not an additional call after consuming the stream. Record the confirmed revision on success. For a pending conflict with `None`, wait for the active operation. For `Partial` or `Unknown`, inspect history and affected resources before retrying. On cancellation after dispatch, schedule the same reconciliation separately and rethrow.
 
 ## Verification for follow-up changes
 

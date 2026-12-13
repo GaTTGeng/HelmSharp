@@ -69,6 +69,16 @@ static async Task<string?> PreviewAsync(
 - Lint 只有警告时仍成功，出现错误时不返回结果值。Chart 检查保留默认值原文、按顺序排列的 CRD 文档和按路径索引的模板。缺少 README 时返回 null，不返回命令占位语；类型化接口也能读取归档根目录的 README。
 - `CreateAsync` 的脚手架创建确认和 `EnvAsync` 的环境展示仍只提供命令输出，不属于类型化查询。元数据也可能包含私有引用，不要记录完整结果。
 
+## 类型化安装与升级 {#typed-deployment}
+
+开发分支新增 `HelmClient.UpgradeInstallResultAsync`，尚未包含在 `2.1.0` 中。它只在内置客户端上提供，不要求现有 `IHelmClient` 实现方修改代码。先授权目标并确认 Chart 可信。命令、流和类型化入口共用一次执行逻辑，三者只选一种，不要为了取得结果再次部署。
+
+<<< @/snippets/HelmSharp.DocsSnippets/DeploymentExample.cs#deploy{csharp}
+
+- 成功时，`Value` 提供发布名、命名空间、修订号和安装或升级标志。预览只返回请求的修订号，`IsDryRun` 为真，不读取集群历史或写入发布。类型化入口要求发布名是非空标签值、命名空间非空、超时时间和预览修订号为正数。
+- 失败时 `Value` 为空。若最新修订仍在处理中，返回 `release.pending` 和 `None`，诊断中的修订号属于已有操作。`AttemptedRevision` 是本次选定的修订；`PersistedRevision` 只表示保存获得确认，保存的可能是失败记录。即使补偿成功也不会把失败改成成功。
+- 仅依据实际写入和补偿记录判断结果，不依据 `Atomic` 推断已恢复。可选 CRD 请求明确遭拒时报告 `kube.crd_skipped` 警告；结果未确认时报告 `kube.unconfirmed`，即使发布已写入也不能视作全部成功。遇到 `Partial`、`Unknown` 或发出请求后被取消，先核对历史和资源。调用方取消抛出异常，不返回收据。
+
 ## 类型化发布测试 {#typed-release-tests}
 
 开发分支新增 `HelmReleaseTestOperations`，尚未包含在 `2.1.0` 中。只对已获授权的可信发布运行测试。hook 可能创建或删除资源，并更新发布存储。用一次 `TestResultAsync` **替代** `TestAsync`，不要为了获取输出重复执行。超时时间必须为正数。
