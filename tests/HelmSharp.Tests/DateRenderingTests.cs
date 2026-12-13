@@ -64,11 +64,66 @@ public sealed class DateRenderingTests
     public void AgoRoundsSecondsAndKeepsTotalHours(long milliseconds, string expected)
         => Assert.Equal(expected, TemplateDate.Ago(0L, DateTimeOffset.UnixEpoch.AddMilliseconds(milliseconds)));
 
+    private const string Epoch = "(mustToDate \"2006-01-02T15:04:05Z07:00\" \"1970-01-01T00:00:00Z\")";
+
     [Theory]
-    [InlineData("dateModify")]
-    [InlineData("date_modify")]
-    [InlineData("date_in_zone")]
-    public void RemainingDateHelpersRetainTheTemplatePath(string function)
+    [InlineData("dateModify \"+1h2m3.004005006s\" " + Epoch + " | toJson", "\"1970-01-01T01:02:03.004005006Z\"")]
+    [InlineData(Epoch + " | date_modify \"-1ns\" | toJson", "\"1969-12-31T23:59:59.999999999Z\"")]
+    [InlineData(Epoch + " | mustDateModify \"-.5h\" | unixEpoch", "-1800")]
+    [InlineData("must_date_modify \"1us2µs3μs\" " + Epoch + " | toJson", "\"1970-01-01T00:00:00.000006Z\"")]
+    [InlineData("dateModify \"1h-30m\" " + Epoch + " | unixEpoch", "0")]
+    [InlineData("dateModify \"1h\" now | typeOf", "time.Time")]
+    [InlineData("dateInZone \"2006-01-02\" 0 \"America/New_York\"", "1969-12-31")]
+    [InlineData("date_in_zone \"2006-01-02\" 0 \"America/New_York\"", "1969-12-31")]
+    [InlineData("\"UTC\" | date_in_zone \"15:04:05.000000000\" (date_modify \"1ns\" " + Epoch + ")", "00:00:00.000000001")]
+    [InlineData("date_in_zone \"15:04 MST\" (dateModify \"1h\" (toDate \"2006-01-02 15:04 MST\" \"2024-03-10 06:30 UTC\")) \"America/New_York\"", "03:30 EDT")]
+    public void DateModificationsAndZoneFormattingRenderThroughTemplates(string expression, string expected)
+        => Assert.Contains("value: " + expected + "\n", Render(expression));
+
+    [Theory]
+    [InlineData(3, 10, -5, "2024-03-10 03:30:00 -0400 EDT")]
+    [InlineData(11, 3, -4, "2024-11-03 01:30:00 -0500 EST")]
+    [InlineData(11, 3, -3, "2024-11-03 02:30:00 -0300 -0300")]
+    public void OnlyOffsetsMatchingTheLocalInstantFollowClockChanges(int month, int day, int hours, string expected)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var start = TemplateDate.FromClock(new DateTime(2024, month, day, 1, 30, 0), 2024, 0,
+            TimeSpan.FromHours(hours), null, zone);
+        var result = TemplateDate.Modify("dateModify", "1h", start);
+        Assert.Equal(3600, result.UnixSeconds - start.UnixSeconds);
+        Assert.Equal(expected, result.ToString());
+    }
+
+    [Theory]
+    [InlineData("America/New_York", 3, 10, 2, "2024-03-10 03:30:00 -0400 EDT")]
+    [InlineData("America/New_York", 11, 3, 1, "2024-11-03 01:30:00 -0500 EST")]
+    [InlineData("Europe/Berlin", 3, 31, 2, "2024-03-31 04:30:00 +0200 CEST")]
+    [InlineData("Europe/Berlin", 10, 27, 2, "2024-10-27 03:30:00 +0100 CET")]
+    public void UnqualifiedClockChangesUseTheGoLocalInstant(string id, int month, int day, int hour, string expected)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(id);
+        var start = TemplateDate.FromClock(new DateTime(2024, month, day, hour, 30, 0), 2024, 0, null, null, zone);
+        Assert.Equal(expected, TemplateDate.Modify("date_modify", "1h", start).ToString());
+    }
+
+    [Theory]
+    [InlineData("mustDateModify", "1d", "unknown unit")]
+    [InlineData("must_date_modify", "1", "missing unit")]
+    [InlineData("mustDateModify", "", "invalid duration")]
+    [InlineData("mustDateModify", "-9223372036854775809ns", "invalid duration")]
+    [InlineData("mustDateModify", "9223372036854775808ns", "invalid duration")]
+    [InlineData("must_date_modify", "1h-30m", "unknown unit")]
+    public void InvalidDurationsAreToleratedOnlyByNonMustFunctions(string function, string value, string diagnostic)
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => Render($"{Epoch} | {function} \"{value}\""));
+        Assert.Contains($"error calling {function}: time: {diagnostic}", error.Message);
+        Assert.Contains("value: 0\n", Render($"{Epoch} | date_modify \"{value}\" | unixEpoch"));
+    }
+
+    [Theory]
+    [InlineData("mustFirst")]
+    [InlineData("mustLast")]
+    public void RemainingUnsupportedHelpersRetainTheTemplatePath(string function)
     {
         var error = Assert.Throws<InvalidOperationException>(() => Render(function + " \"argument\""));
         Assert.Contains("dates.yaml", error.Message);

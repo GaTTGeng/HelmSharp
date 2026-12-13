@@ -29,17 +29,17 @@ internal static class DateTimeFunctions
     }
 
     /// <summary>
-    /// Sprig <c>dateInZone</c>: like <see cref="Format"/> but converts the value to
-    /// the given IANA/Windows time zone first. Unknown zone IDs or conversion
-    /// failures silently fall back to formatting the current UTC time.
+    /// Sprig <c>dateInZone</c> takes a Go layout, time or Unix seconds, then a zone.
+    /// Unknown zones use UTC. The legacy zone-first order keeps .NET formatting
+    /// and its current-time fallback.
     /// </summary>
     public static string FormatInZone(string format, object? second, object? value)
     {
         // Sprig puts the zone last. Preserve the existing order for older .NET date inputs.
-        if (second is TemplateDate parsed)
+        if (second is TemplateDate or int or long or DateTime or DateTimeOffset)
         {
             if (value is not string id) throw new InvalidOperationException("wrong type for value; expected string");
-            return TemplateDate.InZone(parsed.UnixSeconds, parsed.Nanoseconds, id).Format(format);
+            return TemplateDate.FormatInZone(format, second, id);
         }
         if (value is TemplateDate) throw new InvalidOperationException("wrong type for value; expected string");
         var timeZoneId = TypeConverters.ToTemplateString(second);
@@ -51,7 +51,7 @@ internal static class DateTimeFunctions
         }
         catch (TimeZoneNotFoundException)
         {
-            // Helm's dateInZone falls back to the current time for unknown zones.
+            // Preserve the legacy zone-first fallback.
         }
         catch (InvalidTimeZoneException)
         {

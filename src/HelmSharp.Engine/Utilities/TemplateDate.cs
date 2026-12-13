@@ -15,6 +15,10 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     internal static readonly TemplateDate Zero = new(DateTime.MinValue, 1, 0, TimeSpan.Zero, "UTC");
 
+    // A fixed offset must not acquire DST when a duration is applied. Parsed
+    // local times, in contrast, follow the location across clock changes.
+    private TimeZoneInfo? Location { get; init; }
+
     internal long UnixSeconds => (Clock.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond
         + (Year - Clock.Year) / 400 * CycleSeconds - (long)Offset.TotalSeconds;
 
@@ -22,6 +26,24 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
         TimeZoneInfo? local = null)
     {
         local ??= TimeZoneInfo.Local;
+        if (offset is { } numeric && zone is null)
+        {
+            var fixedTime = new TemplateDate(clock, year, nanos, numeric, NumericOffset(numeric, "-0700"));
+            // At a fall-back overlap, the wall clock alone cannot distinguish
+            // the two possible offsets. Check the parsed instant instead.
+            var inLocal = InZone(fixedTime.UnixSeconds, nanos, local);
+            return inLocal.Offset == numeric ? inLocal : fixedTime;
+        }
+        if (offset is null && zone is null && (local.IsAmbiguousTime(clock) || local.IsInvalidTime(clock)))
+        {
+            // Go's time.Date first probes the wall fields as UTC, then checks
+            // the offset at the candidate instant. The two sides of a gap or
+            // overlap are not always resolved to standard time as in .NET.
+            var probe = new DateTimeOffset(DateTime.SpecifyKind(clock, DateTimeKind.Utc));
+            var candidate = probe - local.GetUtcOffset(probe);
+            var resolved = new TemplateDate(clock, year, nanos, local.GetUtcOffset(candidate), "");
+            return InZone(resolved.UnixSeconds, nanos, local);
+        }
         var localOffset = local.GetUtcOffset(clock);
         var daylight = local.IsDaylightSavingTime(clock);
         var name = ZoneLabel(local, daylight, localOffset);
@@ -47,7 +69,10 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
         // treats unknown abbreviations as fixed zones with zero offset.
         offset ??= zone is null || zone == name ? localOffset : TimeSpan.Zero;
         zone ??= offset == localOffset ? name : NumericOffset(offset.Value, "-0700");
-        return new TemplateDate(clock, year, nanos, offset.Value, zone);
+        return new TemplateDate(clock, year, nanos, offset.Value, zone)
+        {
+            Location = zone != "UTC" && zone == name && offset == localOffset ? local : null
+        };
     }
 
     private static string ZoneLabel(TimeZoneInfo info, bool daylight, TimeSpan offset)
@@ -79,17 +104,50 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
         };
     }
 
-    internal static string HtmlDate(object? value, string zone)
+    internal static string HtmlDate(object? value, string zone) => FormatInZone("2006-01-02", value, zone);
+
+    internal static string FormatInZone(string layout, object? value, string zone)
     {
-        var seconds = value switch
+        var instant = value switch
         {
-            TemplateDate parsed => parsed.UnixSeconds,
-            long or int => Convert.ToInt64(value, Invariant),
-            DateTimeOffset dto => dto.ToUnixTimeSeconds(),
-            DateTime dt => new DateTimeOffset(dt).ToUnixTimeSeconds(),
-            _ => DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            TemplateDate parsed => InZone(parsed.UnixSeconds, parsed.Nanoseconds, zone),
+            long or int => InZone(Convert.ToInt64(value, Invariant), 0, zone),
+            DateTimeOffset dto => FromInstant(dto, zone),
+            DateTime dt => FromInstant(new DateTimeOffset(dt), zone),
+            _ => FromInstant(DateTimeOffset.UtcNow, zone)
         };
-        return InZone(seconds, 0, zone).Format("2006-01-02");
+        return instant.Format(layout);
+    }
+
+    private static TemplateDate FromInstant(DateTimeOffset value, string zone)
+        => InZone(value.ToUnixTimeSeconds(), (int)(value.UtcTicks % TimeSpan.TicksPerSecond) * 100, zone);
+
+    internal static TemplateDate Modify(string function, string duration, object? value)
+    {
+        var date = value switch
+        {
+            TemplateDate parsed => parsed,
+            DateTimeOffset dto => FromInstant(dto, "Local"),
+            DateTime dt => FromInstant(new DateTimeOffset(dt), "Local"),
+            _ => throw new InvalidOperationException("wrong type for value; expected time.Time")
+        };
+        if (!GoDuration.TryParse(duration, out var delta, out var error))
+        {
+            if (function is "mustDateModify" or "must_date_modify")
+                throw new InvalidOperationException($"error calling {function}: time: {error}");
+            return date;
+        }
+        if (delta == 0) return date;
+
+        // Split first: adding the fractional part to a full Int64 duration can overflow.
+        var seconds = date.UnixSeconds + Math.DivRem(delta, 1_000_000_000L, out var remainder);
+        var nanos = date.Nanoseconds + (int)remainder;
+        if (nanos < 0) { seconds--; nanos += 1_000_000_000; }
+        if (nanos >= 1_000_000_000) { seconds++; nanos -= 1_000_000_000; }
+
+        if (date.Location is not null) return InZone(seconds, nanos, date.Location);
+        var wall = InZone(seconds + (long)date.Offset.TotalSeconds, nanos, TimeZoneInfo.Utc);
+        return wall with { Offset = date.Offset, Zone = date.Zone, Location = null };
     }
 
     internal static TemplateDate InZone(long seconds, int nanos, string id)
@@ -102,14 +160,14 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
 
     private static TemplateDate InZone(long seconds, int nanos, TimeZoneInfo zone)
     {
-        // A westward offset can put Go's zero time in year 0000. Shift
+        // A zone offset can push either end outside years 0001..9999. Shift
         // by whole calendar cycles only at the edges of DateTime's range.
-        var cycles = seconds is < -62135510400 or > 253402214399 ? seconds / CycleSeconds : 0;
+        var cycles = seconds is < -62135510400 or > 253402127999 ? seconds / CycleSeconds : 0;
         var instant = DateTimeOffset.FromUnixTimeSeconds(seconds - cycles * CycleSeconds);
         var offset = zone.GetUtcOffset(instant);
         var clock = instant.UtcDateTime.Add(offset);
         return new TemplateDate(clock, clock.Year + cycles * 400, nanos, offset,
-            ZoneLabel(zone, zone.IsDaylightSavingTime(instant), offset));
+            ZoneLabel(zone, zone.IsDaylightSavingTime(instant), offset)) { Location = zone };
     }
 
     internal static string Ago(object? value, DateTimeOffset now)
