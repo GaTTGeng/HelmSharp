@@ -17,6 +17,12 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 | 未支持 | 69 | 渲染器产生 `Helm template function '<name>' is not supported by the managed renderer.`；`Render()` 会附加模板路径。 |
 | 有意排除 | 2 | Helm 从 Sprig 函数映射中删除该 helper；HelmSharp 同样拒绝并提供带路径的诊断。 |
 
+## 逐项 CLI 对照
+
+`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` 将 166 个已支持的上游名称分别分配给 #358–#362。第 167 个名称 `mustSortAlpha` 是渲染器专有扩展。**分配归属不等于通过测试**。未支持和有意排除的名称不计入对照范围。
+
+运行 `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`。即使没有安装 Helm，归属检查也会核对中英文矩阵。安装 Helm 后，首批用例对照 `substr` 的直接调用、管道调用与非法范围错误，并分别校验两个渲染器生成的 `uuidv4` 的版本及变体。测试输出记录实际 CLI 版本和 CI 固定版本。这些用例不代表整个函数组都已验证。
+
 ## Sprig v3.3.0 清单
 
 ### 已支持（146）
