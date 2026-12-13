@@ -1156,6 +1156,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "wrapWith" => TextFunctions.WrapWith(tokens, context, pipelineValue, this),
             "initials" => StringFunctions.Initials(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "abbrev" => TextFunctions.Abbrev(tokens, context, pipelineValue, this),
+            "abbrevboth" or "splitn" => BoundedText.Evaluate(tokens, context, pipelineValue, hasPipelineValue, this),
             "trunc" => CoreFunctions.Trunc(tokens, context, pipelineValue, this),
             "untitle" => TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)).ToLowerInvariant(),
             "title" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
