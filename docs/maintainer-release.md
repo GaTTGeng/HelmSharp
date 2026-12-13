@@ -56,6 +56,20 @@ Generation requires a new output directory. Use `--output` for a different desti
 
 The script checks each manifest against the matching restore target. It substitutes the packed version for project references and omits private build-only branches. It supports the repository's SDK layout and plain minimum dependencies that resolve at that minimum; it rejects other ranges, divergent resolutions and runtime-specific targets rather than guessing. The inventory describes this build, not every possible consumer resolution, package integrity or provenance.
 
+## Validate the prepared artifacts and their checksums
+
+After the inventory check, use the same version, restore evidence and **already packed bytes**. Keep only the release's matching `.nupkg` and `.snupkg` files in `artifacts/packages` and the generated inventories in `artifacts/sbom`. Each package needs one symbol archive with matching ID, version and dependency groups, a portable PDB header for each target, and one inventory per target. The check rejects unexpected, missing, linked or duplicate entries and invalid ZIP checksums. It does not verify that a PDB was built with a particular DLL.
+
+```bash
+python3 -B -m unittest discover -s scripts -p 'test_release_*.py'
+python3 -B scripts/release_checksums.py --version 2.2.0-preview.1
+python3 -B scripts/release_checksums.py --version 2.2.0-preview.1 --check
+```
+
+The first checksum run creates `artifacts/SHA256SUMS` without overwriting an existing file. It lists SHA-256 digests in GNU binary mode, sorted by relative path. `--check` validates the whole set again and compares the exact manifest bytes. Do not repack or edit the files afterwards. If any input changes, prepare a fresh set in a new directory and repeat all checks. Use `--artifacts` to select a different root containing `packages/` and `sbom/`.
+
+For a byte-only check against a **trusted** manifest, run `sha256sum --strict --check SHA256SUMS` from the artifact directory. This does not detect extra files or authenticate the publisher. The local commands neither publish nor change the release workflow.
+
 ## Release a version
 
 Use NuGet SemVer tags without a leading `v`:

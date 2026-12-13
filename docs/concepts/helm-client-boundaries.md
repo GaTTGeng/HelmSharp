@@ -80,9 +80,23 @@ Install/upgrade and these operations share `ValuesFileOrder` for the single file
 
 ### Chart distribution in [#281](https://github.com/GaTTGeng/HelmSharp/issues/281)
 
-`ChartDistributionOperation` owns both package and pull overloads and OCI push. Pull forwards the complete request to a fresh repository and disposes it before returning. Packaging without a dependency update uses the supplied destination and metadata overrides without reading options. When asked to update dependencies first, it uses the same delegate as the public update command. The delegate captures only the options factory, chart resolver and repository factory. A failed update returns its original result without packaging.
+`ChartDistributionOperation` owns both package and pull overloads and OCI push. Pull forwards the complete request to a fresh repository and disposes it before returning. Packaging without a dependency update uses the supplied destination and metadata overrides without reading options. When asked to update dependencies first, it calls a delegate bound to the same `DependencyOperation.UpdateAsync` request handler as the public update command. A failed update returns its original result without packaging.
 
 Push still accepts a registry and optional namespace, not a tagged or digest-pinned destination. It derives the chart name and normalized tag from the archive and includes an adjacent provenance file for archive inputs. Each call disposes its own registry client and cleans up only its temporary directory for directory inputs. `ChartDistributionOperationTests` exercises these boundaries with local files and in-memory transports.
+
+### Dependency handling in [#282](https://github.com/GaTTGeng/HelmSharp/issues/282)
+
+`DependencyOperation` owns both overloads of update, build and list. The path overloads construct requests. Update and list read options again when loading the chart through `ChartResolver`. List checks local artifacts against the declared constraints and formats status rows or the existing warning without opening a repository.
+
+Update stages resolved archives before installing them and writing `Chart.lock`. Build checks the lock against `Chart.yaml` before staging, uses exact pins for downloaded and `file://` archives, and never rewrites the lock. Vendored directories retain constraint matching in both paths. Each operation disposes its own repository and removes its staging directory on exit. A resolution error prevents installation; the later file moves are not a transaction.
+
+`DependencyOperationTests` covers cancellation, missing dependencies, invalid locks, optional digest verification, aliases and packaging with an update. The dependency cases in `PackagingRepositoryGoldenTests` and `DependencyListStatusTests` compare local fixtures with the Helm CLI.
+
+### Repository management and search in [#283](https://github.com/GaTTGeng/HelmSharp/issues/283)
+
+`RepositoryOperation` borrows the options factory and a delegate that opens a repository with the default settings. Add, remove, list, search and update each dispose their own repository, including on failure or cancellation. Search without a URL reads named caches. An explicit URL fetches that index instead. Update reports individual refresh failures and totals without failing the whole command.
+
+All three index overloads use the same local request handler. It copies the request, taking archive limits from the current options only when the request omits them. It never opens a repository. `RepositoryOperationTests` checks these boundaries with temporary files and in-memory responses. Artifact Hub search remains separate.
 
 ## Observable behavior and regression evidence
 

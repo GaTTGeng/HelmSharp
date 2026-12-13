@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using HelmSharp.Chart;
 using HelmSharp.Engine;
 using HelmSharp.Kube;
@@ -47,8 +46,8 @@ public class HelmClient : IHelmClient,
     private readonly DiffOperation _diff;
     private readonly ChartInspectionOperation _inspection;
     private readonly ChartDistributionOperation _distribution;
-    private readonly Func<HelmDependencyUpdateRequest, CancellationToken, Task<CommandResult>> _updateDependencies;
-    private readonly Func<HelmRepositoryOptions?, HelmChartRepository> _createChartRepository;
+    private readonly DependencyOperation _dependencies;
+    private readonly RepositoryOperation _repositories;
 
     /// <summary>
     /// Creates a client using default Kubernetes and chart-repository factories.
@@ -76,21 +75,16 @@ public class HelmClient : IHelmClient,
         ArgumentNullException.ThrowIfNull(optionsProvider);
         ArgumentNullException.ThrowIfNull(createKubernetesClientAsync);
         ArgumentNullException.ThrowIfNull(createChartRepository);
-        var contexts = new OperationContextFactory(optionsProvider);
-        var charts = new ChartResolver(contexts, createChartRepository);
-        _contexts = contexts;
+        _contexts = new OperationContextFactory(optionsProvider);
         _sessions = new ReleaseSessionFactory(createKubernetesClientAsync);
-        _charts = charts;
+        _charts = new ChartResolver(_contexts, createChartRepository);
         _inspector = new ReleaseInspector(_contexts, _sessions.OpenReaderAsync);
         _template = new TemplateOperation(_contexts, _charts);
         _diff = new DiffOperation(_contexts, _charts, _sessions.OpenReaderAsync);
         _inspection = new ChartInspectionOperation(_contexts, _charts);
-        _createChartRepository = createChartRepository;
-
-        // Capture only the factories needed for dependency updates, not this client.
-        _updateDependencies = (request, token) =>
-            UpdateDependenciesAsync(contexts, charts, createChartRepository, request, token);
-        _distribution = new ChartDistributionOperation(contexts, createChartRepository, _updateDependencies);
+        _dependencies = new DependencyOperation(_contexts, _charts, createChartRepository);
+        _distribution = new ChartDistributionOperation(_contexts, createChartRepository, _dependencies.UpdateAsync);
+        _repositories = new RepositoryOperation(_contexts, () => createChartRepository(null));
     }
 
     /// <summary>Reports the HelmSharp product version (no cluster access).</summary>
@@ -2031,12 +2025,10 @@ public class HelmClient : IHelmClient,
         => ChartAuthoringOperation.CreateAsync(chartName, destination, starter, cancellationToken);
 
     /// <summary>Resolves Chart.yaml dependencies and rewrites Chart.lock (like <c>helm dependency update</c>).</summary>
-    public async Task<CommandResult> DependencyUpdateAsync(
+    public Task<CommandResult> DependencyUpdateAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-        => await DependencyUpdateAsync(
-            new HelmDependencyUpdateRequest { ChartPath = chartPath },
-            cancellationToken);
+        => _dependencies.UpdateAsync(chartPath, cancellationToken);
 
     /// <summary>
     /// Resolves each Chart.yaml dependency into <c>charts/</c> and rewrites Chart.lock.
@@ -2048,216 +2040,7 @@ public class HelmClient : IHelmClient,
     public Task<CommandResult> DependencyUpdateAsync(
         HelmDependencyUpdateRequest request,
         CancellationToken cancellationToken = default)
-        => _updateDependencies(request, cancellationToken);
-
-    private static async Task<CommandResult> UpdateDependenciesAsync(
-        OperationContextFactory contexts,
-        ChartResolver charts,
-        Func<HelmRepositoryOptions?, HelmChartRepository> createChartRepository,
-        HelmDependencyUpdateRequest request,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var chartPath = Path.GetFullPath(request.ChartPath);
-        var options = await contexts.GetOptionsAsync(cancellationToken);
-        var chart = await charts.LoadAsync(chartPath, cancellationToken);
-        if (chart.Dependencies.Count == 0)
-            return Ok("No dependencies found in Chart.yaml");
-
-        var chartsDir = Path.Combine(chartPath, "charts");
-        var stagingDirectory = Path.Combine(chartPath, $".helmsharp-dependency-update-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(stagingDirectory);
-        var output = new StringBuilder();
-        var resolvedDependencies = new List<HelmResolvedDependency>(chart.Dependencies.Count);
-        var stagedArchives = new List<string>(chart.Dependencies.Count);
-        var localDependencyNames = chart.Dependencies
-            .Where(dependency => string.IsNullOrWhiteSpace(dependency.Repository))
-            .Select(dependency => dependency.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        var errors = new List<string>();
-
-        try
-        {
-            using var repo = request.RepositoryConfigPath is null && request.RepositoryCachePath is null
-                ? createChartRepository(new HelmRepositoryOptions
-                {
-                    ArchiveLimits = options.ArchiveLimits
-                })
-                : createChartRepository(new HelmRepositoryOptions
-                {
-                    RepositoryConfigPath = request.RepositoryConfigPath,
-                    CacheDirectory = request.RepositoryCachePath,
-                    ArchiveLimits = options.ArchiveLimits
-                });
-            var configuredRepositories = await repo.ListRepositoriesAsync(cancellationToken);
-            var refreshedRepositories = new HashSet<string>(StringComparer.Ordinal);
-
-            // --- Stage: resolve every dependency into staging (all-or-nothing commit below) ---
-            foreach (var dependency in chart.Dependencies)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    // Local/vendored deps (empty repository) are validated in place and never
-                    // staged or deleted; only remote deps produce staged archives.
-                    if (string.IsNullOrWhiteSpace(dependency.Repository))
-                    {
-                        var local = await ResolveVendoredDependencyAsync(
-                            chartPath,
-                            dependency.Name,
-                            dependency.Version,
-                            exactVersion: false,
-                            options.ArchiveLimits,
-                            cancellationToken);
-                        output.AppendLine(
-                            $"Resolved local dependency: {dependency.Name} ({local.Version}) from charts/{dependency.Name}");
-                        resolvedDependencies.Add(new HelmResolvedDependency(
-                            dependency.Name,
-                            dependency.Version ?? local.Version,
-                            string.Empty));
-                        continue;
-                    }
-
-                    var staged = await HelmDependencySource.StageAsync(
-                        repo,
-                        configuredRepositories,
-                        refreshedRepositories,
-                        chartPath,
-                        dependency.Name,
-                        dependency.Version,
-                        dependency.Repository,
-                        stagingDirectory,
-                        verifyDigest: true,
-                        refreshConfiguredRepository: !request.SkipRepositoryRefresh,
-                        requireConfiguredCache: request.SkipRepositoryRefresh,
-                        exactVersion: false,
-                        options.ArchiveLimits,
-                        cancellationToken);
-                    output.AppendLine(
-                        $"Resolved dependency: {dependency.Name} ({staged.Version}) from {dependency.Repository}");
-
-                    resolvedDependencies.Add(new HelmResolvedDependency(
-                        dependency.Name,
-                        staged.Version,
-                        dependency.Repository));
-                    stagedArchives.Add(staged.ArchivePath);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    errors.Add($"Dependency '{dependency.Name}' failed: {ex.Message}");
-                }
-            }
-
-            if (errors.Count > 0)
-            {
-                foreach (var error in errors)
-                    output.AppendLine($"Error: {error}");
-                return Fail(output.ToString());
-            }
-
-            // --- Stage: commit staged archives and rewrite Chart.lock ---
-            // Reached only when every dependency resolved; a partial failure above returns
-            // before this point so charts/ is never half-updated.
-            var requestedDependencies = await HelmDependencyLockFile.LoadRequestedDependenciesAsync(
-                chartPath,
-                cancellationToken);
-            var digest = HelmDependencyLockFile.ComputeDigest(requestedDependencies, resolvedDependencies);
-            await InstallStagedDependencyArchivesAsync(
-                chartsDir,
-                stagedArchives,
-                localDependencyNames,
-                output,
-                options.ArchiveLimits,
-                cancellationToken);
-
-            var lockChanged = await HelmDependencyLockFile.WriteIfChangedAsync(
-                chartPath,
-                resolvedDependencies,
-                digest,
-                cancellationToken);
-            output.AppendLine(lockChanged ? "Chart.lock updated." : "Chart.lock is already up to date.");
-            return Ok(output.ToString());
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return Fail($"Dependency update failed: {ex.Message}{Environment.NewLine}{output}");
-        }
-        finally
-        {
-            if (Directory.Exists(stagingDirectory))
-                Directory.Delete(stagingDirectory, recursive: true);
-        }
-    }
-
-    // SHA-256 content comparison used to avoid rewriting unchanged dependency archives
-    // (keeps file timestamps stable for incremental tooling).
-    private static async Task<bool> FilesHaveSameDigestAsync(
-        string leftPath,
-        string rightPath,
-        CancellationToken cancellationToken)
-    {
-        if (new FileInfo(leftPath).Length != new FileInfo(rightPath).Length)
-            return false;
-
-        await using var left = File.OpenRead(leftPath);
-        await using var right = File.OpenRead(rightPath);
-        var leftDigest = await System.Security.Cryptography.SHA256.HashDataAsync(left, cancellationToken);
-        var rightDigest = await System.Security.Cryptography.SHA256.HashDataAsync(right, cancellationToken);
-        return leftDigest.AsSpan().SequenceEqual(rightDigest);
-    }
-
-    /// <summary>
-    /// Moves staged dependency archives into <c>charts/</c>, skipping identical existing files,
-    /// then deletes archives that no longer correspond to a resolved dependency. Locally vendored
-    /// dependencies (charts without a repository) are never deleted here.
-    /// </summary>
-    private static async Task InstallStagedDependencyArchivesAsync(
-        string chartsDirectory,
-        IReadOnlyList<string> stagedArchives,
-        IReadOnlySet<string> localDependencyNames,
-        StringBuilder output,
-        HelmChartArchiveLimits? archiveLimits,
-        CancellationToken cancellationToken)
-    {
-        Directory.CreateDirectory(chartsDirectory);
-        var desiredArchiveNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var stagedArchive in stagedArchives
-                     .GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                     .Select(group => group.Last()))
-        {
-            var archiveName = Path.GetFileName(stagedArchive);
-            desiredArchiveNames.Add(archiveName);
-            var destinationPath = Path.Combine(chartsDirectory, archiveName);
-            if (File.Exists(destinationPath) && await FilesHaveSameDigestAsync(
-                    stagedArchive,
-                    destinationPath,
-                    cancellationToken))
-            {
-                File.Delete(stagedArchive);
-            }
-            else
-            {
-                File.Move(stagedArchive, destinationPath, overwrite: true);
-            }
-            output.AppendLine($"Dependency saved to {destinationPath}");
-        }
-
-        foreach (var existingArchive in Directory.EnumerateFiles(
-                     chartsDirectory,
-                     "*.tgz",
-                     SearchOption.TopDirectoryOnly))
-        {
-            if (!desiredArchiveNames.Contains(Path.GetFileName(existingArchive)))
-            {
-                var existingChart = await HelmChartLoader.LoadAsync(existingArchive, archiveLimits, cancellationToken);
-                if (localDependencyNames.Contains(existingChart.Name))
-                    continue;
-
-                File.Delete(existingArchive);
-                output.AppendLine($"Deleted outdated dependency: {existingArchive}");
-            }
-        }
-    }
+        => _dependencies.UpdateAsync(request, cancellationToken);
 
     /// <summary>
     /// Pushes a packaged <c>.tgz</c> chart archive (or packages a chart directory into a temporary archive
@@ -2273,52 +2056,34 @@ public class HelmClient : IHelmClient,
     /// Adds or updates a named chart repository (like <c>helm repo add</c>). Credentials are
     /// optional and stored with the repository configuration.
     /// </summary>
-    public async Task<CommandResult> RepoAddAsync(
+    public Task<CommandResult> RepoAddAsync(
         string name,
         string url,
         string? username = null,
         string? password = null,
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        await repo.AddRepositoryAsync(name, url, username, password, cancellationToken);
-        return Ok($"Repository \"{name}\" added with URL: {url}");
-    }
+        => _repositories.AddAsync(name, url, username, password, cancellationToken);
 
     /// <summary>Removes a named chart repository (like <c>helm repo remove</c>).</summary>
-    public async Task<CommandResult> RepoRemoveAsync(
+    public Task<CommandResult> RepoRemoveAsync(
         string name,
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        await repo.RemoveRepositoryAsync(name, cancellationToken);
-        return Ok($"Repository \"{name}\" removed.");
-    }
+        => _repositories.RemoveAsync(name, cancellationToken);
 
     /// <summary>Lists configured chart repositories as JSON (like <c>helm repo list</c>).</summary>
-    public async Task<CommandResult> RepoListAsync(
+    public Task<CommandResult> RepoListAsync(
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        var repos = await repo.ListRepositoriesAsync(cancellationToken);
-        return Ok(JsonSerializer.Serialize(repos, JsonDefaults));
-    }
+        => _repositories.ListAsync(cancellationToken);
 
     /// <summary>
     /// Searches chart repositories for a keyword (like <c>helm search repo</c>), optionally
     /// limited to a single repository URL. Results are returned as JSON.
     /// </summary>
-    public async Task<CommandResult> SearchRepoAsync(
+    public Task<CommandResult> SearchRepoAsync(
         string keyword,
         string? repoUrl = null,
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        var results = repoUrl is null
-            ? await repo.SearchRepoAsync(keyword, cancellationToken)
-            : await repo.SearchRepoAsync(repoUrl, keyword, cancellationToken: cancellationToken);
-        return Ok(JsonSerializer.Serialize(results, JsonDefaults));
-    }
+        => _repositories.SearchAsync(keyword, repoUrl, cancellationToken);
 
     /// <summary>
     /// Stores registry credentials for a normalized host (like <c>helm registry login</c>) in the configured
@@ -2390,74 +2155,36 @@ public class HelmClient : IHelmClient,
         => _inspection.ShowCrdsAsync(chartPath, cancellationToken);
 
     /// <summary>Generates a repository index for <paramref name="dirPath"/> (like <c>helm repo index</c>).</summary>
-    public async Task<CommandResult> RepoIndexAsync(
+    public Task<CommandResult> RepoIndexAsync(
         string dirPath,
         string? url = null,
         CancellationToken cancellationToken = default)
-        => await RepoIndexAsync(
-            new HelmRepoIndexRequest { DirectoryPath = dirPath, Url = url },
-            cancellationToken);
+        => _repositories.IndexAsync(dirPath, url, cancellationToken);
 
     /// <summary>
     /// Generates a repository index and optionally merges an existing index at
     /// <paramref name="mergeIndexPath"/>.
     /// </summary>
-    public async Task<CommandResult> RepoIndexAsync(
+    public Task<CommandResult> RepoIndexAsync(
         string dirPath,
         string? url,
         CancellationToken cancellationToken,
         string? mergeIndexPath)
-        => await RepoIndexAsync(
-            new HelmRepoIndexRequest
-            {
-                DirectoryPath = dirPath,
-                Url = url,
-                MergeIndexPath = mergeIndexPath
-            },
-            cancellationToken);
+        => _repositories.IndexAsync(dirPath, url, cancellationToken, mergeIndexPath);
 
     /// <inheritdoc />
-    public async Task<CommandResult> RepoIndexAsync(
+    public Task<CommandResult> RepoIndexAsync(
         HelmRepoIndexRequest request,
         CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var options = await _contexts.GetOptionsAsync(cancellationToken);
-        var effectiveRequest = new HelmRepoIndexRequest
-        {
-            DirectoryPath = request.DirectoryPath,
-            Url = request.Url,
-            MergeIndexPath = request.MergeIndexPath,
-            OutputPath = request.OutputPath,
-            FailOnInvalidPackage = request.FailOnInvalidPackage,
-            ArchiveLimits = request.ArchiveLimits ?? options.ArchiveLimits,
-        };
-        var indexPath = await HelmRepoIndexer.GenerateIndexAsync(effectiveRequest, cancellationToken);
-        return Ok($"Index generated at: {indexPath}");
-    }
+        => _repositories.IndexAsync(request, cancellationToken);
 
     /// <summary>
     /// Refreshes cached indexes for every configured repository (like <c>helm repo update</c>).
     /// Per-repository failures are reported but do not fail the command.
     /// </summary>
-    public async Task<CommandResult> RepoUpdateAsync(
+    public Task<CommandResult> RepoUpdateAsync(
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        var results = await repo.UpdateConfiguredRepositoriesAsync(cancellationToken);
-        var output = new StringBuilder();
-        foreach (var result in results)
-        {
-            output.AppendLine(result.Succeeded
-                ? $"Successfully updated: {result.Name}"
-                : $"Failed to update {result.Name}: {result.Error}");
-        }
-
-        var updated = results.Count(result => result.Succeeded);
-        var failed = results.Count - updated;
-        output.AppendLine($"Update complete. {updated} updated, {failed} failed.");
-        return Ok(output.ToString());
-    }
+        => _repositories.UpdateAsync(cancellationToken);
 
     /// <summary>
     /// Searches Artifact Hub for charts (like <c>helm search hub</c>), returning up to 20
@@ -2508,12 +2235,10 @@ public class HelmClient : IHelmClient,
     }
 
     /// <summary>Rebuilds dependency archives from Chart.lock (like <c>helm dependency build</c>).</summary>
-    public async Task<CommandResult> DependencyBuildAsync(
+    public Task<CommandResult> DependencyBuildAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-        => await DependencyBuildAsync(
-            new HelmDependencyBuildRequest { ChartPath = chartPath },
-            cancellationToken);
+        => _dependencies.BuildAsync(chartPath, cancellationToken);
 
     /// <summary>
     /// Rebuilds <c>charts/</c> from the locked versions in Chart.lock, verifying the lock digest
@@ -2522,282 +2247,26 @@ public class HelmClient : IHelmClient,
     /// digests can be verified with <c>VerifyDigests</c>.
     /// </summary>
     /// <inheritdoc />
-    public async Task<CommandResult> DependencyBuildAsync(
+    public Task<CommandResult> DependencyBuildAsync(
         HelmDependencyBuildRequest request,
         CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var chartPath = Path.GetFullPath(request.ChartPath);
-        var options = await _contexts.GetOptionsAsync(cancellationToken);
-
-        // --- Stage: validate Chart.lock exists and matches Chart.yaml ---
-        // Build never re-resolves constraints; an out-of-sync lock must be fixed by
-        // dependency update first so Chart.lock stays the single source of truth.
-        IReadOnlyList<Dictionary<string, object?>> requestedDependencies;
-        HelmDependencyLock? lockFile;
-        try
-        {
-            requestedDependencies = await HelmDependencyLockFile.LoadRequestedDependenciesAsync(
-                chartPath,
-                cancellationToken);
-            if (requestedDependencies.Count == 0)
-                return Ok("No dependencies found in Chart.yaml");
-
-            lockFile = await HelmDependencyLockFile.LoadAsync(chartPath, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return Fail($"Invalid Chart.lock: {ex.Message}");
-        }
-
-        if (lockFile is null)
-            return Fail("Chart.lock is missing. Run dependency update before dependency build.");
-
-        string expectedLockDigest;
-        try
-        {
-            expectedLockDigest = HelmDependencyLockFile.ComputeDigest(
-                requestedDependencies,
-                lockFile.Dependencies);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return Fail($"Chart.lock is inconsistent with Chart.yaml: {ex.Message}");
-        }
-        if (!string.Equals(lockFile.Digest, expectedLockDigest, StringComparison.OrdinalIgnoreCase))
-        {
-            return Fail(
-                "Chart.lock is out of sync with Chart.yaml. Run dependency update before dependency build.");
-        }
-
-        var chartsDirectory = Path.Combine(chartPath, "charts");
-        var stagingDirectory = Path.Combine(chartPath, $".helmsharp-dependency-build-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(stagingDirectory);
-        var output = new StringBuilder();
-        var stagedArchives = new List<string>(lockFile.Dependencies.Count);
-        var localDependencyNames = lockFile.Dependencies
-            .Where(dependency => string.IsNullOrWhiteSpace(dependency.Repository))
-            .Select(dependency => dependency.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        var errors = new List<string>();
-
-        try
-        {
-            using var repository = request.RepositoryConfigPath is null && request.RepositoryCachePath is null
-                ? _createChartRepository(new HelmRepositoryOptions
-                {
-                    ArchiveLimits = options.ArchiveLimits
-                })
-                : _createChartRepository(new HelmRepositoryOptions
-                {
-                    RepositoryConfigPath = request.RepositoryConfigPath,
-                    CacheDirectory = request.RepositoryCachePath,
-                    ArchiveLimits = options.ArchiveLimits
-                });
-            var configuredRepositories = await repository.ListRepositoriesAsync(cancellationToken);
-            var refreshedRepositories = new HashSet<string>(StringComparer.Ordinal);
-
-            // --- Stage: download exact locked versions into staging ---
-            foreach (var dependency in lockFile.Dependencies)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    // Local/vendored deps are validated in place (exact locked version) and
-                    // never restaged; only remote deps are downloaded as archives.
-                    if (string.IsNullOrWhiteSpace(dependency.Repository))
-                    {
-                        await ResolveVendoredDependencyAsync(
-                            chartPath,
-                            dependency.Name,
-                            dependency.Version,
-                            exactVersion: false,
-                            options.ArchiveLimits,
-                            cancellationToken);
-                        output.AppendLine(
-                            $"Using local locked dependency: {dependency.Name} ({dependency.Version}) " +
-                            $"from charts/{dependency.Name}");
-                        continue;
-                    }
-
-                    output.AppendLine(
-                        $"Downloading locked dependency: {dependency.Name} ({dependency.Version}) " +
-                        $"from {dependency.Repository}");
-                    var staged = await HelmDependencySource.StageAsync(
-                        repository,
-                        configuredRepositories,
-                        refreshedRepositories,
-                        chartPath,
-                        dependency.Name,
-                        dependency.Version,
-                        dependency.Repository,
-                        stagingDirectory,
-                        request.VerifyDigests,
-                        refreshConfiguredRepository: false,
-                        requireConfiguredCache: true,
-                        exactVersion: true,
-                        options.ArchiveLimits,
-                        cancellationToken);
-                    var archivePath = staged.ArchivePath;
-                    if (!File.Exists(archivePath))
-                        throw new InvalidDataException($"Dependency download did not produce an archive: {archivePath}");
-                    if (request.VerifyDigests && !string.IsNullOrWhiteSpace(dependency.ArchiveDigest))
-                    {
-                        await VerifyDependencyArchiveDigestAsync(
-                            archivePath,
-                            dependency.ArchiveDigest,
-                            dependency.Name,
-                            cancellationToken);
-                    }
-
-                    stagedArchives.Add(archivePath);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    errors.Add($"Dependency '{dependency.Name}' failed: {ex.Message}");
-                }
-            }
-
-            if (errors.Count > 0)
-            {
-                foreach (var error in errors)
-                    output.AppendLine($"Error: {error}");
-                return Fail(output.ToString());
-            }
-
-            // --- Stage: commit staged archives into charts/ (all-or-nothing, as in update) ---
-            await InstallStagedDependencyArchivesAsync(
-                chartsDirectory,
-                stagedArchives,
-                localDependencyNames,
-                output,
-                options.ArchiveLimits,
-                cancellationToken);
-            output.AppendLine("Dependencies rebuilt from Chart.lock.");
-            return Ok(output.ToString());
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return Fail($"Dependency build failed: {ex.Message}{Environment.NewLine}{output}");
-        }
-        finally
-        {
-            if (Directory.Exists(stagingDirectory))
-                Directory.Delete(stagingDirectory, recursive: true);
-        }
-    }
-
-    /// <summary>
-    /// Verifies a dependency archive against a Chart.lock digest (optional <c>sha256:</c> prefix).
-    /// Throws <see cref="InvalidDataException"/> on malformed or mismatched digests.
-    /// </summary>
-    private static async Task VerifyDependencyArchiveDigestAsync(
-        string archivePath,
-        string expectedDigest,
-        string dependencyName,
-        CancellationToken cancellationToken)
-    {
-        const string sha256Prefix = "sha256:";
-        var expectedHash = expectedDigest.StartsWith(sha256Prefix, StringComparison.OrdinalIgnoreCase)
-            ? expectedDigest[sha256Prefix.Length..]
-            : expectedDigest;
-        if (expectedHash.Length != 64 || expectedHash.Any(character => !Uri.IsHexDigit(character)))
-            throw new InvalidDataException(
-                $"Dependency '{dependencyName}' has invalid SHA-256 digest '{expectedDigest}' in Chart.lock.");
-
-        await using var archive = File.OpenRead(archivePath);
-        var actualHash = Convert.ToHexString(
-            await System.Security.Cryptography.SHA256.HashDataAsync(archive, cancellationToken));
-        if (!actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException(
-                $"Dependency '{dependencyName}' digest mismatch: expected {expectedDigest}, " +
-                $"actual sha256:{actualHash.ToLowerInvariant()}.");
-        }
-    }
-
-    /// <summary>
-    /// Loads a locally vendored dependency from <c>charts/{name}</c> and validates its name and
-    /// version. <paramref name="exactVersion"/> switches between locked-version equality (build)
-    /// and constraint satisfaction (update).
-    /// </summary>
-    private static async Task<HelmChart> ResolveVendoredDependencyAsync(
-        string parentChartPath,
-        string dependencyName,
-        string? requestedVersion,
-        bool exactVersion,
-        HelmChartArchiveLimits? archiveLimits,
-        CancellationToken cancellationToken)
-    {
-        var dependencyPath = Path.Combine(parentChartPath, "charts", dependencyName);
-        if (!Directory.Exists(dependencyPath))
-        {
-            throw new DirectoryNotFoundException(
-                $"Local dependency directory was not found: {dependencyPath}");
-        }
-
-        var chart = await HelmChartLoader.LoadAsync(dependencyPath, archiveLimits, cancellationToken);
-        if (!string.Equals(chart.Name, dependencyName, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException(
-                $"Local dependency chart '{chart.Name}' does not match dependency '{dependencyName}'.");
-        }
-
-        var versionMatches = exactVersion
-            ? string.Equals(chart.Version, requestedVersion?.Trim(), StringComparison.Ordinal)
-            : HelmChartVersionResolver.Satisfies(chart.Version, requestedVersion);
-        if (!versionMatches)
-        {
-            var expectation = exactVersion
-                ? $"locked version '{requestedVersion}'"
-                : $"constraint '{requestedVersion}'";
-            throw new InvalidDataException(
-                $"Local dependency '{dependencyName}' version '{chart.Version}' does not match {expectation}.");
-        }
-
-        return chart;
-    }
+        => _dependencies.BuildAsync(request, cancellationToken);
 
     /// <summary>Lists Chart.yaml dependencies and their status (like <c>helm dependency list</c>).</summary>
-    public async Task<CommandResult> DependencyListAsync(
+    public Task<CommandResult> DependencyListAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-        => await DependencyListAsync(
-            new HelmDependencyListRequest { ChartPath = chartPath },
-            cancellationToken);
+        => _dependencies.ListAsync(chartPath, cancellationToken);
 
     /// <summary>
     /// Lists dependencies as a tab-separated NAME/VERSION/REPOSITORY/STATUS table.
     /// Emits a warning instead of a table when the chart has no dependencies.
     /// </summary>
     /// <inheritdoc />
-    public async Task<CommandResult> DependencyListAsync(
+    public Task<CommandResult> DependencyListAsync(
         HelmDependencyListRequest request,
         CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var options = await _contexts.GetOptionsAsync(cancellationToken);
-        var chart = await _charts.LoadAsync(request.ChartPath, cancellationToken);
-        if (chart.Dependencies.Count == 0)
-            return Ok($"WARNING: no dependencies at {Path.Combine(request.ChartPath, "charts")}{Environment.NewLine}");
-
-        var output = new StringBuilder();
-        output.AppendLine("NAME\tVERSION\tREPOSITORY\tSTATUS");
-
-        foreach (var dep in chart.Dependencies)
-        {
-            var status = await HelmDependencyStatusInspector.InspectAsync(
-                request.ChartPath,
-                chart,
-                dep,
-                options.ArchiveLimits,
-                cancellationToken);
-            output.AppendLine($"{dep.Name}\t{dep.Version ?? string.Empty}\t{dep.Repository ?? string.Empty}\t{status}");
-        }
-
-        output.AppendLine();
-        return Ok(output.ToString());
-    }
+        => _dependencies.ListAsync(request, cancellationToken);
 
     /// <summary>
     /// Validates an upgrade/install request: required fields, mutually exclusive flags
