@@ -197,6 +197,100 @@ public class ChartOperationsTests : IDisposable
     }
 
     [Fact]
+    public async Task UpgradeInstallAsync_PreservesStreamChunksAndTrailingNewline()
+    {
+        var chart = await CreateMinimalChartAsync("stream-contract");
+        var request = new HelmUpgradeInstallRequest
+        {
+            ReleaseName = "preview",
+            Chart = chart,
+            DryRun = true,
+            PostRenderer = new FixedOutputRenderer()
+        };
+        IHelmClient client = new HelmClient(new StaticHelmOptionsProvider());
+
+        var chunks = new List<string>();
+        await foreach (var line in client.UpgradeInstallStreamAsync(request))
+            chunks.Add(line);
+
+        string[] expected = [$"Loading chart {chart}", "first\nsecond", "Release preview dry run complete"];
+        Assert.Equal(expected, chunks);
+        var result = await client.UpgradeInstallAsync(request);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(string.Empty, result.StandardError);
+        Assert.Equal(string.Join(Environment.NewLine, expected) + Environment.NewLine, result.StandardOutput);
+    }
+
+    private sealed class FixedOutputRenderer : IPostRenderer
+    {
+        public Task<string> RunAsync(string renderedManifest, CancellationToken cancellationToken = default)
+            => Task.FromResult("first\nsecond  \n");
+    }
+
+    [Fact]
+    public async Task UpgradeInstallStreamAsync_ValidatesWhenEnumerationBegins()
+    {
+        var client = new HelmClient(new StaticHelmOptionsProvider());
+        var stream = client.UpgradeInstallStreamAsync(new HelmUpgradeInstallRequest());
+        await using var iterator = stream.GetAsyncEnumerator();
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => iterator.MoveNextAsync().AsTask());
+        Assert.Equal("request", error.ParamName);
+        Assert.StartsWith("ReleaseName is required.", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UpgradeInstallStreamAsync_EnumeratorCancellationStopsBeforeClusterAccess()
+    {
+        var chart = await CreateMinimalChartAsync("cancel-stream");
+        var client = new HelmClient(new StaticHelmOptionsProvider(),
+            (_, _, _, _) => throw new InvalidOperationException("Unexpected cluster access."));
+        var stream = client.UpgradeInstallStreamAsync(new HelmUpgradeInstallRequest
+        {
+            ReleaseName = "cancel",
+            Chart = chart
+        });
+        using var cancellation = new CancellationTokenSource();
+        await using var iterator = stream.GetAsyncEnumerator(cancellation.Token);
+        Assert.True(await iterator.MoveNextAsync());
+        Assert.Equal($"Loading chart {chart}", iterator.Current);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => iterator.MoveNextAsync().AsTask());
+    }
+
+    [Fact]
+    public async Task UpgradeInstallStreamAsync_EarlyDisposalClosesClientWithoutFinishingInstall()
+    {
+        var chart = await CreateMinimalChartAsync("dispose-stream");
+        var handler = new RecordingKubernetesHandler();
+        var client = new HelmClient(
+            new StaticHelmOptionsProvider(new HelmExecutionOptions { DefaultNamespace = "test-ns" }),
+            (_, _, _, _) => Task.FromResult(new Kubernetes(
+                new KubernetesClientConfiguration { Host = "https://helmsharp.test" }, handler)));
+        var stream = client.UpgradeInstallStreamAsync(new HelmUpgradeInstallRequest
+        {
+            ReleaseName = "stop",
+            Chart = chart,
+            CreateNamespace = true
+        });
+
+        await using (var iterator = stream.GetAsyncEnumerator())
+        {
+            Assert.True(await iterator.MoveNextAsync());
+            Assert.Equal($"Loading chart {chart}", iterator.Current);
+            Assert.Empty(handler.Requests);
+            Assert.True(await iterator.MoveNextAsync());
+            Assert.Equal("Namespace test-ns is ready", iterator.Current);
+            Assert.Equal(0, handler.DisposeCount);
+        }
+
+        Assert.Equal(1, handler.DisposeCount);
+        Assert.DoesNotContain(handler.Requests, r =>
+            r.Method == HttpMethod.Post && r.PathAndQuery.Contains("/secrets", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task UpgradeInstallStreamAsync_DryRunDoesNotRequireKubernetesClient()
     {
         var chartDir = Path.Combine(_tempDir, "dry-run-chart");
@@ -2139,13 +2233,26 @@ public class ChartOperationsTests : IDisposable
         releaseState.FailNextConfigMapWrite = true;
         releaseState.FailWidgetDiscoveryRequestNumber = 2;
 
-        await Assert.ThrowsAsync<KubernetesResourceOperationException>(() =>
-            DrainAsync(client.UpgradeInstallStreamAsync(new HelmUpgradeInstallRequest
+        var progress = new List<string>();
+        await Assert.ThrowsAsync<KubernetesResourceOperationException>(async () =>
+        {
+            await foreach (var line in client.UpgradeInstallStreamAsync(new HelmUpgradeInstallRequest
             {
                 ReleaseName = "atomic-discovery-recovery",
                 Chart = chartDir,
                 Atomic = true
-            })));
+            }))
+                progress.Add(line);
+        });
+
+        Assert.Equal(
+            [
+                $"Loading chart {chartDir}",
+                "Namespace test-ns is ready",
+                "Unable to fully clean up resources from the failed upgrade.",
+                "Restored Widget/test-ns/restorable-widget"
+            ],
+            progress);
 
         Assert.Equal(
             ["restorable-widget", "restorable-widget"],
@@ -3094,6 +3201,14 @@ public class ChartOperationsTests : IDisposable
         private readonly List<(HttpMethod Method, string PathAndQuery)> _requests = [];
 
         public IReadOnlyList<(HttpMethod Method, string PathAndQuery)> Requests => _requests;
+
+        public int DisposeCount { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) DisposeCount++;
+            base.Dispose(disposing);
+        }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

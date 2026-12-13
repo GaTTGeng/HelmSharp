@@ -28,3 +28,4 @@ Running in-process gives an application typed request objects, direct error hand
 - [Choose a package](../api-overview.md) for a task-to-API decision.
 - [Build a preview endpoint](../scenarios/aspnet-core-preview.md) for a render-only integration.
 - [Build a deployment service](../scenarios/deployment-service.md) when the application owns cluster changes.
+- [HelmClient extraction decision and compatibility baseline](./helm-client-boundaries.md) for maintainers.
