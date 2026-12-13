@@ -59,6 +59,10 @@ The following names are available independently of Helm's `FuncMap`. Native temp
 
 `fromYaml`, `include`, `lookup`, `required`, `toYaml`, `tpl`.
 
+`HelmHelperCases` checks all six names in 23 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+
+`include` preserves the helper's rendered whitespace. Trim markers act on adjacent template text, not values produced by actions. The probes compare exact strings, explicit trimming and missing-template errors. If a chart relied on implicit trimming, pipe the result through `trim` explicitly.
+
 ### Unsupported (5)
 
 `fromJsonArray`, `fromToml`, `fromYamlArray`, `toToml`, `toYamlPretty`.

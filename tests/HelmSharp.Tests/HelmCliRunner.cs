@@ -10,6 +10,7 @@ namespace HelmSharp.Tests;
 /// </summary>
 internal static class HelmCliRunner
 {
+    internal const string TemplateKubeVersion = "v1.29.0";
     private static readonly TimeSpan AvailabilityTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(30);
     private static readonly string[] ProxyEnvironmentVariables =
@@ -64,7 +65,8 @@ internal static class HelmCliRunner
         string releaseName,
         string releaseNamespace,
         string? valuesFile,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? clientKubeConfig = null)
     {
         // Pin --kube-version so golden output is independent of the machine's cluster.
         var arguments = new List<string>
@@ -75,8 +77,10 @@ internal static class HelmCliRunner
             "--namespace",
             releaseNamespace,
             "--kube-version",
-            "v1.29.0"
+            TemplateKubeVersion
         };
+        if (clientKubeConfig is not null)
+            arguments.AddRange(["--dry-run=client", "--kubeconfig", NormalizeHelmPath(clientKubeConfig)]);
         if (valuesFile is not null)
         {
             arguments.Add("--values");

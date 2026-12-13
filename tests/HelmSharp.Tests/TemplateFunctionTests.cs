@@ -75,7 +75,12 @@ public class TemplateFunctionTests(ITestOutputHelper output)
     [Theory]
     [InlineData("abbrevinitial", "10 \"example.text\"")]
     [InlineData("auto", "")]
-    public void Render_FunctionsWithoutHelmEquivalent_ReportPathAwareDiagnostic(string functionName, string arguments)
+    [InlineData("fromJsonArray", ".Values.input")]
+    [InlineData("fromToml", ".Values.input")]
+    [InlineData("fromYamlArray", ".Values.input")]
+    [InlineData("toToml", ".Values")]
+    [InlineData("toYamlPretty", ".Values")]
+    public void Render_UnsupportedFunctions_ReportPathAwareDiagnostic(string functionName, string arguments)
     {
         var chart = new HelmChart {
             Name = "test", Version = "1.0.0", ValuesYaml = "",
@@ -91,7 +96,7 @@ public class TemplateFunctionTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void IncludeResult_IsTrimmed()
+    public void IncludeResult_RespectsInnerTrimMarkers()
     {
         var chart = new HelmChart {
             Name = "test", Version = "1.0.0", ValuesYaml = "",
@@ -116,6 +121,30 @@ public class TemplateFunctionTests(ITestOutputHelper output)
         output.WriteLine(result);
 
         Assert.Contains("name: my-app-test", result);
+    }
+
+    [Theory]
+    [InlineData("{{ define \"probe\" }}\n\t name  \n{{ end }}", "\n\t name  \n")]
+    [InlineData("{{- define \"probe\" }} name {{ end -}}", " name ")]
+    [InlineData("{{ define \"probe\" -}} name {{ end }}", "name ")]
+    [InlineData("{{ define \"probe\" }} name {{- end }}", " name")]
+    [InlineData("{{- define \"probe\" -}}{{ print \"  name  \" }}{{- end -}}", "  name  ")]
+    [InlineData("{{ define \"probe\" }}{{ if true -}}\n    {{ print \" name \" }}\n{{- end }}{{ end }}", " name ")]
+    public void Include_PreservesRenderedWhitespace(string helper, string expected)
+    {
+        var chart = new HelmChart
+        {
+            Name = "test", Version = "1.0.0", ValuesYaml = "",
+            Templates =
+            {
+                ["templates/_helpers.tpl"] = helper,
+                ["templates/probe.yaml"] = "result: [{{ include \"probe\" . }}]"
+            }
+        };
+
+        var result = new HelmTemplateRenderer(chart, "release", "default", new()).Render();
+
+        Assert.Equal("---\nresult: [" + expected + "]\n", result);
     }
 
     [Fact]
