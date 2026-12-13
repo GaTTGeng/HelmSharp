@@ -4,24 +4,31 @@
 
 ## 基线与方法
 
-清单最初的审计依据如下。新的 Helm CLI 对照验证使用 CI 中固定的 v4.2.2；此清单尚未针对 Helm v4 重新审计。
+本次审计按大小写区分函数名，基线为未注入自定义函数的 **Helm v4.2.2**。审计所用 Linux CLI 的 `helm version` 显示构建版本为 Go 1.26.4。[Helm 模块文件](https://github.com/helm/helm/blob/v4.2.2/go.mod)中的 `go 1.26.0` 是最低版本要求，并非该二进制文件的构建版本。
 
-- Helm [`v3.21.3` 的 `pkg/engine/funcs.go`](https://github.com/helm/helm/blob/v3.21.3/pkg/engine/funcs.go)
-- Sprig [`v3.3.0` 的 `functions.go`](https://github.com/Masterminds/sprig/blob/v3.3.0/functions.go)；该版本由 [Helm 的 `go.mod`](https://github.com/helm/helm/blob/v3.21.3/go.mod) 声明
+1. [Sprig v3.3.0](https://github.com/Masterminds/sprig/blob/v3.3.0/functions.go) 提供 209 个名称。[Helm 函数映射](https://github.com/helm/helm/blob/v4.2.2/pkg/engine/funcs.go)删除 `env` 和 `expandenv`，保留 207 个。Helm 注册的 16 项中，`fromJson`、`toJson` 和 `mustToJson` 覆盖 Sprig 同名实现，因此映射共含 **220 个不同的名称**（207 + 13）。
+2. [Go 1.26.4 的 `text/template`](https://github.com/golang/go/blob/go1.26.4/src/text/template/funcs.go) 提供 19 个内建函数。Sprig 的 `slice` 优先，因此只新增 18 个，共 **238 个可调用名称**。在仅使用客户端的 `helm template` 测试 Chart 中，把这 238 个名称放在不执行的分支里，均能通过解析；单独引用 `env`、`expandenv` 和 `mustSortAlpha` 均在解析时报错。此检查只验证注册情况，不验证行为。
+3. 计入两个有意排除的 Sprig 名称后，上游清单共 **240 项**；再加渲染器专有的 `mustSortAlpha`，下表共 **241 项**。已支持名称与 `HelmTemplateRenderer` 中的 `EvaluateExpression` 和 `ApplySimpleFunction` 逐项核对。
 
-Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加入自己的 helper。Go 的 `text/template` 还会独立于 Helm `FuncMap` 提供内建函数。上游清单共记录 237 个名称：217 个 Helm `FuncMap` 名称（206 个保留 Sprig 名称和 11 个 Helm 专用名称）、两个有意排除的 Sprig 名称，以及 18 个额外的 Go 内建函数（`slice` 已是 Sprig 名称）。HelmSharp 还保留一个有文档记录的渲染器专有扩展，因此完整托管渲染器清单包含 238 个名称。渲染器调度和聚焦测试位于 `HelmTemplateRenderer` 与 `TemplateFunctionTests`；Helm CLI 测试在 CLI 不可用时会明确跳过。现有已支持函数的逐项 Helm CLI parity 覆盖由 #214 跟踪。
+重名函数归入 Sprig 清单，不代表运行时一定使用 Sprig 的实现。[Helm 引擎](https://github.com/helm/helm/blob/v4.2.2/pkg/engine/engine.go)在渲染时绑定 `include`、`tpl` 和 `required`，覆盖 `fail`，仅在非 lint 模式且有客户端时为 `lookup` 接入集群，并在未启用 DNS 时让 `getHostByName` 返回空字符串。SDK 调用方注入的自定义函数不计入清单。
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
 | 已支持 | 187 | 托管渲染器会调度该函数。聚焦测试和 golden 测试保护当前表面；逐项 Helm CLI 覆盖由 #214 跟踪。 |
-| 未支持 | 49 | 渲染器产生 `Helm template function '<name>' is not supported by the managed renderer.`；`Render()` 会附加模板路径。 |
+| 未支持 | 52 | 渲染器产生 `Helm template function '<name>' is not supported by the managed renderer.`；`Render()` 会附加模板路径。 |
 | 有意排除 | 2 | Helm 从 Sprig 函数映射中删除该 helper；HelmSharp 同样拒绝并提供带路径的诊断。 |
 
-清单计入了 `trimAll`，但未单独计入 Sprig 已弃用的小写别名 `trimall`。Helm CLI v4.2.2 接受这两种拼写，托管渲染器只支持 `trimAll`。小写别名留待 [Helm v4 清单复核](https://github.com/GaTTGeng/HelmSharp/issues/393) 时处理。
+### 与 Helm v3.21.3 的差异
+
+[Helm v3.21.3](https://github.com/helm/helm/blob/v3.21.3/pkg/engine/funcs.go) [使用相同的 Sprig 版本](https://github.com/helm/helm/blob/v3.21.3/go.mod)，移除的也是同两个名称。额外的 18 个 Go 内建函数与旧清单一致。默认函数没有删除或改名。
+
+- **新增两个名称：** `mustToToml` 和 `mustToYaml` 遇到编码错误时中止渲染，不带 `must` 的版本则分别返回错误文本和空字符串。托管渲染器尚不支持这两个新函数。
+- **一个实现来源发生变化：** v3 使用 [Sprig 的 `mustToJson`](https://github.com/Masterminds/sprig/blob/v3.3.0/defaults.go)，在字符串之外返回错误。Helm v4 在序列化失败时触发 panic，由 Go 模板引擎捕获。两者都会中止渲染。托管渲染器仍支持该名称，清单只计一次，但这不代表 JSON 转义行为完全一致。与 [v3 引擎](https://github.com/helm/helm/blob/v3.21.3/pkg/engine/engine.go)相比，v4 可用多行调用链展示嵌套执行错误，诊断文本可能不同。
+- **补计一个旧名称：** 两个 Helm 版本都保留了 Sprig 已弃用的别名 `trimall`。旧清单漏计该名称，因此把 218 个映射键记成了 217 个。托管渲染器支持 `trimAll`，不支持 `trimall`。跨渲染器的 Chart 请使用 `trimAll`。
 
 ## 逐项 CLI 对照
 
-`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` 将 186 个已支持的上游名称分别分配给 #358–#362。`mustSortAlpha` 是渲染器专有扩展。**分配归属不等于通过测试**。未支持和有意排除的名称不计入对照范围。
+本矩阵 v4 基线下的已支持清单是 [#357 归属检查](https://github.com/GaTTGeng/HelmSharp/issues/357)和 [#363 覆盖核对](https://github.com/GaTTGeng/HelmSharp/issues/363)的依据。`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` 将 186 个已支持的上游名称分别分配给 #358–#362。`mustSortAlpha` 是渲染器专有扩展。**分配归属不等于通过测试**。未支持和有意排除的名称不计入对照范围。
 
 运行 `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`。即使没有安装 Helm，归属检查也会核对中英文矩阵。安装 Helm 后，首批用例对照 `substr` 的直接调用、管道调用与非法范围错误，并分别校验两个渲染器生成的 `uuidv4` 的版本及变体。测试输出记录实际 CLI 版本和 CI 固定版本。这些用例不代表整个函数组都已验证。
 
@@ -79,9 +86,9 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 `dateModify` 和 `date_modify` 的第一个参数是带可选正负号的时长，第二个参数是时间。可组合使用 `h`、`m`、`s`、`ms`、`us`（也写作 `µs` 或 `μs`）和 `ns`，例如 `-1h30m`。无效时长（如 `1d`）会保留原时间，`mustDateModify` 和 `must_date_modify` 则会终止渲染。`date_in_zone` 依次接收 Go 时间布局、时间或 Unix 秒数、时区；未知时区回退到 UTC。Helm CLI v4.2.2 的对照用例验证实际经过的时间：纽约在 2024 年 3 月 10 日从 01:30 EST 起加一小时，结果是 03:30 EDT。
 
-### 未支持（43）
+### 未支持（44）
 
-`add1f`, `addf`, `all`, `any`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `subf`, `toStrings`。
+`add1f`, `addf`, `all`, `any`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `subf`, `toStrings`, `trimall`。
 
 ### Helm 有意排除（2）
 
@@ -105,7 +112,7 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 `fromJsonArray`, `fromYaml`, `fromYamlArray`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`。
 
-`HelmHelperCases` 用 99 个用例将这 7 个函数与 Helm CLI v4.2.2 对照，覆盖 YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
+`HelmHelperCases` 用 79 个用例将这 9 个函数与 Helm CLI v4.2.2 对照，覆盖 YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
 
 两个数组解码函数只接收字符串。传入标量、映射或格式错误的文本时，它们返回只含一条诊断消息的列表，不中止渲染。`fromJsonArray "null"` 的结果长度为零，转回 JSON 时仍为 `null`；`fromYamlArray "null"` 和空 YAML 则返回 `[]`。YAML 只读取第一个文档。不同解析器的详细错误措辞可能有差异。
 
@@ -117,26 +124,33 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 `include` 保留命名模板渲染结果的首尾空白。裁剪标记只作用于相邻的模板文本，不裁剪动作生成的值。用例逐字对照输出，并检查显式裁剪和模板缺失错误。依赖原有隐式裁剪的 Chart 可将结果显式传给 `trim`。
 
-### 未支持（2）
+### 未支持（4）
 
-`fromToml`, `toToml`。
+`fromToml`, `mustToToml`, `mustToYaml`, `toToml`。
 
 ## HelmSharp 渲染器专有扩展
 
 ### 已支持（1）
 
-`mustSortAlpha` 不属于 Helm v3.21.3 或 Sprig v3.3.0；HelmSharp 将其保留为托管模板表面的有文档记录扩展。它计入完整渲染器清单，但不计入上游 Helm 兼容性声明。
+`mustSortAlpha` 不属于 Helm v4.2.2 或 Sprig v3.3.0；HelmSharp 将其保留为托管模板表面的有文档记录扩展。它计入完整渲染器清单，但不计入上游 Helm 兼容性声明。
 
 ## 后续实现分组
 
-现有任务 #338–#356 没有明确列出 `getHostByName`、`hello`、`call`、`html`、`js` 和 `urlquery` 的归属。复核 Helm v4 清单时还需确认这些名称的处理方式。
+52 个未支持名称中，以下任务已明确覆盖 43 个：
 
-其余已有对应任务的待实现函数分为四组：
+| 范围 | 任务 | 名称数 |
+| --- | --- | ---: |
+| 逻辑、集合、类型转换与浮点运算 | #338–#340、#342 | 18 |
+| 正则表达式与平台相关路径 | #344、#346 | 11 |
+| TOML（仅 `fromToml` 和 `toToml`） | #350 | 2 |
+| 随机字节、密码、加密与证书 | #352–#356 | 12 |
 
-1. 逻辑、集合、类型转换和浮点运算（#338–#340、#342）。
-2. 正则表达式和平台相关路径（#344、#346）。
-3. TOML 序列化与解析（#350）。
-4. 随机字节、密码、加密与证书（#352–#356）。
+另有 9 个名称在 #338–#356 中**没有明确的实现任务**。以下为待决定的分组，不扩大现有任务范围：
+
+- 序列化（#212）：`mustToToml` 和 `mustToYaml`。现有 TOML 任务不包含严格编码函数。
+- 字符串（#211）：决定是否兼容已弃用的 `trimall` 拼写。
+- 其他 Sprig 函数：`hello` 和 `getHostByName`。后者须区分 Helm 禁用 DNS 时的返回值与实际网络访问。
+- Go 内建函数：`call`、`html`、`js` 和 `urlquery`。
 
 已支持函数的逐项 Helm CLI 对照测试由 #214 跟踪。
 
