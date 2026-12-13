@@ -35,4 +35,20 @@ public static class ClientCapabilities
         return await reader.StatusRevisionAsync(name, revision, cancellationToken: cancellationToken);
     }
     // #endregion optional-status
+
+    // #region chart-dependencies
+    public static Task<CommandResult> ListDependenciesAsync(
+        IHelmDependencyClient dependencies, string chartPath, CancellationToken cancellationToken = default)
+        => dependencies.DependencyListAsync(
+            new HelmDependencyListRequest { ChartPath = chartPath }, cancellationToken);
+
+    public static async Task<CommandResult?> TryInspectChartAsync(
+        IHelmClient client, string chartPath, CancellationToken cancellationToken = default)
+    {
+        if (client is not IHelmChartClient charts)
+            return null;
+
+        return await charts.ShowChartAsync(chartPath, cancellationToken);
+    }
+    // #endregion chart-dependencies
 }
