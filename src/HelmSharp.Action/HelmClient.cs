@@ -24,6 +24,7 @@ public class HelmClient : IHelmClient
 
     private readonly OperationContextFactory _contexts;
     private readonly ReleaseSessionFactory _sessions;
+    private readonly ChartResolver _charts;
     private readonly Func<HelmRepositoryOptions?, HelmChartRepository> _createChartRepository;
 
     /// <summary>
@@ -54,6 +55,7 @@ public class HelmClient : IHelmClient
         ArgumentNullException.ThrowIfNull(createChartRepository);
         _contexts = new OperationContextFactory(optionsProvider);
         _sessions = new ReleaseSessionFactory(createKubernetesClientAsync);
+        _charts = new ChartResolver(_contexts, createChartRepository);
         _createChartRepository = createChartRepository;
     }
 
@@ -194,8 +196,7 @@ public class HelmClient : IHelmClient
 
         // --- 2. Load chart and collect the user-supplied values overrides ---
         yield return $"Loading chart {request.Chart}";
-        var chartPath = await ResolveChartPathAsync(request.Chart, request.Version, options, operationToken);
-        var chart = await LoadChartAsync(chartPath, operationToken);
+        var chart = await _charts.ResolveAndLoadAsync(request.Chart, request.Version, options, operationToken);
 
         // Validate kubeVersion compatibility
         if (!string.IsNullOrWhiteSpace(chart.KubeVersion) && !string.IsNullOrWhiteSpace(options.KubeVersion))
@@ -1819,8 +1820,7 @@ public class HelmClient : IHelmClient
         var context = await _contexts.CreateAsync(cancellationToken);
         var options = context.Options;
         var ns = context.ResolveNamespace(request.Namespace);
-        var chartPath = await ResolveChartPathAsync(request.Chart, null, options, cancellationToken);
-        var chart = await LoadChartAsync(chartPath, cancellationToken);
+        var chart = await _charts.ResolveAndLoadAsync(request.Chart, null, options, cancellationToken);
         var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
         var values = await HelmValues.BuildAsync(chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, cancellationToken);
         var renderer = new HelmTemplateRenderer(
@@ -1873,7 +1873,7 @@ public class HelmClient : IHelmClient
     {
         var context = await _contexts.CreateAsync(cancellationToken);
         var ns = context.ResolveNamespace(request.Namespace);
-        var chart = await LoadChartAsync(request.Chart, cancellationToken);
+        var chart = await _charts.LoadAsync(request.Chart, cancellationToken);
         var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
         var values = await HelmValues.BuildAsync(chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, cancellationToken);
         var renderer = new HelmTemplateRenderer(
@@ -2237,7 +2237,7 @@ public class HelmClient : IHelmClient
             .FirstOrDefault() ?? string.Empty;
 
         // --- 2. New side: render with the same install/upgrade render-state rules ---
-        var chart = await LoadChartAsync(request.Chart, cancellationToken);
+        var chart = await _charts.LoadAsync(request.Chart, cancellationToken);
         var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
         var values = await HelmValues.BuildAsync(chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, cancellationToken);
         var newManifest = RenderDiffManifest(chart, releaseName, ns, values, options, history);
@@ -2291,7 +2291,7 @@ public class HelmClient : IHelmClient
 
         try
         {
-            var chart = await LoadChartAsync(chartPath, cancellationToken);
+            var chart = await _charts.LoadAsync(chartPath, cancellationToken);
 
             // Validate Chart.yaml
             if (string.IsNullOrWhiteSpace(chart.Name))
@@ -2359,9 +2359,8 @@ public class HelmClient : IHelmClient
         Dictionary<string, string>? setValues = null,
         CancellationToken cancellationToken = default)
     {
-        var chartPathResolved = await ResolveChartPathAsync(chartPath, version,
+        var chart = await _charts.ResolveAndLoadAsync(chartPath, version,
             await _contexts.GetOptionsAsync(cancellationToken), cancellationToken);
-        var chart = await LoadChartAsync(chartPathResolved, cancellationToken);
         var values = await HelmValues.BuildAsync(chart, (IEnumerable<string>?)null, valuesContent, setValues, null, null, null, cancellationToken);
         var renderer = new HelmTemplateRenderer(chart, "show", "default", values);
         return Ok(renderer.Render());
@@ -2372,7 +2371,7 @@ public class HelmClient : IHelmClient
         string chartPath,
         CancellationToken cancellationToken = default)
     {
-        var chart = await LoadChartAsync(chartPath, cancellationToken);
+        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
         var info = new
         {
             name = chart.Name,
@@ -2396,7 +2395,7 @@ public class HelmClient : IHelmClient
         string chartPath,
         CancellationToken cancellationToken = default)
     {
-        var chart = await LoadChartAsync(chartPath, cancellationToken);
+        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
         return Ok(chart.ValuesYaml);
     }
 
@@ -2425,7 +2424,7 @@ public class HelmClient : IHelmClient
     {
         ArgumentNullException.ThrowIfNull(request);
         var options = await _contexts.GetOptionsAsync(cancellationToken);
-        using var repo = _createChartRepository(CreateRepositoryOptions(options));
+        using var repo = _createChartRepository(ChartResolver.CreateRepositoryOptions(options));
         var path = await repo.PullChartAsync(request, cancellationToken);
         return Ok($"Chart pulled to: {path}");
     }
@@ -2517,7 +2516,7 @@ public class HelmClient : IHelmClient
         ArgumentNullException.ThrowIfNull(request);
         var chartPath = Path.GetFullPath(request.ChartPath);
         var options = await _contexts.GetOptionsAsync(cancellationToken);
-        var chart = await LoadChartAsync(chartPath, cancellationToken);
+        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
         if (chart.Dependencies.Count == 0)
             return Ok("No dependencies found in Chart.yaml");
 
@@ -3014,7 +3013,7 @@ public class HelmClient : IHelmClient
         string chartPath,
         CancellationToken cancellationToken = default)
     {
-        var chart = await LoadChartAsync(chartPath, cancellationToken);
+        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
 
         foreach (var (path, content) in chart.Templates)
         {
@@ -3036,7 +3035,7 @@ public class HelmClient : IHelmClient
         string chartPath,
         CancellationToken cancellationToken = default)
     {
-        var chart = await LoadChartAsync(chartPath, cancellationToken);
+        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
         if (chart.Crds.Count == 0)
             return Ok("No CRDs found in this chart.");
 
@@ -3150,7 +3149,7 @@ public class HelmClient : IHelmClient
         string chartPath,
         CancellationToken cancellationToken = default)
     {
-        var chart = await LoadChartAsync(chartPath, cancellationToken);
+        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
 
         var output = new StringBuilder();
 
@@ -3491,7 +3490,7 @@ public class HelmClient : IHelmClient
     {
         ArgumentNullException.ThrowIfNull(request);
         var options = await _contexts.GetOptionsAsync(cancellationToken);
-        var chart = await LoadChartAsync(request.ChartPath, cancellationToken);
+        var chart = await _charts.LoadAsync(request.ChartPath, cancellationToken);
         if (chart.Dependencies.Count == 0)
             return Ok($"WARNING: no dependencies at {Path.Combine(request.ChartPath, "charts")}{Environment.NewLine}");
 
@@ -3512,52 +3511,6 @@ public class HelmClient : IHelmClient
         output.AppendLine();
         return Ok(output.ToString());
     }
-
-    /// <summary>
-    /// Loads a chart with the decompression budgets configured on
-    /// <see cref="HelmExecutionOptions.ArchiveLimits"/>, falling back to
-    /// <see cref="HelmChartArchiveLimits.Default"/> so untrusted archives are always bounded.
-    /// </summary>
-    private async Task<HelmChart> LoadChartAsync(string chartPath, CancellationToken cancellationToken)
-    {
-        var options = await _contexts.GetOptionsAsync(cancellationToken);
-        return await HelmChartLoader.LoadAsync(chartPath, options.ArchiveLimits, cancellationToken);
-    }
-
-    /// <summary>
-    /// Resolves a chart reference to a local path: existing paths pass through, http(s)/oci
-    /// references are pulled first. Remote "repo/chart" shorthand is returned unchanged for
-    /// downstream resolution.
-    /// </summary>
-    private async Task<string> ResolveChartPathAsync(
-        string chartRef,
-        string? version,
-        HelmExecutionOptions options,
-        CancellationToken cancellationToken)
-    {
-        // Local path — return as-is
-        if (Directory.Exists(chartRef) || File.Exists(chartRef))
-            return chartRef;
-
-        // URL or OCI reference — use repository client
-        if (chartRef.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
-            chartRef.StartsWith("oci://", StringComparison.OrdinalIgnoreCase))
-        {
-            using var repo = _createChartRepository(CreateRepositoryOptions(options));
-            return await repo.PullChartAsync(chartRef, version, cancellationToken);
-        }
-
-        return chartRef;
-    }
-
-    private static HelmRepositoryOptions CreateRepositoryOptions(HelmExecutionOptions options)
-        => new()
-        {
-            ArchiveLimits = options.ArchiveLimits,
-            OciTransportOptions = options.OciRegistryTransportOptions,
-            RegistryCredentialProvider = options.RegistryCredentialStore
-                ?? (IRegistryCredentialProvider)new DefaultRegistryCredentialProvider()
-        };
 
     /// <summary>
     /// Validates an upgrade/install request: required fields, mutually exclusive flags
