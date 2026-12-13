@@ -1,6 +1,6 @@
 # ADR: Extract operations behind HelmClient
 
-**Status:** In progress for [#28](https://github.com/GaTTGeng/HelmSharp/issues/28). This decision and the [member-by-member map](./helm-client-members.md) record the starting point for [#275](https://github.com/GaTTGeng/HelmSharp/issues/275). The baseline below is frozen; the first extraction changes infrastructure only.
+**Status:** In progress for [#28](https://github.com/GaTTGeng/HelmSharp/issues/28). This decision and the [member-by-member map](./helm-client-members.md) record the starting point for [#275](https://github.com/GaTTGeng/HelmSharp/issues/275). The baseline below is frozen; the implementation notes track subsequent extractions.
 
 ## Baseline
 
@@ -45,6 +45,16 @@ The existing three-argument constructor composes two internal factories. They re
 - `ReleaseSessionFactory` opens a client using the injected delegate or `KubernetesClientFactory`, then binds the store to that client. It closes the client if store construction fails. Otherwise the call owns the returned `ReleaseSession`, which disposes only the client. Declare the session after the timeout so it unwinds first, including on stream disposal. Preview never opens a session.
 
 `OperationContextTests` covers option precedence, provider timing, kubeconfig selection, cancellation sources and failure cleanup. The stream and lifecycle tests below exercise these boundaries through the public façade.
+
+### Chart resolution in [#277](https://github.com/GaTTGeng/HelmSharp/issues/277)
+
+`ChartResolver` takes the options and repository factories, not the façade. It returns a path or a loaded chart, never command output. It keeps no per-call state.
+
+- Install/upgrade, template and show manifest use `ResolveAndLoadAsync`. Existing paths pass through unchanged. For an HTTP prefix or `oci://`, the existing repository receives the requested version, archive limits, transport settings, credential provider and operation token. The resolver disposes that repository before loading the chart, including on pull failure or cancellation. Plain `repo/chart` shorthand passes through here. The explicit pull request overload can look up a configured repository instead.
+- `LoadAsync` reads archive limits again and does not resolve remote references. Template with notes, diff, lint, the other show commands and dependency inspection keep that distinction. Push and vendored-archive checks retain their own already-resolved limits.
+- Explicit pull shares only the repository option mapping. Its request overload still owns destination, authentication overrides, digest verification and extraction choices. Dependency-specific repository configuration is unchanged.
+
+`ChartResolverTests` uses local fixtures and in-memory HTTP and OCI responses to check these boundaries without an external registry.
 
 ## Observable behavior and regression evidence
 
