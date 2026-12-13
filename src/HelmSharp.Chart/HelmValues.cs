@@ -44,14 +44,29 @@ public static class HelmValues
     }
 
     /// <summary>
-    /// Builds effective chart values from a snapshot of the supplied options.
-    /// Pass empty options to use chart defaults. Only file reads observe cancellation.
+    /// Builds values from a snapshot of the supplied options. Starting with chart defaults,
+    /// apply ValuesFile, ValuesFiles in order, ValuesContent, SetFileValues, SetStringValues,
+    /// SetValues and finally SetJsonValues. Later sources win at the same path.
     /// </summary>
     /// <param name="chart">Root chart to coalesce.</param>
-    /// <param name="options">Ordered file, inline YAML and path override inputs.</param>
-    /// <param name="cancellationToken">Cancels values file reads.</param>
-    /// <returns>A new values map suitable for rendering.</returns>
-    /// <exception cref="ArgumentException">An override key is invalid or its value is null.</exception>
+    /// <param name="options">Pass empty options for chart defaults. Each call snapshots the inputs before reading files.</param>
+    /// <param name="cancellationToken">Cancels values file reads. An in-memory build does not poll this token.</param>
+    /// <returns>A fresh mutable values map suitable for rendering.</returns>
+    /// <exception cref="ArgumentNullException">The chart or options are null.</exception>
+    /// <exception cref="ArgumentException">An override key is invalid, its value is null, or a file path is invalid.</exception>
+    /// <exception cref="IOException">A values file is missing or cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to a values file was denied.</exception>
+    /// <exception cref="YamlException">A YAML source could not be parsed. The error identifies the source without quoting its contents.</exception>
+    /// <exception cref="OperationCanceledException">A values file read was cancelled.</exception>
+    /// <example>
+    /// <code>
+    /// var values = await HelmValues.BuildAsync(chart, new HelmValuesOptions
+    /// {
+    ///     SetValues = new() { ["replicaCount"] = "2" },
+    ///     SetStringValues = new() { ["image.tag"] = "001" }
+    /// });
+    /// </code>
+    /// </example>
     public static async Task<Dictionary<string, object?>> BuildAsync(
         HelmChart chart,
         HelmValuesOptions options,
