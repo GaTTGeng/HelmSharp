@@ -52,3 +52,5 @@ var values = await HelmValues.BuildAsync(
 Treat values as untrusted configuration when they come from a user or tenant. Limit inline YAML size, validate allowed override paths, and retain the values-file names and explicit overrides alongside any rendered artifact. Secrets may appear in values and rendered YAML; do not put either in general-purpose logs.
 
 To render conditionals for a real cluster version, see [Render for a target cluster](template-rendering.md). To send the result to a cluster, use [Install and upgrade releases](release-workflows.md).
+
+For the proposed options overload and its compatibility constraints, see the [values options contract](../concepts/values-options.md).
