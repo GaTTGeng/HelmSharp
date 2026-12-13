@@ -8,6 +8,8 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Changed
 
+- Plugin installs now require HTTPS by default and check every redirect. Move HTTP sources to HTTPS; explicitly enabling `AllowInsecureHttp` removes transport protection. The original constructor still accepts trusted local directories; replace linked inputs with regular files. Use [`HelmPluginInstallOptions`](docs/packages/action.md#trusted-plugin-sources-unreleased) to restrict hosts and paths, inject a single-hop transport, or opt into local directories. Existing installed plugins and metadata are unchanged (#327).
+
 - Check the whole chart `kubeVersion` range before upgrade/install, including upper bounds that could previously be ignored. Direct `KubeVersionValidator` calls now distinguish prereleases from stable versions. Review compound ranges before upgrading; use a lower bound such as `>=1.22.0-0` to include prereleases in direct checks. See the [compatibility notes](docs/helm-compatibility.md#chart-kubeversion-checks) (#150).
 
 ### Added

@@ -52,6 +52,24 @@ Traditional HTTP repositories and local dependencies are supported. Full OCI aut
 
 `HelmPluginManager` treats its configured plugin directory as a security boundary. Pass a single portable plugin name, not a path: names may contain ASCII letters, digits, dots, underscores, and hyphens, and must begin and end with a letter or digit. Absolute paths, directory separators, `.` and `..`, whitespace, Windows device names such as `CON` or `NUL`, and linked plugin directories are rejected by install, uninstall, and run operations.
 
+### Trusted plugin sources (unreleased)
+
+**A plugin runs as the calling OS user.** Neither HTTPS nor an approved host proves who published the content or makes it safe to run. Do not let untrusted tenants install or run plugins through a service API. Keep the source tree and installation directory under trusted control.
+
+The original constructor continues to accept trusted local directories. Remote URLs now require HTTPS by default. To restrict a service to one host and path, configure the manager once:
+
+```csharp
+var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOptions
+{
+    AllowedHosts = ["packages.example.org"],
+    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo"
+});
+```
+
+- The manager snapshots exact, case-insensitive ASCII host names (no ports or wildcards). A null list accepts any host; an empty list denies all. The predicate can further restrict each resolved URI, including up to five redirects. Use trusted URLs without credentials or fragments.
+- Prefer moving HTTP sources to HTTPS. `AllowInsecureHttp` explicitly permits an initial HTTP URL without confidentiality or integrity. An HTTPS request cannot redirect to HTTP. A custom `HttpMessageHandler` is caller-owned and trusted: use a single-hop anonymous handler with TLS validation, no automatic redirects, no cookies and no credentials.
+- Explicit options disable local paths unless `AllowLocalDirectories` is set. This is independent of the remote policy. Use an existing directory without symbolic links or reparse points. For existing local installs, pass a directory path, not a file URL. This change does not modify installed plugin metadata.
+
 `RegistryLoginAsync` and `RegistryLogoutAsync` normalize registry hosts, persist secrets through `HelmExecutionOptions.RegistryCredentialStore` (defaulting to `SecureRegistryCredentialStore`), and atomically update secret-free metadata in `HelmExecutionOptions.RegistryConfigPath` without writing plaintext passwords or base64 `auth`. See [HelmSharp.Registry](registry.md) for supported OS providers, fallback opt-in, and config boundaries.
 
 For all public members, use the [generated Action API](../api/generated/action.md).
