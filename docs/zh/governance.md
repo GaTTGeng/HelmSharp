@@ -30,4 +30,4 @@ HelmSharp 目前依赖一位主要维护者。[CODEOWNERS](https://github.com/Ga
 
 维护者可以主动退出或申请缩小职责范围。若长期未参与、未履行职责或出现信任问题，请向主要维护者反映，敏感事项私下处理。在安全的前提下，让当事人有机会回应。主要维护者记录决定、生效日期和交接安排；无人接替时标明空缺，不公开私密细节。权限变更由获授权的管理员另行处理。更换主要维护者需要明确交接，不能自行接任。
 
-尚待完成的权责清单与后备安排见[维护连续性跟踪单](https://github.com/GaTTGeng/HelmSharp/issues/242)。
+权责清单、后备空缺和恢复途径见[发布与安全职责的连续性](./maintainer-continuity.md)。尚待完成的事项见[连续性跟踪单](https://github.com/GaTTGeng/HelmSharp/issues/242)。
