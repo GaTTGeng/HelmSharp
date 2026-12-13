@@ -604,7 +604,7 @@ public partial class ChartOperationsTests : IDisposable
             }
         };
 
-        var labels = HelmClient.ResolveReleaseLabels(
+        var labels = ReleaseHistoryPolicy.ResolveReleaseLabels(
             history,
             isUpgrade: true,
             new Dictionary<string, string>
@@ -617,7 +617,7 @@ public partial class ChartOperationsTests : IDisposable
         Assert.Equal("production", labels["environment"]);
         Assert.Equal("true", labels["requested"]);
         Assert.False(labels.ContainsKey("old"));
-        Assert.Null(HelmClient.ResolveReleaseLabels(history, isUpgrade: false, requestedLabels: null));
+        Assert.Null(ReleaseHistoryPolicy.ResolveReleaseLabels(history, isUpgrade: false, requestedLabels: null));
     }
 
     [Fact]

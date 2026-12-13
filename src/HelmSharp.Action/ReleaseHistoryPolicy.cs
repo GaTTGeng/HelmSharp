@@ -19,4 +19,41 @@ internal static class ReleaseHistoryPolicy
         var revision = latest.Revision + 1;
         return (isUpgrade, revision);
     }
+
+    // Guards the single-active-operation invariant: a pending-* record means another
+    // lifecycle is mid-flight and must not be interleaved with a new one.
+    internal static bool HasActivePendingOperation(IReadOnlyCollection<HelmReleaseRecord> history)
+    {
+        var latest = history.MaxBy(record => record.Revision);
+        return latest?.Status.StartsWith("pending-", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    /// <summary>
+    /// Computes the labels stored on the new revision: upgrades inherit the latest revision's
+    /// labels, then requested labels override them. Returns null when the result is empty.
+    /// </summary>
+    internal static Dictionary<string, string>? ResolveReleaseLabels(
+        IReadOnlyCollection<HelmReleaseRecord> history,
+        bool isUpgrade,
+        IDictionary<string, string>? requestedLabels)
+    {
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (isUpgrade)
+        {
+            var inherited = history.MaxBy(record => record.Revision)?.Labels;
+            if (inherited is not null)
+            {
+                foreach (var (key, value) in inherited)
+                    labels[key] = value;
+            }
+        }
+
+        if (requestedLabels is not null)
+        {
+            foreach (var (key, value) in requestedLabels)
+                labels[key] = value;
+        }
+
+        return labels.Count == 0 ? null : labels;
+    }
 }

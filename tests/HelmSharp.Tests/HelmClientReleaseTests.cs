@@ -117,7 +117,7 @@ public class HelmClientReleaseTests
     {
         const string manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: removed\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: retained\n";
 
-        var remaining = HelmClient.RemoveCleanedDocuments(
+        var remaining = ManifestRecovery.RemoveCleanedDocuments(
             manifest,
             ["ConfigMap/release-ns/removed"],
             "release-ns");
