@@ -14,6 +14,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Support Sprig’s `all` and `any` in templates. Both evaluate every argument and treat nonempty strings, including `"false"`, as present (#338).
 - Support `add1f`, `addf`, `subf`, `mulf`, `divf`, `maxf` and `minf` in templates. Pipelines supply the last operand, and division by zero stops rendering (#342).
 - Support `regexQuoteMeta`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll` and `mustRegexSplit`. Strict calls report invalid patterns and use the final pipeline argument for the input, replacement or limit. See the [matching limits](docs/template-function-compatibility.md) (#344).
 - Support Sprig’s `biggest` in direct and pipeline calls. It compares signed 64-bit integers without changing the managed `max` helper’s floating-point behavior (#341).

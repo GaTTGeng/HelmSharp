@@ -1131,7 +1131,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                     value = SequenceFunctions.Literal(parts[0]);
                     continue;
                 }
-                if (SprigFloat.IsHelper(receiver))
+                if (receiver is "all" or "any" || SprigFloat.IsHelper(receiver))
                 {
                     value = SprigFloat.Literal(parts[0]);
                     continue;
@@ -1417,6 +1417,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "coalesce" => tokens.Skip(1).Select(t => EvaluateToken(t, context)).FirstOrDefault(TypeConverters.IsTruthy),
             "empty" => !TypeConverters.IsTruthy(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "not" => !TypeConverters.IsTruthy(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "all" or "any" => EvaluateAllAny(tokens, context, pipelineValue, pipelineSource),
             "and" => tokens.Skip(1).All(t => TypeConverters.IsTruthy(EvaluateToken(t, context))),
             "or" => tokens.Skip(1).Any(t => TypeConverters.IsTruthy(EvaluateToken(t, context))),
 
@@ -1520,6 +1521,49 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (count != 1)
             throw new InvalidOperationException($"wrong number of args for toYamlPretty: want 1 got {count}");
         return PrettyYaml.Serialize(hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context));
+    }
+
+    private bool EvaluateAllAny(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, string? pipelineSource)
+    {
+        // These are ordinary Sprig functions, not the short-circuiting Go built-ins.
+        // Evaluate every argument first: a later call can fail or mutate an earlier map.
+        var values = new object?[tokens.Count - 1 + (pipelineSource is null ? 0 : 1)];
+        if (pipelineSource is not null)
+        {
+            RejectNilCommand(pipelineSource);
+            values[^1] = pipelineValue; // A missing key still supplies one empty operand.
+        }
+        for (var i = 1; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (token[0] == '(') RejectNilCommand(token);
+            // Resolve bare zero-argument calls (e.g. list), not just literal and path tokens.
+            values[i - 1] = SprigFloat.IsLiteral(token)
+                ? SprigFloat.Literal(token)
+                : EvaluateExpression(token, context, null, hasPipelineValue: false);
+        }
+        return tokens[0] == "all" ? values.All(Nonempty) : values.Any(Nonempty);
+
+        static bool Nonempty(object? value) => value switch
+        {
+            // Sprig checks length, not the content of a string or its elements.
+            string text => text.Length != 0,
+            UrlByteString raw => raw.Bytes.Length != 0,
+            TemplateFiles files => files.HasEntries,
+            System.Collections.ICollection items => items.Count != 0,
+            System.Collections.IEnumerable items => items.Cast<object?>().Any(),
+            _ => TypeConverters.IsTruthy(value)
+        };
+
+        static void RejectNilCommand(string command)
+        {
+            // nil is a valid argument but cannot be executed as a pipeline stage.
+            var text = command.AsSpan();
+            while (text.Length > 1 && text[0] == '(' && text[^1] == ')')
+                text = text[1..^1].Trim();
+            if (text.SequenceEqual("nil")) throw new InvalidOperationException("nil is not a command");
+        }
     }
 
     private List<object?> EvaluateFunctionArguments(
@@ -1774,6 +1818,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
         if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);
+        if (token is "all" or "any") return EvaluateAllAny([token], context, null, null);
         if (SprigFloat.IsHelper(token)) return SprigFloat.Evaluate([token], context, null, null, this);
         if (token == "dict") return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (long.TryParse(token, out var l))
@@ -1989,6 +2034,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private readonly Dictionary<string, byte[]> _files;
+        internal bool HasEntries => _files.Count != 0;
 
         public TemplateFiles(IDictionary<string, byte[]> files)
         {
