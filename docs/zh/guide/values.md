@@ -52,3 +52,5 @@ var values = await HelmValues.BuildAsync(
 用户或租户提交的 values 应被视为不受信任的配置。限制内联 YAML 大小，校验允许覆盖的路径，并将 values 文件名与显式覆盖项随渲染产物一起保存。values 和清单中可能含有机密，不能写入普通应用日志。
 
 如需让条件分支匹配真实集群版本，请看[按目标集群渲染](template-rendering.md)。如需提交到集群，请使用[安装和升级 Release](release-workflows.md)。
+
+拟议的配置对象重载及兼容性约束见 [Values 配置契约](../concepts/values-options.md)。
