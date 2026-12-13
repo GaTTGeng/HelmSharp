@@ -76,12 +76,22 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
                 return;
             }
 
+            if (test.Difference is { HelmError: { } diagnostic } rejection)
+            {
+                Assert.NotEqual(0, oracle.ExitCode);
+                Assert.Contains(diagnostic, oracle.Stderr, StringComparison.Ordinal);
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(rejection.ManagedJson), ReadResult(renderer.Render())),
+                    "Managed output no longer matches the recorded result for a rejected Helm call.");
+                return;
+            }
+
             Assert.Equal(0, oracle.ExitCode);
             var expected = ReadResult(oracle.Stdout);
             var actual = ReadResult(renderer.Render());
             if (test.Difference is { } difference)
             {
                 Assert.False(JsonNode.DeepEquals(expected, actual), "Results now agree; promote this to a parity case.");
+                Assert.NotNull(difference.HelmJson);
                 Assert.True(JsonNode.DeepEquals(JsonNode.Parse(difference.HelmJson), expected),
                     "Helm no longer matches the recorded result.");
                 Assert.True(JsonNode.DeepEquals(JsonNode.Parse(difference.ManagedJson), actual),

@@ -5,7 +5,7 @@ namespace HelmSharp.Tests;
 internal sealed record FunctionError(string Helm, string? Managed = null, Type? ManagedType = null);
 
 // Captures a known discrepancy, not an alternate passing result for a parity assertion.
-internal sealed record FunctionDifference(string HelmJson, string ManagedJson);
+internal sealed record FunctionDifference(string? HelmJson, string ManagedJson, string? HelmError = null);
 
 internal sealed record FunctionCase(
     string Function,
@@ -69,12 +69,7 @@ internal static class FunctionParityManifest
         new(360, [], CollectionFunctionCases.All),
 
         // Arithmetic, conversions, semver and Go text/template built-ins
-        new(361,
-        [
-            "add", "atoi", "ceil", "div", "float64", "floor", "int", "int64", "max", "min", "mod", "mul",
-            "round", "semver", "semverCompare", "sub", "toDecimal", "toString", "until", "untilStep", "and",
-            "eq", "ge", "gt", "index", "le", "len", "lt", "ne", "not", "or", "print", "printf", "println",
-        ], []),
+        new(361, [], NumericFunctionCases.All),
 
         // Time, randomness, passwords and keys
         new(362,

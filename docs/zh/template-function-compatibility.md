@@ -23,6 +23,15 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 运行 `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`。即使没有安装 Helm，归属检查也会核对中英文矩阵。安装 Helm 后，首批用例对照 `substr` 的直接调用、管道调用与非法范围错误，并分别校验两个渲染器生成的 `uuidv4` 的版本及变体。测试输出记录实际 CLI 版本和 CI 固定版本。这些用例不代表整个函数组都已验证。
 
+### 数值函数、语义版本与 Go 内建函数
+
+`NumericFunctionCases` 使用 Helm CLI v4.2.2 对照 34 个已支持的函数。67 个用例中，41 个用例的观测值或失败行为一致，包括数值转换、直接调用、管道调用以及无参数的 `max`。其余 26 个用例**记录差异，不计为行为一致**：
+
+- 15 个用例的返回值不同。例如，托管渲染器给 2⁵³ 加一时会丢失增量，`div 5 2` 返回 2.5 而不是 2，`len "雪"` 返回 1 而不是 UTF-8 字节数 3。用例还覆盖舍入、管道参数顺序、字符串参与的 `and`，以及 `printf` 的精度、混合占位符和诊断文本。
+- 11 个用例在 Helm 中报错，托管渲染器则返回值，包括参数个数错误、除数或取模的模数为零、版本或约束无效、比较和索引错误，以及 `printf` 缺少格式字符串。已有格式字符串但缺少对应参数时，Helm 会返回 `%!d(MISSING)` 之类的文本。
+
+`semver` 和 `semverCompare` 的用例覆盖模板中的版本规范化、复合约束和预发布版本，不涉及 Chart 的 `kubeVersion` 校验。
+
 ### 集合、默认值、反射与合并
 
 `CollectionFunctionCases` 使用 Helm CLI v4.2.2 对照 51 个已支持的函数。74 个用例中，64 个用例的观测值或失败行为一致，覆盖 nil 和空值、深拷贝后的嵌套写入、`set` 和 `unset` 的原地修改，以及三种列表类型错误。映射的遍历顺序不固定，因此 Chart 先将 `keys` 和 `values` 的结果排序再比较。

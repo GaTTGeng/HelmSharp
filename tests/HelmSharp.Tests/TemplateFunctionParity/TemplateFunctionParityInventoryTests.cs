@@ -23,8 +23,18 @@ public sealed class TemplateFunctionParityInventoryTests(ITestOutputHelper outpu
             {
                 Assert.Null(test.Error);
                 Assert.Null(test.ValidShape);
-                Assert.False(JsonNode.DeepEquals(JsonNode.Parse(difference.HelmJson), JsonNode.Parse(difference.ManagedJson)),
-                    $"Expected distinct results for {test.Function}/{test.Scenario}.");
+                var managed = JsonNode.Parse(difference.ManagedJson);
+                if (difference.HelmError is { } diagnostic)
+                {
+                    Assert.Null(difference.HelmJson);
+                    Assert.False(string.IsNullOrWhiteSpace(diagnostic));
+                }
+                else
+                {
+                    Assert.NotNull(difference.HelmJson);
+                    Assert.False(JsonNode.DeepEquals(JsonNode.Parse(difference.HelmJson), managed),
+                        $"Expected distinct results for {test.Function}/{test.Scenario}.");
+                }
             }
             if (test.Error is { } error)
             {
