@@ -81,7 +81,7 @@ Creates the namespace if it does not already exist (read-then-create). An existi
 public static IEnumerable<string> SplitDocumentsPublic(string manifest)
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2235`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2235)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2245`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2245)
 
 Splits a multi-document YAML manifest on --- separators. Blank and comment-only documents are dropped.
 
@@ -166,7 +166,7 @@ Waits for all resources in the manifest to become ready.
 | --- | --- |
 | 命名空间 | `HelmSharp.Kube` |
 | 类型类别 | `record class` |
-| 源文件 | [`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269) |
+| 源文件 | [`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279) |
 
 ```csharp
 public sealed record ManifestIdentity
@@ -187,7 +187,7 @@ Identity of a Kubernetes resource extracted from a manifest document.
 public ManifestIdentity(string ApiVersion, string Kind, string Name, string Namespace)
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279)
 
 Identity of a Kubernetes resource extracted from a manifest document.
 
@@ -204,7 +204,7 @@ Identity of a Kubernetes resource extracted from a manifest document.
 public string ApiVersion { get; init; }
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279)
 
 Declared apiVersion, for example apps/v1.
 
@@ -212,7 +212,7 @@ Declared apiVersion, for example apps/v1.
 public string DisplayName { get; }
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2272`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2272)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2282`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2282)
 
 Display form used in progress messages: Kind/Name or Kind/Namespace/Name.
 
@@ -220,7 +220,7 @@ Display form used in progress messages: Kind/Name or Kind/Namespace/Name.
 public string Kind { get; init; }
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279)
 
 Declared kind, for example Deployment.
 
@@ -228,7 +228,7 @@ Declared kind, for example Deployment.
 public string Name { get; init; }
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279)
 
 Resource name from metadata.name.
 
@@ -236,7 +236,7 @@ Resource name from metadata.name.
 public string Namespace { get; init; }
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2269)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2279)
 
 Effective namespace: metadata.namespace, else the caller's default. Empty for cluster-scoped kinds.
 
@@ -246,6 +246,6 @@ Effective namespace: metadata.namespace, else the caller's default. Empty for cl
 public static ManifestIdentity? Parse(string yaml, string defaultNamespace)
 ```
 
-源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2280`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2280)
+源文件：[`src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2290`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Kube/KubernetesManifestApplier.cs#L2290)
 
 Parses a manifest document into an identity. Returns null for documents that lack apiVersion, kind, or metadata.name (for example empty or comment docs).

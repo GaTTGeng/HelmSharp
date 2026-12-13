@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution) and [typed installation and upgrade](../packages/action.md#typed-deployment). Four [read-only repository queries](../packages/action.md#typed-repository-queries) are also available. Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution), [typed installation and upgrade](../packages/action.md#typed-deployment) and [typed rollback and uninstall](../packages/action.md#typed-lifecycle). Four [read-only repository queries](../packages/action.md#typed-repository-queries) are also available. Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -35,9 +35,9 @@ Use the exact `IHelmClient` method name and a catalog code. Severity, category a
 
 - `Info`: `operation.completed`
 - `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `repository.omitted`, `repository.cache_skipped`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `repository.unconfigured`, `repository.invalid`, `repository.cache_unavailable`, `hub.denied`, `hub.unavailable`, `hub.invalid_response`, `test.failed`, `operation.io`, `operation.timeout`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `release.revision_conflict`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `repository.unconfigured`, `repository.invalid`, `repository.cache_unavailable`, `hub.denied`, `hub.unavailable`, `hub.invalid_response`, `test.failed`, `operation.io`, `operation.timeout`
 
-Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `Keyword`, `RepoUrl`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Deployments can also identify these option names, never their values: `DryRunRevision`, `Force`, `Devel`, `GenerateName`, `NameTemplate`, `TakeOwnership`, `RollbackOnFailure`, `RenderSubchartNotes`, `HideSecret`, `CaFile`, `CertFile`, `KeyFile`, `InsecureSkipTlsVerify`, `Username`, `Password`, `PassCredentials`, `PlainHttp`, `Keyring`, `Verify`, `DisableOpenApiValidation`, `EnableDns`, `DependencyUpdate`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `Keyword`, `RepoUrl`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `DeletionPropagation`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Deployments can also identify these option names, never their values: `DryRunRevision`, `Force`, `Devel`, `GenerateName`, `NameTemplate`, `TakeOwnership`, `RollbackOnFailure`, `RenderSubchartNotes`, `HideSecret`, `CaFile`, `CertFile`, `KeyFile`, `InsecureSkipTlsVerify`, `Username`, `Password`, `PassCredentials`, `PlainHttp`, `Keyring`, `Verify`, `DisableOpenApiValidation`, `EnableDns`, `DependencyUpdate`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -70,11 +70,13 @@ The implemented and proposed columns name the payload `T`, not a new interface. 
 | ---: | --- | --- | --- | --- |
 | 49 | `UpgradeInstallAsync` | C | `HelmDeployment` | Install or upgrade, preview flag, attempted and persisted revision, recovery evidence. |
 | 50 | `UpgradeInstallStreamAsync` | S | Stream adapter | Keep progress, dry-run output and completion text. Choose the typed operation instead of replaying the stream. |
-| 32 | `RollbackAsync(HelmRollbackRequest)` | C | `Rollback` | Target, newly reserved revision if any, final persistence and recovery. |
-| 33 | `RollbackAsync(string)` | C | `Rollback` | Same outcome using the short form’s defaults. |
-| 47 | `UninstallAsync(HelmUninstallRequest)` | C | `Removal` | Deleted and retained resources, purge or retained history, tombstone revision if saved. |
-| 48 | `UninstallAsync(string)` | C | `Removal` | Same outcome using the short form’s defaults. |
+| 32 | `RollbackAsync(HelmRollbackRequest)` | C | `HelmRollback` | Target, newly reserved revision if any, final persistence and recovery. |
+| 33 | `RollbackAsync(string)` | C | `HelmRollback` | Same outcome using the short form’s defaults. |
+| 47 | `UninstallAsync(HelmUninstallRequest)` | C | `HelmRemoval` | Deleted and retained resources, purge or retained history, tombstone revision if saved. |
+| 48 | `UninstallAsync(string)` | C | `HelmRemoval` | Same outcome using the short form’s defaults. |
 | 46 | `TestAsync` | C | `HelmTestRun` | Per-hook pass, failure, timeout or not run; record evidence persistence separately. No raw logs. |
+
+Rows 32–33 and 47–48 share two [request-based methods](../packages/action.md#typed-lifecycle) on `HelmClient`. `RollbackResultAsync` reports the selected target separately from the new revision. `UninstallResultAsync` distinguishes a tombstone save from a history purge. Cleanup counts describe acknowledgements, not proof of final absence.
 
 Row 46 is implemented on the development branch. [Release tests](../packages/action.md#typed-release-tests) return `HelmTestRun` on success. The structured execution log in `Evidence.Steps` identifies each test by index even when the run fails. A final `Save` step reports hook metadata persistence, not whether the tests passed.
 
@@ -143,7 +145,7 @@ Use `Info`, `Warning` or `Error`, a stable machine code, a category, a safe mess
 | --- | --- |
 | No dependencies to list | Success, empty collection, `Warning / dependency.none`. |
 | Invalid option combination or unsupported request flag | `Validation` error with the field identifier before writes. Null required objects and programmer misuse still throw argument exceptions. |
-| Missing revision, pending operation, invalid chart, render failure | Distinct codes, for example `release.revision_missing`, `release.pending`, `chart.invalid` and `render.failed`. Do not classify by matching exception text. |
+| Missing revision, pending operation, invalid chart, render failure | Distinct codes, for example `release.revision_missing`, `release.pending`, `release.revision_conflict`, `chart.invalid` and `render.failed`. Do not classify by matching exception text. |
 | Expected Kubernetes, storage, registry or I/O failure | Report the failing phase and category, e.g. `kube.forbidden`, `storage.save` or `registry.unavailable`. A status code alone is not a retry decision. |
 | Completed repository refresh with failed items | Return item outcomes and warnings for the failed repositories; successful batch completion does not mean every repository refreshed. A batch-level failure returns an error. |
 | Operation-owned deadline expired | `Timeout` error when the deadline is the known cause. Preserve effects already observed. |

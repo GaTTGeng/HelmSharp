@@ -83,19 +83,25 @@ internal static class RequestValidator
     /// Validates a rollback request: required fields, non-negative revision, positive timeout,
     /// and dependent flags (WaitForJobs requires Wait).
     /// </summary>
-    internal static void ValidateRollbackRequest(HelmRollbackRequest request)
+    internal static void ValidateRollbackRequest(HelmRollbackRequest request, Action<string>? invalidField = null)
     {
+        Exception At(string field, Exception error)
+        {
+            invalidField?.Invoke(field);
+            return error;
+        }
+
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ReleaseName))
-            throw new ArgumentException("ReleaseName is required.", nameof(request));
+            throw At(nameof(request.ReleaseName), new ArgumentException("ReleaseName is required.", nameof(request)));
         if (request.Revision < 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "Revision cannot be negative.");
+            throw At(nameof(request.Revision), new ArgumentOutOfRangeException(nameof(request), "Revision cannot be negative."));
         if (request.TimeoutSeconds is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "TimeoutSeconds must be greater than zero.");
+            throw At(nameof(request.TimeoutSeconds), new ArgumentOutOfRangeException(nameof(request), "TimeoutSeconds must be greater than zero."));
         if (request.MaxHistory is < 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "MaxHistory cannot be negative.");
+            throw At(nameof(request.MaxHistory), new ArgumentOutOfRangeException(nameof(request), "MaxHistory cannot be negative."));
         if (request is { WaitForJobs: true, Wait: false })
-            throw new ArgumentException("WaitForJobs requires Wait.", nameof(request));
+            throw At(nameof(request.WaitForJobs), new ArgumentException("WaitForJobs requires Wait.", nameof(request)));
     }
 
     // Typed history reads use the release name as a single Kubernetes label value.

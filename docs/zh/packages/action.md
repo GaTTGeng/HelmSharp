@@ -79,6 +79,24 @@ static async Task<string?> PreviewAsync(
 - 失败时 `Value` 为空。若最新修订仍在处理中，返回 `release.pending` 和 `None`，诊断中的修订号属于已有操作。`AttemptedRevision` 是本次选定的修订；`PersistedRevision` 只表示保存获得确认，保存的可能是失败记录。即使补偿成功也不会把失败改成成功。
 - 仅依据实际写入和补偿记录判断结果，不依据 `Atomic` 推断已恢复。可选 CRD 请求明确遭拒时报告 `kube.crd_skipped` 警告；结果未确认时报告 `kube.unconfirmed`，即使发布已写入也不能视作全部成功。遇到 `Partial`、`Unknown` 或发出请求后被取消，先核对历史和资源。调用方取消抛出异常，不返回收据。
 
+## 类型化回滚与卸载 {#typed-lifecycle}
+
+开发分支在内置 `HelmClient` 上新增两个入口，尚未包含在 `2.1.0` 中，不要求 `IHelmClient` 实现方新增方法。用一次类型化调用**替代**对应命令。这不是预览，会执行原有生命周期及已配置的 hook。请先确认调用方有权限，且已存储的发布内容可信。
+
+**回滚。** 修订号为零时选择当前修订之前最近的未卸载修订。请求对象默认等待就绪；若要沿用简写命令的行为，设置 `Wait = false`。
+
+<<< @/snippets/HelmSharp.DocsSnippets/LifecycleExamples.cs#rollback{csharp}
+
+成功时返回选中的目标修订和新部署的修订。失败时，若已选中目标，首条诊断标明该目标，`Evidence.AttemptedRevision` 是本次计划写入的新修订号。`release.revision_conflict` 表示其他操作已预留该修订。已持久化的修订仍可能处于待处理或失败状态。`Recovery = Succeeded` 仅指已将本次持有的预留修订标记为失败，并保存失败信息，**不表示资源已恢复**。
+
+**卸载。** 默认清除历史。下例改为保留历史并等待删除。此后可不设 `KeepHistory` 再次卸载，仅清除原先保留的历史，不重复资源删除阶段（`HistoryOnly`）。
+
+<<< @/snippets/HelmSharp.DocsSnippets/LifecycleExamples.cs#remove{csharp}
+
+- `DeletedCount` 只统计收到确认的清单删除请求，不代表垃圾回收已完成。`AlreadyAbsentCount` 统计资源已不存在的幂等响应，`RetainedCount` 统计按保留策略跳过的条目。`PurgedRevisionCount` 单独统计清除的历史记录。成功保留历史时，`TombstoneRevision` 对应新卸载记录。若其写入失败，`PersistedRevision` 可能只对应旧修订的状态更新或 hook 元数据保存。
+- 失败时 `Value` 为空。按顺序查看 `Evidence.Steps`：清理条目按观察顺序编号，`NotRun` 表示按策略保留，`Succeeded` 包括已不存在的资源。带序号的 `Save` 成功步骤表示清除的记录。只要有重要写入未确认，`Unknown` 优先于 `Partial`。
+- 类型化入口在写入前检查发布标签、实际命名空间及正数超时。调用方取消时抛出异常，不返回收据。可能已写入时先核对历史和资源，再决定是否重试。
+
 ## 类型化发布测试 {#typed-release-tests}
 
 开发分支新增 `HelmReleaseTestOperations`，尚未包含在 `2.1.0` 中。只对已获授权的可信发布运行测试。hook 可能创建或删除资源，并更新发布存储。用一次 `TestResultAsync` **替代** `TestAsync`，不要为了获取输出重复执行。超时时间必须为正数。

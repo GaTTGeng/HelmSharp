@@ -1333,6 +1333,10 @@ public sealed class KubernetesManifestApplier
         => string.Equals(spec.Type, "LoadBalancer", StringComparison.OrdinalIgnoreCase) &&
            string.Equals(spec.ExternalTrafficPolicy, "Local", StringComparison.OrdinalIgnoreCase);
 
+    // Installed only on the private applier owned by one typed lifecycle call.
+    // An idempotent 404 completes cleanup but does not acknowledge a write.
+    internal Action<bool>? ObserveDeletion { get; init; }
+
     private async Task<ManifestIdentity> DeleteOneAsync(
         ManifestIdentity identity,
         string propagationPolicy,
@@ -1496,8 +1500,11 @@ public sealed class KubernetesManifestApplier
         {
             // Already gone. Delete must be idempotent so uninstall of an
             // already-partially-removed release still completes successfully.
+            ObserveDeletion?.Invoke(false);
+            return identity;
         }
 
+        ObserveDeletion?.Invoke(true);
         return identity;
     }
 
@@ -1538,12 +1545,15 @@ public sealed class KubernetesManifestApplier
         catch (HttpOperationException ex) when ((int)ex.Response.StatusCode == 404)
         {
             // Already gone.
+            ObserveDeletion?.Invoke(false);
+            return resolvedIdentity;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             throw new KubernetesResourceOperationException(resolvedIdentity, ex);
         }
 
+        ObserveDeletion?.Invoke(true);
         return resolvedIdentity;
     }
 

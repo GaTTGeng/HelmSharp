@@ -1073,17 +1073,20 @@ public class HelmClient : IHelmClient,
     /// observable, then marks it failed. Storage errors never replace the operation error.
     /// </summary>
     private static async Task PersistFailedRollbackAsync(
+        LifecycleAttempt? attempt,
         HelmReleaseStore store,
         HelmReleaseRecord rollbackRecord,
         string operationId,
         Exception error)
     {
+        attempt?.Interrupted(error);
         try
         {
             // A create response can be canceled before the API server makes its write
             // observable. Retrying the same create-only reservation settles that
             // ambiguity without replacing another operation's revision.
-            await store.TryCreateAsync(rollbackRecord, CancellationToken.None, operationId);
+            if (await store.TryCreateAsync(rollbackRecord, CancellationToken.None, operationId))
+                attempt?.Saved(rollbackRecord.Revision);
             var markedFailed = await store.TryMarkPendingRollbackFailedAsync(
                 rollbackRecord,
                 operationId,
@@ -1091,16 +1094,20 @@ public class HelmClient : IHelmClient,
                 CancellationToken.None);
             if (markedFailed)
             {
+                attempt?.Saved(rollbackRecord.Revision);
                 await store.SaveAsync(rollbackRecord with
                 {
                     Status = "failed",
                     UpdatedAt = DateTimeOffset.UtcNow,
                     Description = $"Rollback failed: {error.Message}"
                 }, CancellationToken.None);
+                attempt?.Saved(rollbackRecord.Revision);
             }
+            attempt?.Recovery(markedFailed);
         }
-        catch
+        catch (Exception recoveryError)
         {
+            attempt?.Recovery(false, recoveryError);
             // Preserve the operation failure when its lifecycle evidence cannot be stored.
         }
     }
@@ -1453,18 +1460,44 @@ public class HelmClient : IHelmClient,
     public async Task<CommandResult> UninstallAsync(
         HelmUninstallRequest request,
         CancellationToken cancellationToken = default)
+        => await UninstallCoreAsync(request, null, cancellationToken);
+
+    /// <summary>Uninstalls once and reports acknowledged deletes, keep policy and history disposition.</summary>
+    /// <param name="request">The same request used by the command API.</param>
+    /// <param name="cancellationToken">Caller cancellation throws, even after writes.</param>
+    /// <returns>Failure evidence is not a successful release or a guarantee that resources were restored.</returns>
+    public Task<HelmOperationResult<HelmRemoval>> UninstallResultAsync(
+        HelmUninstallRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var attempt = new LifecycleAttempt(nameof(IHelmClient.UninstallAsync));
+        return attempt.RunAsync(() => UninstallCoreAsync(request, attempt, cancellationToken),
+            attempt.Removal, cancellationToken);
+    }
+
+    private async Task<CommandResult> UninstallCoreAsync(
+        HelmUninstallRequest request, LifecycleAttempt? attempt, CancellationToken cancellationToken)
     {
         // --- 1. Validate request and pin down the operation scope ---
         if (RequestValidator.GetUninstallError(request) is { } error)
+        {
+            attempt?.Stop("validation.invalid_option", field: string.IsNullOrWhiteSpace(request.ReleaseName)
+                ? nameof(request.ReleaseName) : nameof(request.DeletionPropagation));
             return Fail(error);
+        }
+        attempt?.Validate(request.ReleaseName, request.TimeoutSeconds);
 
         using var operation = OperationTimeout.StartIfPositive(cancellationToken, request.TimeoutSeconds);
         var operationToken = operation.Token;
 
+        attempt?.LoadingOptions(operationToken);
         var context = await _contexts.CreateAsync(operationToken);
         var options = context.Options;
+        attempt?.Options(options, request.ReleaseName, context.ResolveTimeout(request.TimeoutSeconds));
         RequestValidator.ValidateServerSideApplyOption(options);
         var ns = context.ResolveNamespace(request.Namespace);
+        attempt?.Start(request.ReleaseName, ns, operationToken);
         using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
         var client = session.Client;
         var store = session.Store;
@@ -1472,8 +1505,13 @@ public class HelmClient : IHelmClient,
         // --- 2. Load release history and guard against concurrent operations ---
         var latest = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
         var history = await store.HistoryAsync(request.ReleaseName, ns, operationToken);
+        attempt?.Check(latest);
+        attempt?.CheckHistory(history);
         if (HasActivePendingOperation(history))
+        {
+            attempt?.Stop("release.pending", history.Max(record => record.Revision));
             return Fail(OperationInProgress(request.ReleaseName));
+        }
 
         // --- 3. Second-uninstall purge path ---
         // When KeepHistory was used on the first uninstall, the records remain with status
@@ -1483,12 +1521,21 @@ public class HelmClient : IHelmClient,
         {
             if (history is { Count: > 0 } && string.Equals(history[^1].Status, "uninstalled", StringComparison.OrdinalIgnoreCase))
             {
-                await store.PurgeAsync(request.ReleaseName, ns, operationToken);
+                attempt?.Select(history[^1].Revision, historyOnly: true);
+                attempt?.Writing();
+                await store.PurgeAsync(request.ReleaseName, ns, operationToken, attempt is null ? null : attempt.Purged);
+                attempt?.Completed();
                 return Ok($"release \"{request.ReleaseName}\" uninstalled{Environment.NewLine}");
             }
         }
         if (latest is null)
+        {
+            attempt?.Stop("release.not_found");
             return Fail(ReleaseNotFound(request.ReleaseName));
+        }
+        attempt?.Select(latest.Revision);
+        if (attempt is not null && request.KeepHistory && latest.Revision == int.MaxValue)
+            throw new InvalidDataException("No tombstone revision is available.");
 
         var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
         var hookTimeout = context.ResolveUninstallHookTimeout(request.TimeoutSeconds);
@@ -1497,23 +1544,31 @@ public class HelmClient : IHelmClient,
         // --- 4. Pre-delete hooks: run before any resource is removed ---
         if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PreDelete)))
         {
+            attempt?.Enter(HelmOperationPhase.Hook);
             try
             {
                 await foreach (var _ in hookExecutor.ExecuteHooksAsync(hooks, HelmHookEvent.PreDelete, ns, operationToken))
                 {
                     // drain
                 }
+                attempt?.HookCompleted(hookExecutor.HasAppliedResource);
             }
             finally
             {
-                await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.SavingHook();
+                var saved = await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.HookSaved(saved);
             }
         }
 
         // --- 5. Delete resources ---
         // Order matters: resources introduced only by failed revisions are cleaned up first,
         // then the latest deployed manifest. Both passes honor helm.sh/resource-policy: keep.
-        var applier = new KubernetesManifestApplier(client, options.FieldManager);
+        attempt?.Enter(HelmOperationPhase.Cleanup);
+        var applier = new KubernetesManifestApplier(client, options.FieldManager)
+        {
+            ObserveDeletion = attempt is null ? null : attempt.Deleted
+        };
         var output = new StringBuilder();
         var deletedManifests = new StringBuilder();
         foreach (var failedRevision in history.Where(record =>
@@ -1529,7 +1584,10 @@ public class HelmClient : IHelmClient,
                 operationToken);
             var failedDeletion = FilterManifestForDeletion(failedOnlyManifest, ns);
             foreach (var keptResource in failedDeletion.KeptResources)
+            {
+                attempt?.Kept();
                 output.AppendLine($"Kept {keptResource} (helm.sh/resource-policy: keep)");
+            }
             await foreach (var resource in applier.DeleteAsync(
                                failedDeletion.Manifest,
                                ns,
@@ -1542,7 +1600,10 @@ public class HelmClient : IHelmClient,
         }
         var mainDeletion = FilterManifestForDeletion(mainManifest, ns);
         foreach (var keptResource in mainDeletion.KeptResources)
+        {
+            attempt?.Kept();
             output.AppendLine($"Kept {keptResource} (helm.sh/resource-policy: keep)");
+        }
         await foreach (var resource in applier.DeleteAsync(
                            mainDeletion.Manifest,
                            ns,
@@ -1556,6 +1617,7 @@ public class HelmClient : IHelmClient,
         // --- 6. Optionally wait until deletions are observed gone ---
         if (request.Wait)
         {
+            attempt?.Enter(HelmOperationPhase.Wait);
             var timeout = context.ResolveTimeout(request.TimeoutSeconds);
             var waiter = new KubernetesResourceWaiter(client, timeout);
             await foreach (var line in waiter.WaitForDeletedAsync(deletedManifests.ToString(), ns, operationToken))
@@ -1565,16 +1627,20 @@ public class HelmClient : IHelmClient,
         // --- 7. Post-delete hooks: run only after resources are removed ---
         if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PostDelete)))
         {
+            attempt?.Enter(HelmOperationPhase.Hook);
             try
             {
                 await foreach (var _ in hookExecutor.ExecuteHooksAsync(hooks, HelmHookEvent.PostDelete, ns, operationToken))
                 {
                     // drain
                 }
+                attempt?.HookCompleted(hookExecutor.HasAppliedResource);
             }
             finally
             {
-                await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.SavingHook();
+                var saved = await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.HookSaved(saved);
             }
         }
 
@@ -1582,10 +1648,18 @@ public class HelmClient : IHelmClient,
         // KeepHistory marks the revision "uninstalled" (a later install restarts at revision 1);
         // otherwise the entire history is purged and the release name is free again.
         if (request.KeepHistory)
-            await store.MarkUninstalledAsync(WithHookExecution(latest, hooks), operationToken);
+        {
+            attempt?.Writing(latest.Revision + 1);
+            await store.MarkUninstalledAsync(WithHookExecution(latest, hooks), operationToken,
+                attempt is null ? null : attempt.Saved);
+        }
         else
-            await store.PurgeAsync(request.ReleaseName, ns, operationToken);
+        {
+            attempt?.Writing();
+            await store.PurgeAsync(request.ReleaseName, ns, operationToken, attempt is null ? null : attempt.Purged);
+        }
         output.AppendLine($"release \"{request.ReleaseName}\" uninstalled");
+        attempt?.Completed();
         return Ok(output.ToString());
     }
 
@@ -1637,16 +1711,38 @@ public class HelmClient : IHelmClient,
     public async Task<CommandResult> RollbackAsync(
         HelmRollbackRequest request,
         CancellationToken cancellationToken = default)
+        => await RollbackCoreAsync(request, null, cancellationToken);
+
+    /// <summary>Rolls back once and reports the selected source and new deployed revision.</summary>
+    /// <param name="request">The same request used by the command API.</param>
+    /// <param name="cancellationToken">Caller cancellation throws, even after writes.</param>
+    /// <returns>Failure evidence is not a successful release or a guarantee that resources were restored.</returns>
+    public Task<HelmOperationResult<HelmRollback>> RollbackResultAsync(
+        HelmRollbackRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var attempt = new LifecycleAttempt(nameof(IHelmClient.RollbackAsync));
+        return attempt.RunAsync(() => RollbackCoreAsync(request, attempt, cancellationToken),
+            attempt.Rollback, cancellationToken);
+    }
+
+    private async Task<CommandResult> RollbackCoreAsync(
+        HelmRollbackRequest request, LifecycleAttempt? attempt, CancellationToken cancellationToken)
     {
         // --- 1. Validate request and pin down the operation scope ---
-        RequestValidator.ValidateRollbackRequest(request);
+        RequestValidator.ValidateRollbackRequest(request, attempt is null ? null : attempt.InvalidField);
+        attempt?.Validate(request.ReleaseName, request.TimeoutSeconds);
+        attempt?.LoadingOptions(cancellationToken);
         var context = await _contexts.CreateAsync(cancellationToken);
         var options = context.Options;
+        attempt?.Options(options, request.ReleaseName, context.ResolveTimeout(request.TimeoutSeconds));
         RequestValidator.ValidateServerSideApplyOption(options);
         var timeout = context.ResolveTimeout(request.TimeoutSeconds);
         using var operation = OperationTimeout.Start(cancellationToken, timeout);
         var operationToken = operation.Token;
         var ns = context.ResolveNamespace(request.Namespace);
+        attempt?.Start(request.ReleaseName, ns, operationToken);
         using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
         var client = session.Client;
         var store = session.Store;
@@ -1654,11 +1750,19 @@ public class HelmClient : IHelmClient,
         // --- 2. Load release history and guard against concurrent operations ---
         var current = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
         if (current is null)
+        {
+            attempt?.Stop("release.not_found");
             return Fail(ReleaseNotFound(request.ReleaseName));
+        }
+        attempt?.Check(current);
 
         var storedHistory = await store.HistoryAsync(request.ReleaseName, ns, operationToken);
+        attempt?.CheckHistory(storedHistory);
         if (HasActivePendingOperation(storedHistory))
+        {
+            attempt?.Stop("release.pending", storedHistory.Max(record => record.Revision));
             return Fail(OperationInProgress(request.ReleaseName));
+        }
 
         // --- 3. Select the target revision ---
         // Explicit revision > 0 picks that exact record; revision 0 means "previous", the
@@ -1671,7 +1775,11 @@ public class HelmClient : IHelmClient,
                 .FirstOrDefault();
 
         if (targetRecord is null)
+        {
+            attempt?.Stop("release.revision_missing", request.Revision);
             return Fail($"release has no revision {request.Revision}");
+        }
+        attempt?.Select(targetRecord.Revision);
 
         // --- 4. Build and reserve the pending-rollback record ---
         // The rollback is stored as a NEW revision (next number) carrying the target's
@@ -1708,6 +1816,7 @@ public class HelmClient : IHelmClient,
         };
 
         var operationId = Guid.NewGuid().ToString("N");
+        attempt?.Writing(newRevision);
         bool reserved;
         try
         {
@@ -1715,11 +1824,15 @@ public class HelmClient : IHelmClient,
         }
         catch (Exception ex)
         {
-            await PersistFailedRollbackAsync(store, WithHookExecution(rollbackRecord, hooks), operationId, ex);
+            await PersistFailedRollbackAsync(attempt, store, WithHookExecution(rollbackRecord, hooks), operationId, ex);
             throw;
         }
         if (!reserved)
+        {
+            attempt?.Conflict();
             return Fail($"release revision {newRevision} already exists for {request.ReleaseName}");
+        }
+        attempt?.Saved(newRevision);
 
         var output = new StringBuilder();
         var appliedRollbackResources = new List<string>();
@@ -1731,17 +1844,23 @@ public class HelmClient : IHelmClient,
             // --- 5. Pre-rollback hooks ---
             if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PreRollback)))
             {
+                attempt?.Enter(HelmOperationPhase.Hook);
                 await foreach (var hookLine in hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, HelmHookEvent.PreRollback, ns, operationToken))
                 {
                     output.AppendLine(hookLine);
                 }
+                attempt?.HookCompleted(hookExecutor.HasAppliedResource);
             }
 
             // --- 6. Re-apply the target manifest, then remove current-only resources ---
             // Apply first so shared resources transition in place; afterwards delete what the
             // current revision added on top of the target (rollback-only delta), so nothing
             // from the rolled-away revision is left running. Keep-annotated resources survive.
-            var applier = new KubernetesManifestApplier(client, options.FieldManager);
+            attempt?.Enter(HelmOperationPhase.Apply);
+            var applier = new KubernetesManifestApplier(client, options.FieldManager)
+            {
+                ObserveDeletion = attempt is null ? null : attempt.Deleted
+            };
             var rollbackOnlyManifest = await GetAttemptedOnlyManifestAsync(
                 applier,
                 mainManifest,
@@ -1753,11 +1872,16 @@ public class HelmClient : IHelmClient,
             await foreach (var resource in applier.ApplyAsync(mainManifest, ns, operationToken))
             {
                 output.AppendLine($"Rolled back {resource}");
+                attempt?.Applied();
                 appliedRollbackResources.Add($"Applied {resource}");
             }
 
+            attempt?.Enter(HelmOperationPhase.Cleanup);
             foreach (var keptResource in rollbackDeletion.KeptResources)
+            {
+                attempt?.Kept();
                 output.AppendLine($"Kept rollback resource {keptResource} (helm.sh/resource-policy: keep)");
+            }
             await foreach (var resource in applier.DeleteAsync(
                                rollbackDeletion.Manifest,
                                ns,
@@ -1771,15 +1895,18 @@ public class HelmClient : IHelmClient,
             // --- 7. Post-rollback hooks ---
             if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PostRollback)))
             {
+                attempt?.Enter(HelmOperationPhase.Hook);
                 await foreach (var hookLine in hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, HelmHookEvent.PostRollback, ns, operationToken))
                 {
                     output.AppendLine(hookLine);
                 }
+                attempt?.HookCompleted(hookExecutor.HasAppliedResource);
             }
 
             // --- 8. Optionally wait for the restored resources to become ready ---
             if (request.Wait)
             {
+                attempt?.Enter(HelmOperationPhase.Wait);
                 output.AppendLine($"Waiting for resources to be ready (timeout: {timeout}s)...");
                 var waiter = new KubernetesResourceWaiter(client, timeout);
                 await foreach (var line in waiter.WaitForReadyAsync(mainManifest, ns, request.WaitForJobs, operationToken))
@@ -1790,6 +1917,7 @@ public class HelmClient : IHelmClient,
         {
             // Any failure above marks the pending-rollback record failed before rethrowing.
             await PersistFailedRollbackAsync(
+                attempt,
                 store,
                 WithHookExecution(rollbackRecord with
                 {
@@ -1808,16 +1936,19 @@ public class HelmClient : IHelmClient,
             // The manifest has been applied. Complete the durable release-state transition
             // independently of the operation deadline so history cannot retain two deployed
             // revisions when the timeout expires during this final save.
+            attempt?.Enter(HelmOperationPhase.Save);
             await store.SaveAsync(rollbackRecord with
             {
                 Status = "deployed",
                 UpdatedAt = DateTimeOffset.UtcNow,
                 Hooks = hooks.Select(ToReleaseHook).ToList()
             }, CancellationToken.None);
+            attempt?.Saved(newRevision);
         }
         catch (Exception ex)
         {
             await PersistFailedRollbackAsync(
+                attempt,
                 store,
                 WithHookExecution(rollbackRecord with
                 {
@@ -1837,6 +1968,7 @@ public class HelmClient : IHelmClient,
             await PruneOldReleasesAsync(store, request.ReleaseName, ns, maxHistory, CancellationToken.None);
 
         output.AppendLine($"Rollback to revision {targetRecord.Revision} was successful.");
+        attempt?.Completed();
         return Ok(output.ToString());
     }
 

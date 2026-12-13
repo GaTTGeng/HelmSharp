@@ -81,6 +81,24 @@ On the development branch (not in `2.1.0`), use `HelmClient.UpgradeInstallResult
 - On failure, `Value` is null. An active pending revision yields `release.pending` and `None`; its diagnostic revision belongs to the competing operation. `AttemptedRevision` identifies this attempt's target. `PersistedRevision` confirms a save, which can be a **failed** record. Successful compensation never turns failure into success.
 - Check observed writes and recovery, not the `Atomic` flag. A rejected optional CRD request yields a `kube.crd_skipped` warning. An unconfirmed one yields `kube.unconfirmed`, even if the release was saved. Reconcile history and resources before retrying after `Partial`, `Unknown` or cancellation after dispatch. Caller cancellation throws without a receipt.
 
+## Typed rollback and uninstall {#typed-lifecycle}
+
+On the development branch, replace the corresponding command with **one** call on the built-in `HelmClient`. Both methods run the existing lifecycle, including configured hooks. Authorize the release and trust its stored content first. Neither method is a preview. They are not in `2.1.0` and do not add requirements to `IHelmClient`.
+
+**Rollback.** Revision zero selects the previous non-uninstalled revision. Set `Wait = false` to match the short command overload; the request default is true.
+
+<<< @/snippets/HelmSharp.DocsSnippets/LifecycleExamples.cs#rollback{csharp}
+
+A successful rollback reports both the selected source and the new deployed revision. On failure, the primary diagnostic identifies the selected source when known. `Evidence.AttemptedRevision` is the intended new number. `release.revision_conflict` means another reservation won. A persisted revision may still be pending or failed. `Recovery = Succeeded` means the owned pending reservation was marked failed and its failure metadata saved. **It does not mean any resource was restored.**
+
+**Uninstall.** The default purges history. This example instead keeps history and waits for deletion. A subsequent uninstall without `KeepHistory` can purge a previously retained history without repeating the resource phase (`HistoryOnly`).
+
+<<< @/snippets/HelmSharp.DocsSnippets/LifecycleExamples.cs#remove{csharp}
+
+- `DeletedCount` counts acknowledged manifest deletes, not completed garbage collection. `AlreadyAbsentCount` counts idempotent not-found responses and `RetainedCount` counts keep-policy skips. `PurgedRevisionCount` is separate. A successful retained uninstall reports `TombstoneRevision`. If that write failed, `PersistedRevision` may identify only a superseded revision or a hook metadata save.
+- On failure `Value` is absent. Read ordered `Evidence.Steps`: cleanup entries are indexed by observed order, `NotRun` denotes a kept entry, `Succeeded` includes already-absent resources, and indexed `Save` successes denote purged records. Partial cleanup and unacknowledged writes are different: `Unknown` takes precedence over `Partial`.
+- The typed entry points validate the release label, effective namespace and positive timeout before mutation. Caller cancellation throws without a receipt. Reconcile history and resources before retrying after possible writes.
+
 ## Typed release tests {#typed-release-tests}
 
 `HelmReleaseTestOperations` is on the development branch, not in `2.1.0`. Authorize the release first and run only trusted hooks: they can create or delete resources and update release storage. Call `TestResultAsync` **instead of** `TestAsync`, not in addition to it. Use a positive timeout.
