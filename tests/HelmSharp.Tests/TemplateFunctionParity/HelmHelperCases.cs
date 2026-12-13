@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace HelmSharp.Tests;
@@ -61,6 +62,19 @@ internal static class HelmHelperCases
         new("toYamlPretty", "non-finite",
             "(list (float64 \"NaN\") (float64 \"+Infinity\") (float64 \"-Infinity\") \".nan\" \".inf\" \"-.inf\")"),
         new("toYamlPretty", "infinity-pipeline", PipelineInput: "(float64 \"+Infinity\")"),
+        // Helm v4.2.2 emits a plain << and integral doubles without a .0 suffix.
+        // Compare the strings before any YAML reader can reinterpret those scalars.
+        new("toYamlPretty", "merge-key", "(dict \"<<\" \"literal\" \"name\" \"blue\")"),
+        new("toYamlPretty", "nested-merge-key", PipelineInput: "(dict \"meta\" (dict \"<<\" \"literal\") \"value\" \"<<\")"),
+        new("toYamlPretty", "integral-float", "(float64 \"1\")"),
+        new("toYamlPretty", "finite-list", PipelineInput:
+            "(list (float64 \"1.00\") (float64 \"-2\") (float64 \"0\") (float64 \"1.2345678901234567\") " +
+            "(float64 \"0.0001\") (float64 \"100000\"))"),
+        new("toYamlPretty", "scientific-notation",
+            "(list (float64 \"0.00001\") (float64 \"1000000\") (float64 \"1.125e+25\"))",
+            Difference: new(
+                JsonSerializer.Serialize("- 1e-05\n- 1e+06\n- 1.125e+25"),
+                JsonSerializer.Serialize("- 1E-05\n- 1000000\n- 1.125E+25"))),
         new("toYamlPretty", "missing-argument", Error: new("wrong number of args for toYamlPretty: want 1 got 0")),
         new("toYamlPretty", "extra-argument", "\"b\"", PipelineInput: "\"a\"",
             Error: new("wrong number of args for toYamlPretty: want 1 got 2")),

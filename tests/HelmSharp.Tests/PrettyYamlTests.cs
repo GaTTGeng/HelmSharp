@@ -16,6 +16,11 @@ public class PrettyYamlTests
     [InlineData("toYamlPretty (list (list 1 2) nil (dict \"k\" nil))", "- - 1\n  - 2\n- null\n- k: null")]
     [InlineData("toYamlPretty (dict \"ids\" (list) \"labels\" (dict))", "ids: []\nlabels: {}")]
     [InlineData("toYamlPretty (list true 2.5 \"true\" \"001\" \"on\" \"雪\")", "- true\n- 2.5\n- \"true\"\n- \"001\"\n- \"on\"\n- 雪")]
+    [InlineData("toYamlPretty (dict \"<<\" \"literal\" \"name\" \"blue\")", "<<: literal\nname: blue")]
+    [InlineData("(dict \"meta\" (dict \"<<\" \"literal\") \"value\" \"<<\") | toYamlPretty", "meta:\n  <<: literal\nvalue: <<")]
+    [InlineData("toYamlPretty (float64 \"1\")", "1")]
+    [InlineData("(list (float64 \"1.00\") (float64 \"-2\") (float64 \"0\") (float64 \"1.2345678901234567\")) | toYamlPretty",
+        "- 1\n- -2\n- 0\n- 1.2345678901234567")]
     [InlineData("toYamlPretty .Values.missing", "null")]
     [InlineData(".Values.missing | toYamlPretty", "null")]
     [InlineData("toYamlPretty \"\"", "\"\"")]

@@ -89,11 +89,13 @@ The following names are available independently of Helm's `FuncMap`. Native temp
 
 `fromYaml`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`.
 
-`HelmHelperCases` checks all seven names in 41 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+`HelmHelperCases` checks all seven names in 46 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
 
 `toYamlPretty` indents lists under mapping keys by two spaces. It removes only the encoder's final newline, preserving line breaks inside literal text. A null argument produces `null`; an encoding failure produces an empty string. Wrong argument counts and errors evaluating an argument still fail rendering. Use `toYaml` to retain its existing list layout.
 
 The pretty encoder writes timestamps and non-finite numbers as YAML scalars. The existing `float64` conversion accepts `"NaN"`, `"+Infinity"` and `"-Infinity"`; the shorter `"+Inf"` and `"-Inf"` become zero before encoding.
+
+Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `toYamlPretty (float64 "1")` emits `1`. This matches the rendered text, not a type-preserving round trip: a reader may interpret `<<` as a merge key or `1` as an integer. One of the 46 cases records a difference rather than a match: for `0.00001` and `1000000` as floating-point inputs, Helm writes `1e-05` and `1e+06`; HelmSharp writes `1E-05` and `1000000`.
 
 `include` preserves the helper's rendered whitespace. Trim markers act on adjacent template text, not values produced by actions. The probes compare exact strings, explicit trimming and missing-template errors. If a chart relied on implicit trimming, pipe the result through `trim` explicitly.
 
