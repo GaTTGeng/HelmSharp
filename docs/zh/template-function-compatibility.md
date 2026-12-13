@@ -27,7 +27,7 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 ### 文本、正则表达式、路径、URL、JSON、编码与摘要
 
-`TextFunctionCases` 使用 Helm CLI v4.2.2 对照本组全部 65 个函数，每个函数都用相同参数分别执行直接调用和管道调用。加上 97 个边界用例，共 227 个用例，其中 193 个用例的观测值或失败行为一致，包括 29 个因参数、范围、次数、正则模式、URL 或 JSON 输入无效而在两端报错的用例。测试分别检查 `clean` 结果的末级名称和是否为绝对路径，不比较运行环境的工作目录。比较折行文本和格式化 JSON 时，将 CRLF 统一为 LF。
+`TextFunctionCases` 使用 Helm CLI v4.2.2 对照本组全部 65 个函数，每个函数都用相同参数分别执行直接调用和管道调用。加上 110 个边界用例，共 240 个用例，其中 206 个用例的观测值或失败行为一致，包括 37 个因参数、范围、次数、正则模式、URL 或 JSON 输入无效而在两端报错的用例。测试分别检查 `clean` 结果的末级名称和是否为绝对路径，不比较运行环境的工作目录。比较折行文本和格式化 JSON 时，将 CRLF 统一为 LF。
 
 其余 34 个用例**记录差异，不计为行为一致**：
 
@@ -61,7 +61,7 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 `abbrev`, `abbrevboth`, `add`, `add1`, `adler32sum`, `ago`, `append`, `atoi`, `b32dec`, `b32enc`, `b64dec`, `b64enc`, `base`, `bcrypt`, `camelcase`, `cat`, `ceil`, `clean`, `coalesce`, `compact`, `concat`, `contains`, `date`, `date_in_zone`, `date_modify`, `dateInZone`, `dateModify`, `deepCopy`, `deepEqual`, `default`, `dict`, `dig`, `dir`, `div`, `duration`, `durationRound`, `empty`, `ext`, `fail`, `first`, `float64`, `floor`, `fromJson`, `genPrivateKey`, `get`, `has`, `hasKey`, `hasPrefix`, `hasSuffix`, `htmlDate`, `htmlDateInZone`, `indent`, `initial`, `initials`, `int`, `int64`, `isAbs`, `join`, `kebabcase`, `keys`, `kindIs`, `kindOf`, `last`, `list`, `lower`, `max`, `merge`, `mergeOverwrite`, `min`, `mod`, `mul`, `must_date_modify`, `mustAppend`, `mustCompact`, `mustDateModify`, `mustDeepCopy`, `mustFromJson`, `mustHas`, `mustMerge`, `mustMergeOverwrite`, `mustPrepend`, `mustRegexReplaceAllLiteral`, `mustReverse`, `mustToDate`, `mustToJson`, `mustToPrettyJson`, `mustToRawJson`, `mustUniq`, `mustWithout`, `nindent`, `nospace`, `now`, `omit`, `pick`, `pluck`, `plural`, `prepend`, `quote`, `randAlpha`, `randAlphaNum`, `randAscii`, `randInt`, `randNumeric`, `regexFind`, `regexFindAll`, `regexMatch`, `regexReplaceAll`, `regexReplaceAllLiteral`, `regexSplit`, `repeat`, `replace`, `rest`, `reverse`, `round`, `semver`, `semverCompare`, `set`, `sha1sum`, `sha256sum`, `sha512sum`, `shuffle`, `slice`, `snakecase`, `sortAlpha`, `split`, `splitList`, `splitn`, `squote`, `sub`, `substr`, `swapcase`, `ternary`, `title`, `toDate`, `toDecimal`, `toJson`, `toPrettyJson`, `toRawJson`, `toString`, `trim`, `trimAll`, `trimPrefix`, `trimSuffix`, `trunc`, `tuple`, `typeIs`, `typeIsLike`, `typeOf`, `uniq`, `unixEpoch`, `unset`, `until`, `untilStep`, `untitle`, `upper`, `urlJoin`, `urlParse`, `uuidv4`, `values`, `without`, `wrap`, `wrapWith`。
 
-`abbrevboth` 的偏移量和宽度以 UTF-8 字节为单位，省略号也计入宽度。截断多字节字符时，可用 `b64enc` 保留原始字节，或用 `quote` 查看字节转义。直接输出为文本时，无法解码的字节显示为 `%HH`。`splitn` 以 `_0`、`_1` 等为键返回字典。正数限制字段总数，最后一个字段保留未拆分的剩余内容；零返回空字典，负数不限。空分隔符按 Unicode 码点拆分。
+`abbrevboth` 的偏移量和宽度以 UTF-8 字节为单位，省略号也计入宽度。截断多字节字符时，可用 `b64enc` 保留原始字节，或用 `quote` 查看字节转义。直接输出为文本时，无法解码的字节显示为 `%HH`。`splitn` 以 `_0`、`_1` 等为键返回字典。正数限制字段总数，最后一个字段保留未拆分的剩余内容；零返回空字典，负数不限。空分隔符按 Unicode 码点拆分。两个函数的数值参数都要求 `int` 类型。即便先存入变量或字典，`int64` 类型的结果也需先用 `int` 转换。
 
 `mustFromJson` 可解码对象、数组、标量和 `null`。JSON 格式错误时，渲染失败。`mustToPrettyJson` 使用两个空格缩进并转义 HTML 敏感字符；`mustToRawJson` 生成紧凑的 JSON，保留 `<`、`>` 和 `&`。遇到非有限数等无法编码的值时，两者都会中止渲染。
 

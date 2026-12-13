@@ -196,6 +196,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         var manifests = new List<RenderedManifest>();
         var errors = new List<(string Path, Exception Exception)>();
 
+        var renderRoot = _root with { IntegerLiterals = new() };
+
         // Stage 2 — main chart: render each manifest-producing template.
         // Partial templates (_*.tpl) and NOTES.txt are helpers/notes and never
         // emit manifests. Per-template parse/unsupported errors are collected so
@@ -209,7 +211,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             try
             {
                 var withoutDefines = StripDefines(content);
-                var templateContext = _root with
+                var templateContext = renderRoot with
                 {
                     CurrentTemplatePath = path,
                     Variables = new Dictionary<string, object?>(_root.Variables, StringComparer.Ordinal)
@@ -238,7 +240,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
 
         // Stage 3 — subcharts: same rules, each rendered with values scoped to
         // its dependency identity.
-        RenderDescendants(_dependencyGraph, _root, _chart.Name, manifests, errors);
+        RenderDescendants(_dependencyGraph, renderRoot, _chart.Name, manifests, errors);
 
         // Stage 4 — only after every template has been attempted do collected
         // errors surface, so the exception reports all failures at once.
@@ -521,6 +523,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             childValues,
             new Dictionary<string, object?>(parentContext.Variables, StringComparer.Ordinal))
         {
+            IntegerLiterals = parentContext.IntegerLiterals,
             IsInstall = parentContext.IsInstall,
             IsUpgrade = parentContext.IsUpgrade,
             Revision = parentContext.Revision,
@@ -647,6 +650,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             var withoutDefines = StripDefines(content);
             var notesContext = _root with
             {
+                IntegerLiterals = new(),
                 CurrentTemplatePath = path,
                 Variables = new Dictionary<string, object?>(_root.Variables, StringComparer.Ordinal)
             };
@@ -1736,7 +1740,14 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
         if (token == "dict") return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        if (long.TryParse(token, out var l)) return l;
+        if (long.TryParse(token, out var l))
+        {
+            // Retain the existing boxed long for equality and conversion. Its identity
+            // travels through assignments and collections, but not an int64 cast.
+            object literal = l;
+            context.IntegerLiterals.Add(literal, null);
+            return literal;
+        }
         if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
         if (token == "$")
             return CreateRootDot(context);

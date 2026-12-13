@@ -33,18 +33,10 @@ internal static class BoundedText
         long Number(int index)
         {
             var value = Argument(index);
-            // Integer literals are boxed as Int64 by the renderer. Go also accepts
-            // integral numeric constants, but not numeric strings or fractional counts.
             if (value is int i) return i;
+            if (value is long n && context.IntegerLiterals.TryGetValue(value, out _)) return n;
+            // Go accepts integral numeric constants, not computed floating-point values.
             var token = tokens[index].AsSpan();
-            if (value is long n)
-            {
-                // A parenthesized literal remains a Go int. A computed Int64
-                // (for example, int64 or add) must first be converted with int.
-                if (token[0] != '(' || long.TryParse(token.TrimStart('(').TrimEnd(')'),
-                    NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
-                    return n;
-            }
             if (value is double && decimal.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
                 && d == decimal.Truncate(d) && d is >= long.MinValue and <= long.MaxValue)
                 return (long)d;

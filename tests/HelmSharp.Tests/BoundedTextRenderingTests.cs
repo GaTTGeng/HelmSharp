@@ -34,12 +34,36 @@ public class BoundedTextRenderingTests
         Assert.Contains(diagnostic, error.Message);
     }
 
-    private static string Render(string expression)
+    [Theory]
+    [InlineData("$n := 2", "(splitn \",\" $n \"a,b,c\")._1", "b,c")]
+    [InlineData("$n := 2", "(splitn \",\" ($n) \"a,b,c\")._1", "b,c")]
+    [InlineData("$row := dict \"n\" 2", "(splitn \",\" $row.n \"a,b,c\")._1", "b,c")]
+    [InlineData("$n := int64 2", "(splitn \",\" (int $n) \"a,b,c\")._1", "b,c")]
+    [InlineData("$n := 2", "eq $n (int64 $n)", "true")]
+    [InlineData("$n := 2", "typeOf $n", "System.Int64")]
+    public void Render_KeepsLiteralIdentityWithoutChangingNumericValues(string setup, string expression, string expected) =>
+        Assert.Contains("observed: " + expected, Render(expression, setup));
+
+    [Theory]
+    [InlineData("$n := int64 2", "splitn \",\" $n \"a,b,c\"")]
+    [InlineData("$n := 2 | int64", "\"a,b,c\" | splitn \",\" $n")]
+    [InlineData("$n := 2", "splitn \",\" (int64 $n) \"a,b,c\"")]
+    [InlineData("$n := int64 2", "splitn \",\" (index (list $n) 0) \"a,b,c\"")]
+    [InlineData("$n := dict \"width\" (int64 10)", "abbrevboth 5 $n.width \"abcdefghijklmno\"")]
+    [InlineData("$n := int64 5", "\"abcdefghijklmno\" | abbrevboth $n 10")]
+    public void Render_RejectsComputedInt64EvenAfterAssignment(string setup, string expression)
     {
+        var error = Assert.Throws<InvalidOperationException>(() => Render(expression, setup));
+        Assert.Contains("expected int", error.Message);
+    }
+
+    private static string Render(string expression, string? setup = null)
+    {
+        var prefix = setup is null ? "" : "{{ " + setup + " }}";
         var chart = new HelmChart
         {
             Name = "text", Version = "1.0.0", ValuesYaml = "",
-            Templates = { ["templates/strings.yaml"] = "observed: {{ " + expression + " }}\n" }
+            Templates = { ["templates/strings.yaml"] = prefix + "observed: {{ " + expression + " }}\n" }
         };
         return new HelmTemplateRenderer(chart, "demo", "default", new Dictionary<string, object?>()).Render();
     }

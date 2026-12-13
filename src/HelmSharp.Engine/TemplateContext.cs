@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using HelmSharp.Chart;
 
 namespace HelmSharp.Engine;
@@ -27,6 +28,10 @@ internal sealed record TemplateContext(
     object? Dot,
     Dictionary<string, object?> Variables)
 {
+    // Go distinguishes literal ints from Int64 results. Keep only weak identity
+    // markers for live literal boxes within this render, never numeric values.
+    internal ConditionalWeakTable<object, object?> IntegerLiterals { get; init; } = new();
+
     /// <summary>True when rendering as an install (<c>.Release.IsInstall</c>); mutually exclusive with <see cref="IsUpgrade"/>.</summary>
     public bool IsInstall { get; init; } = true;
     /// <summary>True when rendering as an upgrade (<c>.Release.IsUpgrade</c>).</summary>
