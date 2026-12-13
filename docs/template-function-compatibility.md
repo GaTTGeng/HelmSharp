@@ -17,6 +17,12 @@ Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds 
 | Unsupported | 69 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
 | Intentionally excluded | 2 | Helm removes this Sprig helper from its function map. HelmSharp rejects it with the same path-aware diagnostic. |
 
+## Named CLI checks
+
+`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 166 supported upstream names to #358–#362. The 167th entry, `mustSortAlpha`, is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
+
+Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
+
 ## Sprig v3.3.0
 
 ### Supported (146)

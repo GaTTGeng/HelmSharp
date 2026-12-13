@@ -31,6 +31,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../docs/template-function-compatibility.md" LogicalName="TemplateFunctionMatrix.en.md" />
+    <EmbeddedResource Include="../../docs/zh/template-function-compatibility.md" LogicalName="TemplateFunctionMatrix.zh.md" />
     <Content Include="Fixtures\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

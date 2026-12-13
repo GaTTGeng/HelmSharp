@@ -6,6 +6,10 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
+
 ## [2.1.0] - 2026-12-07
 
 ### Added
