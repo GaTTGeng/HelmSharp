@@ -10,12 +10,15 @@ internal sealed record FunctionCase(
     string Arguments = "",
     string? PipelineInput = null,
     FunctionError? Error = null,
-    Func<JsonNode?, bool>? ValidShape = null)
+    Func<JsonNode?, bool>? ValidShape = null,
+    string? Helpers = null,
+    string? PipelineOutput = null)
 {
     // Generate the call from the owner name, not from a second free-form function label.
     public string Invocation =>
         (PipelineInput is null ? "" : $"{PipelineInput} | ") + Function +
-        (Arguments.Length == 0 ? "" : " " + Arguments);
+        (Arguments.Length == 0 ? "" : " " + Arguments) +
+        (PipelineOutput is null ? "" : " | " + PipelineOutput);
 }
 
 internal sealed record FunctionFamily(int Issue, string[] Pending, FunctionCase[] Cases)
@@ -35,10 +38,7 @@ internal static class FunctionParityManifest
     public static readonly FunctionFamily[] Families =
     [
         // Helm-only additions
-        new(358,
-        [
-            "fromYaml", "include", "lookup", "required", "toYaml", "tpl",
-        ], []),
+        new(358, [], HelmHelperCases.All),
 
         // Text, regex, paths, URLs, serialization, encoding and digests
         new(359,
