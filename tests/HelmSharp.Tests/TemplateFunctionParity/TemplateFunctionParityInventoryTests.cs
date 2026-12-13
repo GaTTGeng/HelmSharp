@@ -23,6 +23,16 @@ public sealed class TemplateFunctionParityInventoryTests(ITestOutputHelper outpu
             {
                 Assert.Null(test.Error);
                 Assert.Null(test.ValidShape);
+                if (difference.ManagedError is { } exception)
+                {
+                    Assert.Null(difference.ManagedJson);
+                    Assert.True(typeof(Exception).IsAssignableFrom(exception));
+                    Assert.Null(difference.HelmError);
+                    Assert.NotNull(difference.HelmJson);
+                    _ = JsonNode.Parse(difference.HelmJson);
+                    continue;
+                }
+                Assert.NotNull(difference.ManagedJson);
                 var managed = JsonNode.Parse(difference.ManagedJson);
                 if (difference.HelmError is { } diagnostic)
                 {

@@ -23,6 +23,15 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 运行 `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`。即使没有安装 Helm，归属检查也会核对中英文矩阵。安装 Helm 后，首批用例对照 `substr` 的直接调用、管道调用与非法范围错误，并分别校验两个渲染器生成的 `uuidv4` 的版本及变体。测试输出记录实际 CLI 版本和 CI 固定版本。这些用例不代表整个函数组都已验证。
 
+### 文本、正则表达式、路径、URL、JSON、编码与摘要
+
+`TextFunctionCases` 使用 Helm CLI v4.2.2 对照本组全部 60 个函数，每个函数都用相同参数分别执行直接调用和管道调用。加上 39 个边界用例，共 159 个用例，其中 125 个用例的观测值或失败行为一致，包括 10 个因范围、次数、正则模式或 URL 输入无效而在两端报错的用例。测试分别检查 `clean` 结果的末级名称和是否为绝对路径，不比较运行环境的工作目录。比较折行文本和格式化 JSON 时，将 CRLF 统一为 LF。
+
+其余 34 个用例**记录差异，不计为行为一致**：
+
+- 32 个用例的返回值不同，涉及管道中的 `cat` 和正则函数参数顺序、`regexFindAll` 和 `regexSplit` 的数量限制、Unicode 截断、JSON 转义和 Base32 填充等。以 `adler32sum "chart"` 为例，Helm 返回十进制字符串 `101646867`，托管渲染器返回十六进制字符串 `060f0213`。
+- 2 个用例在 Helm 中返回值，在托管渲染器中抛出异常。字符类未闭合时，`regexMatch` 在 Helm 中返回 false，此处抛出 `RegexParseException`。输入无效 Base64 时，`b64dec` 在 Helm 中返回诊断文本，此处抛出 `FormatException`。
+
 ### 数值函数、语义版本与 Go 内建函数
 
 `NumericFunctionCases` 使用 Helm CLI v4.2.2 对照 34 个已支持的函数。67 个用例中，41 个用例的观测值或失败行为一致，包括数值转换、直接调用、管道调用以及无参数的 `max`。其余 26 个用例**记录差异，不计为行为一致**：

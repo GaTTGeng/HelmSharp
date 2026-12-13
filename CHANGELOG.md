@@ -12,6 +12,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Compare 60 text, regex, path, URL, JSON, encoding and digest helpers with Helm CLI v4.2.2 in both direct and pipeline calls. Keep 34 observed differences separate from matching cases (#359).
 - Exercise 34 numeric, semantic version and Go template helpers against Helm CLI v4.2.2. Record differing results and rejected calls separately from matching cases (#361).
 - Compare 51 collection, default, reflection and merge helpers with Helm CLI v4.2.2. Track ten observed differences separately from matching cases without changing the renderer (#360).
 - Add seven independent rendering and release interfaces to `HelmSharp.Action`. Use `IHelmRenderer` for templates or `IHelmReleaseClient` for lifecycle operations. Check for revision status, revision values and rollback options separately on custom providers. Existing `IHelmClient` implementations remain supported (#299).
