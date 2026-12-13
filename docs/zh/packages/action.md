@@ -38,6 +38,37 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 `GetManifestResultAsync` 不重新渲染。说明缺失时 `GetNotesResultAsync` 的 `Notes` 为 null；没有 hook 时 `GetHooksResultAsync` 返回空集合。`GetAllResultAsync` 在一次读取中获取同一修订的元数据、清单和用户值。结果值可能含敏感信息，不应直接记录整个结果或向未获授权者转发。参见[查询结果类型](../concepts/operation-results.md#发布查询)。
 
+## 类型化渲染与 Chart 检查 {#typed-rendering}
+
+开发分支新增此接口，尚未包含在 `2.1.0` 中。[结果映射](../concepts/operation-results.md)列出了所有类型化方法的结果值。
+
+这十个类型化操作由独立的 `HelmRenderOperations` 提供。把命令名末尾的 `Async` 换成 `ResultAsync` 即可，无需给现有 `IHelmClient` 实现新增成员。只有比较清单时会读取发布历史。十个操作都返回 `HelmClusterMutation.None`，但仍可能下载 Chart 或调用自定义后处理器。
+
+```csharp
+using HelmSharp.Action;
+
+static async Task<string?> PreviewAsync(
+    IHelmOptionsProvider options, string chartPath, CancellationToken cancellationToken)
+{
+    var operations = new HelmRenderOperations(options);
+    var result = await operations.TemplateResultAsync(
+        new HelmTemplateRequest { Chart = chartPath, ReleaseName = "preview" }, cancellationToken);
+    if (!result.Succeeded)
+    {
+        // 只记录诊断标识，不记录输入值或异常原文。
+        foreach (var finding in result.Diagnostics)
+            Console.Error.WriteLine($"{finding.Operation}: {finding.Code}");
+        return null;
+    }
+    return result.Value!.Manifest; // 仅返回给有权查看清单的调用方。
+}
+```
+
+- 模板渲染与差异比较要求 Chart 与发布名称非空。比较时必须使用有效的 Kubernetes 标签值作为显式发布名，并指定或配置非空的命名空间。没有已部署记录时，`CurrentManifest` 为 null；`ProposedManifest` 仍按全部历史中的最大修订号加一进行渲染。
+- `TemplateResultAsync` 返回后处理后的 YAML。指定非空 `OutputDir` 会在任何读写前返回 `validation.unsupported`。导出文件仍用 `TemplateAsync`。`TemplateWithNotesResultAsync` 和原命令一样直接加载本地路径，忽略输出目录。说明单独放在 `Notes` 字段；无内容时为 null。
+- Lint 只有警告时仍成功，出现错误时不返回结果值。Chart 检查保留默认值原文、按顺序排列的 CRD 文档和按路径索引的模板。缺少 README 时返回 null，不返回命令占位语；类型化接口也能读取归档根目录的 README。
+- `CreateAsync` 的脚手架创建确认和 `EnvAsync` 的环境展示仍只提供命令输出，不属于类型化查询。元数据也可能包含私有引用，不要记录完整结果。
+
 ## 只依赖需要的操作
 
 以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。

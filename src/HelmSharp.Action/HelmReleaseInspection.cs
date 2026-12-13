@@ -142,10 +142,7 @@ public sealed class HelmReleaseInspection
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(releaseName);
-        // History uses the release name as a single Kubernetes label value.
-        if (releaseName.Length is 0 or > 63 || !char.IsAsciiLetterOrDigit(releaseName[0]) ||
-            !char.IsAsciiLetterOrDigit(releaseName[^1]) ||
-            releaseName.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '.' or '_')))
+        if (!RequestValidator.IsHistoryLabel(releaseName))
             return Failure<T>(operation, "validation.invalid_option", field: "ReleaseName");
         if (revision < 0)
             return Failure<T>(operation, "validation.invalid_option", field: "Revision");

@@ -47,6 +47,9 @@ public sealed class HelmDiagnostic
         {
             "operation.completed" => (HelmDiagnosticSeverity.Info, "Operation", "The operation completed."),
             "dependency.none" => (HelmDiagnosticSeverity.Warning, "Dependency", "No dependencies were declared."),
+            "lint.no_templates" => (HelmDiagnosticSeverity.Warning, "Chart", "The chart has no templates."),
+            "lint.empty_manifest" => (HelmDiagnosticSeverity.Warning, "Render", "The rendered manifest is empty."),
+            "lint.unclosed_expression" => (HelmDiagnosticSeverity.Warning, "Render", "A template expression is not closed."),
             "repository.refresh_failed" => (HelmDiagnosticSeverity.Warning, "Repository", "A repository could not be refreshed."),
             "validation.invalid_option" => (HelmDiagnosticSeverity.Error, "Validation", "A request option is invalid."),
             "validation.unsupported" => (HelmDiagnosticSeverity.Error, "Validation", "An option is not supported."),
@@ -104,6 +107,7 @@ public sealed class HelmDiagnostic
     // Exact allowlists: a plausible identifier can still be a user-provided secret.
     private static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
     {
+        nameof(HelmTemplateRequest.OutputDir),
         "Selector", nameof(HelmUpgradeInstallRequest.Chart), nameof(HelmUpgradeInstallRequest.ReleaseName),
         nameof(HelmUpgradeInstallRequest.Namespace), nameof(HelmRollbackRequest.Revision),
         nameof(HelmUpgradeInstallRequest.MaxHistory), nameof(HelmUpgradeInstallRequest.TimeoutSeconds),

@@ -91,6 +91,12 @@ internal static class RequestValidator
             throw new ArgumentException("WaitForJobs requires Wait.", nameof(request));
     }
 
+    // Typed history reads use the release name as a single Kubernetes label value.
+    internal static bool IsHistoryLabel(string name)
+        => name.Length is > 0 and <= 63 && char.IsAsciiLetterOrDigit(name[0]) &&
+           char.IsAsciiLetterOrDigit(name[^1]) &&
+           name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_');
+
     // Uninstall reports an invalid request as a failed command rather than an exception.
     internal static string? GetUninstallError(HelmUninstallRequest request)
     {

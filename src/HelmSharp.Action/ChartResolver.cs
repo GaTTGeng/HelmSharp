@@ -15,10 +15,12 @@ internal sealed class ChartResolver(
         string chartRef,
         string? version,
         HelmExecutionOptions options,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RenderAttempt? attempt = null)
     {
+        attempt?.Enter(RenderStep.Resolve);
         var path = await ResolvePathAsync(chartRef, version, options, cancellationToken);
-        return await LoadAsync(path, cancellationToken);
+        return await LoadAsync(path, cancellationToken, attempt);
     }
 
     /// <summary>
@@ -26,9 +28,12 @@ internal sealed class ChartResolver(
     /// <see cref="HelmExecutionOptions.ArchiveLimits"/>, falling back to
     /// <see cref="HelmChartArchiveLimits.Default"/> so untrusted archives are always bounded.
     /// </summary>
-    public async Task<HelmChart> LoadAsync(string chartPath, CancellationToken cancellationToken)
+    public async Task<HelmChart> LoadAsync(
+        string chartPath, CancellationToken cancellationToken, RenderAttempt? attempt = null)
     {
+        attempt?.Enter(RenderStep.Options);
         var options = await contexts.GetOptionsAsync(cancellationToken);
+        attempt?.Enter(RenderStep.Load);
         return await HelmChartLoader.LoadAsync(chartPath, options.ArchiveLimits, cancellationToken);
     }
 
