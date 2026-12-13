@@ -1,4 +1,5 @@
 using System.Globalization;
+using YamlDotNet.Core;
 
 namespace HelmSharp.Chart;
 
@@ -42,7 +43,36 @@ public static class HelmValues
         return BuildFromOverrides(chart, overrides);
     }
 
-    internal static async Task<Dictionary<string, object?>> BuildOverridesAsync(
+    /// <summary>
+    /// Builds effective chart values from a snapshot of the supplied options.
+    /// Pass empty options to use chart defaults. Only file reads observe cancellation.
+    /// </summary>
+    /// <param name="chart">Root chart to coalesce.</param>
+    /// <param name="options">Ordered file, inline YAML and path override inputs.</param>
+    /// <param name="cancellationToken">Cancels values file reads.</param>
+    /// <returns>A new values map suitable for rendering.</returns>
+    /// <exception cref="ArgumentException">An override key is invalid or its value is null.</exception>
+    public static async Task<Dictionary<string, object?>> BuildAsync(
+        HelmChart chart,
+        HelmValuesOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var snapshot = options.Snapshot();
+        var overrides = await CollectOverridesAsync(snapshot.ValuesFiles, snapshot, cancellationToken, redactErrors: true);
+        try
+        {
+            return BuildFromOverrides(chart, overrides);
+        }
+        catch (YamlException)
+        {
+            throw new YamlException("Invalid YAML in chart defaults.");
+        }
+    }
+
+    internal static Task<Dictionary<string, object?>> BuildOverridesAsync(
         IEnumerable<string>? valuesFiles,
         string? valuesContent,
         Dictionary<string, string>? setValues,
@@ -50,45 +80,96 @@ public static class HelmValues
         Dictionary<string, string>? setStringValues,
         Dictionary<string, string>? setJsonValues,
         CancellationToken cancellationToken)
+        // Legacy callers keep their lazy file enumeration, path handling and diagnostics.
+        => CollectOverridesAsync(valuesFiles, new HelmValuesOptions
+        {
+            ValuesContent = valuesContent,
+            SetValues = setValues,
+            SetFileValues = setFileValues,
+            SetStringValues = setStringValues,
+            SetJsonValues = setJsonValues
+        }, cancellationToken, redactErrors: false);
+
+    private static async Task<Dictionary<string, object?>> CollectOverridesAsync(
+        IEnumerable<string>? valuesFiles,
+        HelmValuesOptions inputs,
+        CancellationToken cancellationToken,
+        bool redactErrors)
     {
         var overrides = new Dictionary<string, object?>(StringComparer.Ordinal);
 
         // Stage: collect user overrides in Helm precedence order. Values files are
         // merged deeply; the --set family writes through dotted paths, and each
         // family below overwrites the previous one on key collisions.
-        // Multiple values files (equivalent to helm -f / --values, applied in order)
-        foreach (var filePath in valuesFiles ?? [])
+        if (!string.IsNullOrWhiteSpace(inputs.ValuesFile))
+            await MergeFileAsync(inputs.ValuesFile, nameof(inputs.ValuesFile));
+
+        var position = 0;
+        foreach (var path in valuesFiles ?? [])
         {
-            if (!string.IsNullOrWhiteSpace(filePath))
-            {
-                var fileContent = await File.ReadAllTextAsync(filePath, cancellationToken);
-                MergeInto(overrides, HelmYaml.DeserializeDictionary(fileContent));
-            }
+            if (!string.IsNullOrWhiteSpace(path) && path != inputs.ValuesFile)
+                await MergeFileAsync(path, redactErrors ? $"{nameof(inputs.ValuesFiles)}[{position}]" : null);
+            position++;
         }
 
-        // Inline values content (equivalent to helm --values with stdin or direct YAML)
-        if (!string.IsNullOrWhiteSpace(valuesContent))
-        {
-            MergeInto(overrides, HelmYaml.DeserializeDictionary(valuesContent));
-        }
+        if (!string.IsNullOrWhiteSpace(inputs.ValuesContent))
+            MergeYaml(inputs.ValuesContent, redactErrors ? nameof(inputs.ValuesContent) : null);
 
         // --set-file: raw file content as string (LOWEST precedence among set flags)
-        foreach (var (key, value) in setFileValues ?? [])
+        foreach (var (key, value) in inputs.SetFileValues ?? [])
             SetPath(overrides, key, value);
 
         // --set-string: force string values (no coercion)
-        foreach (var (key, value) in setStringValues ?? [])
+        foreach (var (key, value) in inputs.SetStringValues ?? [])
             SetPath(overrides, key, value);
 
         // --set: coerce scalar types (higher precedence than set-file and set-string)
-        foreach (var (key, value) in setValues ?? [])
+        foreach (var (key, value) in inputs.SetValues ?? [])
             SetPath(overrides, key, CoerceScalar(value));
 
         // --set-json: parse JSON values (HIGHEST precedence)
-        foreach (var (key, value) in setJsonValues ?? [])
+        foreach (var (key, value) in inputs.SetJsonValues ?? [])
             SetPath(overrides, key, ParseJsonValue(value));
 
         return overrides;
+
+        async Task MergeFileAsync(string path, string? source)
+        {
+            string yaml;
+            try
+            {
+                yaml = await File.ReadAllTextAsync(path, cancellationToken);
+            }
+            catch (Exception error) when (source is not null &&
+                error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                // File exceptions can carry the full path in both Message and FileName.
+                var message = $"Could not read {source}.";
+                throw error switch
+                {
+                    FileNotFoundException => new FileNotFoundException(message),
+                    DirectoryNotFoundException => new DirectoryNotFoundException(message),
+                    UnauthorizedAccessException => new UnauthorizedAccessException(message),
+                    ArgumentException => new ArgumentException(message, source),
+                    _ => new IOException(message)
+                };
+            }
+
+            MergeYaml(yaml, source);
+        }
+
+        void MergeYaml(string yaml, string? source)
+        {
+            try
+            {
+                MergeInto(overrides, HelmYaml.DeserializeDictionary(yaml));
+            }
+            catch (YamlException) when (source is not null)
+            {
+                // Do not retain parser excerpts in the message or an inner exception.
+                throw new YamlException($"Invalid YAML in {source}.");
+            }
+        }
     }
 
     // Runs the full coalesce pipeline on a prebuilt override map (stage list in
