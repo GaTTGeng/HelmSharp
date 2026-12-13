@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using HelmSharp.Chart;
 using HelmSharp.Engine;
 using HelmSharp.Kube;
@@ -48,7 +47,7 @@ public class HelmClient : IHelmClient,
     private readonly ChartInspectionOperation _inspection;
     private readonly ChartDistributionOperation _distribution;
     private readonly DependencyOperation _dependencies;
-    private readonly Func<HelmRepositoryOptions?, HelmChartRepository> _createChartRepository;
+    private readonly RepositoryOperation _repositories;
 
     /// <summary>
     /// Creates a client using default Kubernetes and chart-repository factories.
@@ -85,7 +84,7 @@ public class HelmClient : IHelmClient,
         _inspection = new ChartInspectionOperation(_contexts, _charts);
         _dependencies = new DependencyOperation(_contexts, _charts, createChartRepository);
         _distribution = new ChartDistributionOperation(_contexts, createChartRepository, _dependencies.UpdateAsync);
-        _createChartRepository = createChartRepository;
+        _repositories = new RepositoryOperation(_contexts, () => createChartRepository(null));
     }
 
     /// <summary>Reports the HelmSharp product version (no cluster access).</summary>
@@ -2057,52 +2056,34 @@ public class HelmClient : IHelmClient,
     /// Adds or updates a named chart repository (like <c>helm repo add</c>). Credentials are
     /// optional and stored with the repository configuration.
     /// </summary>
-    public async Task<CommandResult> RepoAddAsync(
+    public Task<CommandResult> RepoAddAsync(
         string name,
         string url,
         string? username = null,
         string? password = null,
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        await repo.AddRepositoryAsync(name, url, username, password, cancellationToken);
-        return Ok($"Repository \"{name}\" added with URL: {url}");
-    }
+        => _repositories.AddAsync(name, url, username, password, cancellationToken);
 
     /// <summary>Removes a named chart repository (like <c>helm repo remove</c>).</summary>
-    public async Task<CommandResult> RepoRemoveAsync(
+    public Task<CommandResult> RepoRemoveAsync(
         string name,
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        await repo.RemoveRepositoryAsync(name, cancellationToken);
-        return Ok($"Repository \"{name}\" removed.");
-    }
+        => _repositories.RemoveAsync(name, cancellationToken);
 
     /// <summary>Lists configured chart repositories as JSON (like <c>helm repo list</c>).</summary>
-    public async Task<CommandResult> RepoListAsync(
+    public Task<CommandResult> RepoListAsync(
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        var repos = await repo.ListRepositoriesAsync(cancellationToken);
-        return Ok(JsonSerializer.Serialize(repos, JsonDefaults));
-    }
+        => _repositories.ListAsync(cancellationToken);
 
     /// <summary>
     /// Searches chart repositories for a keyword (like <c>helm search repo</c>), optionally
     /// limited to a single repository URL. Results are returned as JSON.
     /// </summary>
-    public async Task<CommandResult> SearchRepoAsync(
+    public Task<CommandResult> SearchRepoAsync(
         string keyword,
         string? repoUrl = null,
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        var results = repoUrl is null
-            ? await repo.SearchRepoAsync(keyword, cancellationToken)
-            : await repo.SearchRepoAsync(repoUrl, keyword, cancellationToken: cancellationToken);
-        return Ok(JsonSerializer.Serialize(results, JsonDefaults));
-    }
+        => _repositories.SearchAsync(keyword, repoUrl, cancellationToken);
 
     /// <summary>
     /// Stores registry credentials for a normalized host (like <c>helm registry login</c>) in the configured
@@ -2174,74 +2155,36 @@ public class HelmClient : IHelmClient,
         => _inspection.ShowCrdsAsync(chartPath, cancellationToken);
 
     /// <summary>Generates a repository index for <paramref name="dirPath"/> (like <c>helm repo index</c>).</summary>
-    public async Task<CommandResult> RepoIndexAsync(
+    public Task<CommandResult> RepoIndexAsync(
         string dirPath,
         string? url = null,
         CancellationToken cancellationToken = default)
-        => await RepoIndexAsync(
-            new HelmRepoIndexRequest { DirectoryPath = dirPath, Url = url },
-            cancellationToken);
+        => _repositories.IndexAsync(dirPath, url, cancellationToken);
 
     /// <summary>
     /// Generates a repository index and optionally merges an existing index at
     /// <paramref name="mergeIndexPath"/>.
     /// </summary>
-    public async Task<CommandResult> RepoIndexAsync(
+    public Task<CommandResult> RepoIndexAsync(
         string dirPath,
         string? url,
         CancellationToken cancellationToken,
         string? mergeIndexPath)
-        => await RepoIndexAsync(
-            new HelmRepoIndexRequest
-            {
-                DirectoryPath = dirPath,
-                Url = url,
-                MergeIndexPath = mergeIndexPath
-            },
-            cancellationToken);
+        => _repositories.IndexAsync(dirPath, url, cancellationToken, mergeIndexPath);
 
     /// <inheritdoc />
-    public async Task<CommandResult> RepoIndexAsync(
+    public Task<CommandResult> RepoIndexAsync(
         HelmRepoIndexRequest request,
         CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        var options = await _contexts.GetOptionsAsync(cancellationToken);
-        var effectiveRequest = new HelmRepoIndexRequest
-        {
-            DirectoryPath = request.DirectoryPath,
-            Url = request.Url,
-            MergeIndexPath = request.MergeIndexPath,
-            OutputPath = request.OutputPath,
-            FailOnInvalidPackage = request.FailOnInvalidPackage,
-            ArchiveLimits = request.ArchiveLimits ?? options.ArchiveLimits,
-        };
-        var indexPath = await HelmRepoIndexer.GenerateIndexAsync(effectiveRequest, cancellationToken);
-        return Ok($"Index generated at: {indexPath}");
-    }
+        => _repositories.IndexAsync(request, cancellationToken);
 
     /// <summary>
     /// Refreshes cached indexes for every configured repository (like <c>helm repo update</c>).
     /// Per-repository failures are reported but do not fail the command.
     /// </summary>
-    public async Task<CommandResult> RepoUpdateAsync(
+    public Task<CommandResult> RepoUpdateAsync(
         CancellationToken cancellationToken = default)
-    {
-        using var repo = _createChartRepository(null);
-        var results = await repo.UpdateConfiguredRepositoriesAsync(cancellationToken);
-        var output = new StringBuilder();
-        foreach (var result in results)
-        {
-            output.AppendLine(result.Succeeded
-                ? $"Successfully updated: {result.Name}"
-                : $"Failed to update {result.Name}: {result.Error}");
-        }
-
-        var updated = results.Count(result => result.Succeeded);
-        var failed = results.Count - updated;
-        output.AppendLine($"Update complete. {updated} updated, {failed} failed.");
-        return Ok(output.ToString());
-    }
+        => _repositories.UpdateAsync(cancellationToken);
 
     /// <summary>
     /// Searches Artifact Hub for charts (like <c>helm search hub</c>), returning up to 20
