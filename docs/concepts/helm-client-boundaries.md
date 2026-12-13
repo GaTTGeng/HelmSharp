@@ -72,6 +72,12 @@ List filters exact labels before applying a positive limit. History keeps store 
 
 Install/upgrade and these operations share `ValuesFileOrder` for the single file followed by the file list. Only exact matches of the single path are removed from that list. Diff and install/upgrade also share the pure render-state rule in `ReleaseHistoryPolicy`. Renderers, output buffers and history remain local to each call.
 
+### Chart inspection and authoring in [#280](https://github.com/GaTTGeng/HelmSharp/issues/280)
+
+`ChartInspectionOperation` owns lint and the six show commands. It receives only the options factory and chart resolver. Show manifest resolves remote references and the requested version, then loads with a fresh options read. The other commands load the supplied path directly. Lint reports load errors, including cancellation, as a failed command. Show propagates exceptions. Rendering identities remain `lint-test`, `show` and `show-all` in namespace `default`.
+
+`ChartAuthoringOperation` formats the creation result without reading options or opening a session. The existing `HelmChartCreator` owns the files. It rejects a nonempty target before checking a starter, creates the target before copying, and can leave directories behind after an error or cancellation. Starter substitution changes file contents, not relative paths. Neither operation has access to a release store.
+
 ## Observable behavior and regression evidence
 
 The names below identify tests or test classes in `tests/HelmSharp.Tests` unless otherwise noted. They are representative checks, not a claim that every failure boundary is covered.
