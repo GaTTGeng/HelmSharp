@@ -12,8 +12,10 @@ internal static class HelmHelperCases
     [
         new("fromJsonArray", "direct", "`[1,{\"name\":\"blue\",\"ports\":[80,443]},false,null]`"),
         new("fromJsonArray", "pipeline", PipelineInput: "`[\"one\",2.5,true]`"),
-        new("fromJsonArray", "empty", "`[]`"),
-        new("fromJsonArray", "null", "`null`"),
+        new("fromJsonArray", "empty", "`[]`",
+            Observe: "list $result (deepEqual $result (list)) (deepEqual (list) $result)"),
+        new("fromJsonArray", "null", "`null`",
+            Observe: "list $result (deepCopy $result) (deepEqual $result (list)) (deepEqual $result (mustDeepCopy $result))"),
         new("fromJsonArray", "null-kind", PipelineInput: "`null`", PipelineOutput: "kindOf"),
         new("fromJsonArray", "number", "`42`"),
         new("fromJsonArray", "object", PipelineInput: "`{\"name\":\"blue\"}`"),
@@ -29,7 +31,8 @@ internal static class HelmHelperCases
 
         new("fromYamlArray", "direct", "\"- name: blue\\n  ports: [80, 443]\\n- null\""),
         new("fromYamlArray", "pipeline", PipelineInput: "`[yes, false, 1.25, \"2\", null, [a, b]]`"),
-        new("fromYamlArray", "empty", "`[]`"),
+        new("fromYamlArray", "empty", "`[]`",
+            Observe: "list $result (deepEqual $result (list)) (deepEqual (list) $result)"),
         new("fromYamlArray", "null", PipelineInput: "`null`"),
         new("fromYamlArray", "empty-input", "\"\""),
         new("fromYamlArray", "string", "`hello`"),

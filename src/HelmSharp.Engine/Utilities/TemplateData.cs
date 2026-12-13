@@ -132,7 +132,7 @@ internal static class TemplateData
     }
 
     [JsonConverter(typeof(NilSliceConverter))]
-    private sealed class NilSlice : Slice { }
+    internal sealed class NilSlice : Slice { }
 
     private sealed class NilSliceConverter : JsonConverter<NilSlice>
     {

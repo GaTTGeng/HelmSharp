@@ -134,6 +134,21 @@ internal static class CollectionsHelpers
     /// </summary>
     public static object? DeepCopy(object? value)
     {
+        // Preserve the decoded containers' exact-key lookup, nil-slice identity
+        // and template formatting, including inside ordinary lists and maps.
+        if (value is TemplateData.Map map)
+        {
+            var copy = new TemplateData.Map();
+            foreach (var pair in map) copy[pair.Key] = DeepCopy(pair.Value);
+            return copy;
+        }
+        if (value is TemplateData.Slice slice)
+        {
+            var copy = slice is TemplateData.NilSlice ? new TemplateData.NilSlice() : new TemplateData.Slice();
+            copy.AddRange(slice.Select(DeepCopy));
+            return copy;
+        }
+
         return value switch
         {
             Dictionary<string, object?> dict => dict.ToDictionary(
