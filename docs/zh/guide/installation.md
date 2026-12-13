@@ -43,6 +43,6 @@ dotnet add package HelmSharp.Engine --version 2.1.0
 | `HelmSharp.Release` | 需要脱离 `HelmClient` 单独使用 release 模型或存储。 |
 | `HelmSharp.Storage` | 要实现自定义 `IHelmReleaseStore`。 |
 | `HelmSharp.PostRenderer` | 要实现确定性的清单转换。 |
-| `HelmSharp.Registry` | 要接入试验性的 OCI registry 客户端。 |
+| `HelmSharp.Registry` | 要用 [OCI 客户端](../packages/registry.md)拉取或推送 Chart，或列举标签。 |
 
-这些契约和当前限制请看对应的[包参考](../packages/action.md)。
+按照 [2.x 版本与兼容性策略](../../versioning.md)（英文），稳定版包的公共成员默认视为稳定，包括底层 API。实验性 API 必须明确标注，并要求使用者主动启用。支持范围与限制见 [Helm 兼容性指南](../helm-compatibility.md)。

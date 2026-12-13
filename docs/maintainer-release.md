@@ -26,7 +26,11 @@ For Actions hardening, prefer allowing only GitHub-owned and verified Marketplac
 
 ## Compatibility review
 
-Before release, assess public API, behavior, Helm parity, and persisted-format changes against the [versioning policy](versioning.md). Check deprecation windows and release-record interoperability, and describe observable changes, security exceptions, and migrations in the changelog and release notes.
+Complete this checklist before tagging a release or publishing manually:
+
+- [ ] Compare the public API with the previous stable packages. Check source and binary compatibility for callers and implementers, including new overloads and interface members. Verify experimental opt-ins and deprecation windows against the [2.x versioning policy](versioning.md).
+- [ ] Review changes to defaults, errors, side effects and Helm compatibility. Record the Helm version and cases tested for parity changes. For persisted release changes, test old and new readers against both formats and document any downgrade limits.
+- [ ] Confirm that the proposed patch, minor or major version fits the policy. Record every observable behavior change in the [changelog](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md) and release notes, even when signatures stay the same. Explain what changed, who is affected, how to migrate and whether a security exception applies.
 
 ## Release a version
 
