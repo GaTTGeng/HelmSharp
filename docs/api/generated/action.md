@@ -888,7 +888,7 @@ Constructs a diagnostic from a stable code and validated context. Unknown identi
 public string Category { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L85`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L85)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L87`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L87)
 
 Broad error or notification category.
 
@@ -896,7 +896,7 @@ Broad error or notification category.
 public string Code { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L79`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L79)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L81`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L81)
 
 Stable, case-sensitive code. Branch on this rather than the message.
 
@@ -904,7 +904,7 @@ Stable, case-sensitive code. Branch on this rather than the message.
 public string? Field { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L100`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L100)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L102`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L102)
 
 Allowlisted request field identifier, if known.
 
@@ -912,7 +912,7 @@ Allowlisted request field identifier, if known.
 public int? HttpStatus { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L97`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L97)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L99`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L99)
 
 HTTP status without response data, if known.
 
@@ -920,7 +920,7 @@ HTTP status without response data, if known.
 public string Message { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L88`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L88)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L90`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L90)
 
 Safe display text supplied by the catalog, never copied from an exception.
 
@@ -928,7 +928,7 @@ Safe display text supplied by the catalog, never copied from an exception.
 public string Operation { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L76`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L76)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L78`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L78)
 
 Known operation name, not a command line.
 
@@ -936,7 +936,7 @@ Known operation name, not a command line.
 public HelmOperationPhase Phase { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L91`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L91)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L93`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L93)
 
 Phase of the operation, when known.
 
@@ -944,7 +944,7 @@ Phase of the operation, when known.
 public int? Revision { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L94`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L94)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L96`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L96)
 
 Resolved positive revision, if known.
 
@@ -952,7 +952,7 @@ Resolved positive revision, if known.
 public HelmDiagnosticSeverity Severity { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L82`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L82)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L84`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L84)
 
 Severity assigned by the catalog.
 
@@ -2280,6 +2280,366 @@ Source: [`src/HelmSharp.Action/HelmOperationEvidence.cs#L26`](https://github.com
 
 Recovery could not be confirmed.
 
+## `HelmReleaseHooks`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L143`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L143) |
+
+```csharp
+public sealed class HelmReleaseHooks : HelmReleaseIdentity
+```
+
+Hook snapshots from one revision, including hooks decoded from legacy manifests.
+
+### Properties
+
+```csharp
+public IReadOnlyList<HelmStoredHook> Hooks { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L152`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L152)
+
+Hooks in stored order, or an empty list.
+
+## `HelmReleaseIdentity`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L6`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L6) |
+
+```csharp
+public abstract class HelmReleaseIdentity
+```
+
+The stored identity of a release revision, not a request's latest-revision sentinel.
+
+### Properties
+
+```csharp
+public string Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L16`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L16)
+
+Stored release name.
+
+```csharp
+public string Namespace { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L18`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L18)
+
+Namespace of this release.
+
+```csharp
+public int Revision { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L20`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L20)
+
+Selected revision number.
+
+## `HelmReleaseInspection`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseInspection.cs#L17`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L17) |
+
+```csharp
+public sealed class HelmReleaseInspection
+```
+
+Reads stored release data through the built-in read-only session. Each call opens one reader with the current provider options and returns a snapshot, never command text.
+
+**Remarks:** Authorize access to the selected release and payload before returning it to a caller. These reads never write to the cluster. Caller cancellation throws rather than returning a result.
+
+### Constructors
+
+```csharp
+public HelmReleaseInspection(IHelmOptionsProvider optionsProvider)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L24`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L24)
+
+Uses the built-in client's Kubernetes configuration and release store.
+
+**Parameters:**
+
+- `optionsProvider`: Application-owned options resolved separately for each read.
+
+### Methods
+
+```csharp
+public Task<HelmOperationResult<HelmReleaseSnapshot>> GetAllResultAsync(string releaseName, string? @namespace = null, int revision = 0, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L123`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L123)
+
+Reads metadata, manifest and user values together. Zero selects the latest stored revision.
+
+```csharp
+public Task<HelmOperationResult<HelmReleaseHooks>> GetHooksResultAsync(string releaseName, string? @namespace = null, int revision = 0, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L116`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L116)
+
+Inspects hooks without running them. Zero selects the latest stored revision.
+
+```csharp
+public Task<HelmOperationResult<HelmStoredManifest>> GetManifestResultAsync(string releaseName, string? @namespace = null, int revision = 0, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L102`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L102)
+
+Reads the original manifest at a revision, or the latest stored revision for zero.
+
+```csharp
+public Task<HelmOperationResult<HelmStoredNotes>> GetNotesResultAsync(string releaseName, string? @namespace = null, int revision = 0, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L109`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L109)
+
+Reads optional notes at a revision, or the latest stored revision for zero.
+
+```csharp
+public Task<HelmOperationResult<HelmReleaseValues>> GetValuesResultAsync(string releaseName, string? @namespace = null, bool allValues = false, int revision = 0, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L85`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L85)
+
+Reads user or computed values. Reconstruction for older records returns a warning.
+
+**Parameters:**
+
+- `releaseName`: Release to inspect.
+- `namespace`: Namespace to read, or null for the configured default.
+- `allValues`: Include chart defaults instead of returning user values alone.
+- `revision`: Stored revision, or zero for the highest stored revision.
+- `cancellationToken`: Cancels the read.
+
+```csharp
+public Task<HelmOperationResult<IReadOnlyList<HelmRevisionSummary>>> HistoryResultAsync(string releaseName, string? @namespace = null, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L66`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L66)
+
+Returns ordered history including failed, superseded and uninstalled revisions.
+
+```csharp
+public Task<HelmOperationResult<IReadOnlyList<HelmReleaseSummary>>> ListReleasesResultAsync(string? @namespace = null, bool allNamespaces = false, string? selector = null, int? limit = null, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L44`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L44)
+
+Lists deployed releases in store order. No matches is a successful empty list.
+
+**Parameters:**
+
+- `namespace`: Namespace to read, or null for the configured default.
+- `allNamespaces`: Explicitly request an all-namespace read instead.
+- `selector`: Comma-separated exact key=value terms.
+- `limit`: A positive limit applies after filtering. Otherwise all matches are returned.
+- `cancellationToken`: Cancels the read.
+
+```csharp
+public Task<HelmOperationResult<HelmReleaseStatus>> StatusResultAsync(string releaseName, string? @namespace = null, int revision = 0, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseInspection.cs#L73`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseInspection.cs#L73)
+
+Reads status and optional notes. Zero selects the highest stored revision, regardless of status.
+
+## `HelmReleaseSnapshot`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L156`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L156) |
+
+```csharp
+public sealed class HelmReleaseSnapshot : HelmReleaseSummary
+```
+
+The metadata, manifest and user values of one stored revision, read together.
+
+### Properties
+
+```csharp
+public string Manifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L165`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L165)
+
+Original manifest text, which may contain sensitive resource data.
+
+```csharp
+public string ValuesYaml { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L167`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L167)
+
+User-supplied values, not the computed snapshot.
+
+## `HelmReleaseStatus`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L66`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L66) |
+
+```csharp
+public sealed class HelmReleaseStatus : HelmRevisionSummary
+```
+
+Status and optional notes from one stored revision.
+
+### Properties
+
+```csharp
+public string? Notes { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L72`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L72)
+
+Rendered notes, or null if absent or blank.
+
+## `HelmReleaseSummary`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L24`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L24) |
+
+```csharp
+public class HelmReleaseSummary : HelmReleaseIdentity
+```
+
+Release metadata without chart contents, manifests, values, labels or notes.
+
+### Properties
+
+```csharp
+public string? AppVersion { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L42`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L42)
+
+Application version when specified by the chart.
+
+```csharp
+public string ChartName { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L38`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L38)
+
+Chart name from the stored snapshot.
+
+```csharp
+public string ChartVersion { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L40`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L40)
+
+Chart version, separate from the chart name.
+
+```csharp
+public string Status { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L36`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L36)
+
+Stored lifecycle status, not the success of the read.
+
+```csharp
+public DateTimeOffset UpdatedAt { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L44`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L44)
+
+Timestamp of this revision.
+
+## `HelmReleaseValues`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L76`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L76) |
+
+```csharp
+public sealed class HelmReleaseValues : HelmReleaseIdentity
+```
+
+Release values in YAML form. Authorize access before returning this payload.
+
+### Properties
+
+```csharp
+public bool Computed { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L87`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L87)
+
+True for computed values, including reconstructed values from older records.
+
+```csharp
+public string Yaml { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L85`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L85)
+
+User-supplied values or computed values including chart defaults.
+
+## `HelmRevisionSummary`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L48`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L48) |
+
+```csharp
+public class HelmRevisionSummary : HelmReleaseSummary
+```
+
+A stored history entry, including failed or uninstalled revisions.
+
+### Properties
+
+```csharp
+public DateTimeOffset? DeletedAt { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L60`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L60)
+
+Uninstall time, when recorded.
+
+```csharp
+public string? Description { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L62`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L62)
+
+Stored operation description. This may contain sensitive text.
+
+```csharp
+public DateTimeOffset? FirstDeployedAt { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L58`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L58)
+
+First deployment time, when recorded.
+
 ## `HelmRollbackRequest`
 
 | Field | Value |
@@ -2573,6 +2933,134 @@ Unknown = 0
 Source: [`src/HelmSharp.Action/HelmOperationEvidence.cs#L68`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmOperationEvidence.cs#L68)
 
 The step's effect could not be confirmed.
+
+## `HelmStoredHook`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L110`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L110) |
+
+```csharp
+public sealed class HelmStoredHook
+```
+
+Hook metadata and manifest, without executing the hook or fetching logs.
+
+### Properties
+
+```csharp
+public IReadOnlyList<HelmHookDeletePolicy> DeletePolicies { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L133`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L133)
+
+Recognized deletion policies in stored order.
+
+```csharp
+public IReadOnlyList<HelmHookEvent> Events { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L129`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L129)
+
+Recognized hook events in stored order.
+
+```csharp
+public DateTimeOffset? LastRunCompletedAt { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L139`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L139)
+
+Last recorded completion time, if available.
+
+```csharp
+public string? LastRunPhase { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L135`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L135)
+
+Last recorded run phase, if available.
+
+```csharp
+public DateTimeOffset? LastRunStartedAt { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L137`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L137)
+
+Last recorded start time, if available.
+
+```csharp
+public string Manifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L127`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L127)
+
+Hook manifest, which may contain sensitive resource data.
+
+```csharp
+public string Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L125`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L125)
+
+Resource name.
+
+```csharp
+public int Weight { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L131`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L131)
+
+Hook execution weight.
+
+## `HelmStoredManifest`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L91`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L91) |
+
+```csharp
+public sealed class HelmStoredManifest : HelmReleaseIdentity
+```
+
+The stored manifest without re-rendering or hook extraction.
+
+### Properties
+
+```csharp
+public string Manifest { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L96`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L96)
+
+Original manifest text. May include sensitive resource data.
+
+## `HelmStoredNotes`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L100`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L100) |
+
+```csharp
+public sealed class HelmStoredNotes : HelmReleaseIdentity
+```
+
+The notes for one release revision.
+
+### Properties
+
+```csharp
+public string? Notes { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmReleaseSnapshots.cs#L106`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmReleaseSnapshots.cs#L106)
+
+Rendered notes, or null instead of the command's placeholder.
 
 ## `HelmTemplateRequest`
 

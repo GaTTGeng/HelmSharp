@@ -31,36 +31,35 @@ internal sealed class ReleaseInspector(
         using var reader = await openReader(options, cancellationToken);
         var releases = await reader.ListAsync(@namespace ?? options.DefaultNamespace, allNamespaces, cancellationToken);
 
-        // Filter by label selector
-        if (!string.IsNullOrWhiteSpace(selector))
-        {
-            if (!TryParseExactLabelSelector(selector, out var selectorParts))
-            {
-                return Fail(
-                    $"unsupported label selector: {selector}. Only comma-separated exact key=value matches are supported.");
-            }
+        if (!TryParseExactLabelSelector(selector, out var terms))
+            return Fail(
+                $"unsupported label selector: {selector}. Only comma-separated exact key=value matches are supported.");
 
-            releases = releases.Where(r =>
-            {
-                if (r.Labels is null) return false;
-                return selectorParts.All(kv => r.Labels.TryGetValue(kv.Key, out var v) && v == kv.Value);
-            }).ToList();
+        return Ok(FormatJson(FilterReleases(releases, terms, limit)));
+    }
+
+    internal static IReadOnlyList<HelmReleaseRecord> FilterReleases(
+        IReadOnlyList<HelmReleaseRecord> releases, IReadOnlyDictionary<string, string> terms, int? limit)
+    {
+        if (terms.Count > 0)
+        {
+            releases = releases.Where(r => r.Labels is not null &&
+                terms.All(kv => r.Labels.TryGetValue(kv.Key, out var value) && value == kv.Value)).ToList();
         }
 
-        // Apply limit
-        if (limit is > 0)
-            releases = releases.Take(limit.Value).ToList();
-
-        return Ok(FormatJson(releases));
+        return limit is > 0 ? releases.Take(limit.Value).ToList() : releases;
     }
 
     // Helm list selectors support set-based operators (!=, in, !key). Only exact
     // equality terms are accepted so filtering stays deterministic in the managed store.
-    private static bool TryParseExactLabelSelector(
-        string selector,
+    internal static bool TryParseExactLabelSelector(
+        string? selector,
         out Dictionary<string, string> result)
     {
         result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(selector))
+            return true;
+
         foreach (var part in selector.Split(',', StringSplitOptions.RemoveEmptyEntries))
         {
             var trimmed = part.Trim();
@@ -135,15 +134,18 @@ internal sealed class ReleaseInspector(
         if (history.Count == 0)
             return Fail(ReleaseNotFound(releaseName));
 
-        // Inspection includes failed and uninstalled revisions, not just deployed ones.
-        var record = revision == 0
-            ? history.MaxBy(candidate => candidate.Revision)
-            : history.FirstOrDefault(candidate => candidate.Revision == revision);
+        var record = SelectRevision(history, revision);
 
         return record is null
             ? Fail($"release: revision {revision} not found: {releaseName}")
             : Ok(format(record, ns));
     }
+
+    // Inspection includes failed and uninstalled revisions, not just deployed ones.
+    internal static HelmReleaseRecord? SelectRevision(IReadOnlyList<HelmReleaseRecord> history, int revision)
+        => revision == 0
+            ? history.MaxBy(candidate => candidate.Revision)
+            : history.FirstOrDefault(candidate => candidate.Revision == revision);
 
     private static string FormatStatus(HelmReleaseRecord record)
     {
@@ -168,14 +170,19 @@ internal sealed class ReleaseInspector(
     /// computed snapshot are recomputed on demand.
     /// </summary>
     internal static string GetStoredValuesYaml(HelmReleaseRecord record, bool allValues)
+        => GetStoredValuesYaml(record, allValues, out _);
+
+    internal static string GetStoredValuesYaml(HelmReleaseRecord record, bool allValues, out bool reconstructed)
     {
         ArgumentNullException.ThrowIfNull(record);
+        reconstructed = false;
         if (!allValues)
             return record.ValuesYaml;
 
         if (!string.IsNullOrWhiteSpace(record.ComputedValuesYaml))
             return record.ComputedValuesYaml;
 
+        reconstructed = true;
         var values = HelmYaml.DeserializeDictionary(record.ChartValuesYaml);
         HelmValues.MergeInto(values, HelmYaml.DeserializeDictionary(record.ValuesYaml));
         return HelmValues.ToYaml(values);
@@ -185,10 +192,11 @@ internal sealed class ReleaseInspector(
     internal static string GetStoredNotes(HelmReleaseRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        return string.IsNullOrWhiteSpace(record.Notes)
-            ? "No notes found for this release."
-            : record.Notes;
+        return OptionalNotes(record) ?? "No notes found for this release.";
     }
+
+    internal static string? OptionalNotes(HelmReleaseRecord record)
+        => string.IsNullOrWhiteSpace(record.Notes) ? null : record.Notes;
 
     private static string FormatHooks(HelmReleaseRecord record, string ns)
     {

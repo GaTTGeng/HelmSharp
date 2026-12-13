@@ -22,6 +22,22 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 检查读取的是已存储 revision，不会重新渲染今天版本的 Chart。revision `0` 选择最新存储记录，包括保留卸载记录。`ListReleasesAsync` 列出已部署 revision，并支持逗号分隔、完全匹配的 `key=value` 标签选择器。
 
+## 类型化发布查询 {#typed-release-inspection}
+
+开发分支新增 `HelmReleaseInspection`，尚未包含在 `2.1.0` 中。使用已有的 `IHelmOptionsProvider` 创建 `new HelmReleaseInspection(optionsProvider)`。它使用内置客户端的配置和只读存储，不会把第三方 `IHelmClient` 自动转换成内置客户端。发布名必须是非空的 Kubernetes 标签值。需要原有命令输出时，继续调用原方法即可。
+
+**状态接口。** 用一次 `StatusResultAsync` 替代 `StatusAsync` 加 JSON 解析。先验证调用方有权查询指定的发布和命名空间，再只返回所需字段。读取成功不代表发布成功：最新修订可能是失败或已卸载状态。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ReleaseInspectionExamples.cs#status{csharp}
+
+**自动化任务。** 用 `GetValuesResultAsync` 替代 `GetValuesRevisionAsync`。指定修订号可固定版本，传零选择最高修订号。旧记录缺少计算值时，会用存储的默认值和用户值重建，查询成功并返回 `release.values_reconstructed` 警告。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ReleaseInspectionExamples.cs#values{csharp}
+
+`ListReleasesResultAsync` 先按标签筛选再应用正数上限；`HistoryResultAsync` 包含失败修订。没有匹配项时列表为空；找不到发布或指定修订时，分别返回 `release.not_found` 或 `release.revision_missing`。存储记录无法解码时返回 `storage.read`。取消请求仍抛出 `OperationCanceledException`。
+
+`GetManifestResultAsync` 不重新渲染。说明缺失时 `GetNotesResultAsync` 的 `Notes` 为 null；没有 hook 时 `GetHooksResultAsync` 返回空集合。`GetAllResultAsync` 在一次读取中获取同一修订的元数据、清单和用户值。结果值可能含敏感信息，不应直接记录整个结果或向未获授权者转发。参见[查询结果类型](../concepts/operation-results.md#发布查询)。
+
 ## 只依赖需要的操作
 
 以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。
