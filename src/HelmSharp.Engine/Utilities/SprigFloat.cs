@@ -214,7 +214,13 @@ internal static class SprigFloat
     private static object Result(double number)
     {
         object result = number;
-        if (number == 0 || Math.Abs(number) is >= 1e-4 and < 1e6 || double.IsNaN(number)) return result;
+        if (SpecialSpelling(number) is { } text) Spellings.Add(result, text);
+        return result;
+    }
+
+    internal static string? SpecialSpelling(double number)
+    {
+        if (number == 0 || Math.Abs(number) is >= 1e-4 and < 1e6 || double.IsNaN(number)) return null;
         var text = number.ToString("R", Invariant);
         if (double.IsInfinity(number)) text = number < 0 ? "-Inf" : "+Inf";
         else if (text.Contains('E')) text = text.Replace('E', 'e');
@@ -227,8 +233,7 @@ internal static class SprigFloat
             var mantissa = digits.Length > 1 ? digits.Insert(1, ".") : digits;
             text = (number < 0 ? "-" : "") + mantissa + "e+" + (length - 1).ToString("D2", Invariant);
         }
-        Spellings.Add(result, text);
-        return result;
+        return text;
     }
 
     // shopspring/decimal v1.4.0 starts with the shortest round-trip decimal for

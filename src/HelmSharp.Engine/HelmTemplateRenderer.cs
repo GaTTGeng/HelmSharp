@@ -1121,11 +1121,19 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         {
             // Parse numeric literals in the receiving helper's domain only. In
             // particular, 010 and "010" are distinct operands for Sprig floats.
-            if (i == 0 && parts.Count > 1 && SprigFloat.IsLiteral(parts[0]) &&
-                SprigFloat.IsHelper(SplitArguments(parts[1]).FirstOrDefault()))
+            if (i == 0 && parts.Count > 1 && SprigFloat.IsLiteral(parts[0]))
             {
-                value = SprigFloat.Literal(parts[0]);
-                continue;
+                var receiver = SplitArguments(parts[1]).FirstOrDefault();
+                if (receiver is "seq" or "toStrings")
+                {
+                    value = SequenceFunctions.Literal(parts[0]);
+                    continue;
+                }
+                if (SprigFloat.IsHelper(receiver))
+                {
+                    value = SprigFloat.Literal(parts[0]);
+                    continue;
+                }
             }
             value = i == 0
                 ? EvaluateExpression(parts[i], context, null, hasPipelineValue: false)
@@ -1357,6 +1365,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                 tokens.Count > (pipelineValue != null ? 2 : 3)
                     ? (int)TypeConverters.ToLong(EvaluateToken(tokens.ElementAtOrDefault(pipelineValue != null ? 2 : 3), context))
                     : null),
+            "seq" or "toStrings" => SequenceFunctions.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
             "until" => TextFunctions.Until(
                 (int)TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "untilStep" => ResolveUntilStep(tokens, context, pipelineValue),
@@ -1755,6 +1764,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "false") return false;
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
+        if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);
         if (SprigFloat.IsHelper(token)) return SprigFloat.Evaluate([token], context, null, null, this);
         if (token == "dict") return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (long.TryParse(token, out var l))
