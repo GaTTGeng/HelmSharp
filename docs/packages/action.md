@@ -52,6 +52,16 @@ Request `IHelmChartCreator` for scaffolding and `IHelmChartDistributionClient` f
 
 If a legacy provider is known to support **every** operation in a contract, bind it explicitly at startup. For example, `HelmChartAdapters.ForInspection(legacy)` exposes inspection alone. The other factories are `ForCreation`, `ForDistribution`, `ForPublication` and `ForDependencies`. They borrow the client and forward calls without probing support. Register only known capabilities and keep the client's original lifetime.
 
+### Repositories, registries and search
+
+Use `IHelmRepositoryClient` to manage repositories, build indexes and search repository data. Searching Artifact Hub is a separate network operation. Check for `IHelmHubSearch` before offering it. Here `null` means the provider does not advertise Hub search; a failed `CommandResult` means the search ran but failed.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#repository-hub{csharp}
+
+Use `IHelmMetadataClient` for version and environment information. `IHelmRegistryClient` manages stored credentials. A successful login does not verify registry access. Neither repository nor registry support guarantees OCI transfers. Check for `IHelmChartDistributionClient` to pull and `IHelmChartPublisher` to push.
+
+For a legacy provider known to implement **every** operation in a contract, use the matching `HelmServiceAdapters` factory: `ForRepositories`, `ForRegistry`, `ForMetadata` or `ForHubSearch`. An adapter borrows the client and exposes only that contract. It does not discover capabilities or change the client's type.
+
 ## Important lifecycle constraints
 
 Use dry run for review. Install, upgrade, rollback, and retained uninstalls leave Secret-backed lifecycle evidence for later inspection; a default uninstall purges its history. Successful upgrades and rollbacks supersede the prior deployed revision. Once a lifecycle record has been constructed and persistence handling is active, a failure retains a failed revision; validation, chart loading or rendering, client/history initialization, and namespace-creation failures can occur earlier and leave no revision. Unsupported options fail before cluster mutation rather than being silently ignored.

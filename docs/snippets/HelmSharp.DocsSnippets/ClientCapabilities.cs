@@ -51,4 +51,19 @@ public static class ClientCapabilities
         return await charts.ShowChartAsync(chartPath, cancellationToken);
     }
     // #endregion chart-dependencies
+
+    // #region repository-hub
+    public static Task<CommandResult> BuildIndexAsync(
+        IHelmRepositoryClient repositories, string directory, CancellationToken cancellationToken = default)
+        => repositories.RepoIndexAsync(directory, cancellationToken: cancellationToken);
+
+    public static async Task<CommandResult?> TrySearchHubAsync(
+        IHelmClient client, string keyword, CancellationToken cancellationToken = default)
+    {
+        if (client is not IHelmHubSearch hub)
+            return null;
+
+        return await hub.SearchHubAsync(keyword, cancellationToken);
+    }
+    // #endregion repository-hub
 }

@@ -1,12 +1,12 @@
 # ADR: Discover Helm client capabilities before calling them
 
-**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** The [rendering, release, chart and dependency interfaces](../packages/action.md#request-only-the-operations-you-use) are implemented on the development branch. The repository, registry, metadata and search interfaces remain proposals. The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
+**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** All 16 [capability interfaces](../packages/action.md#request-only-the-operations-you-use) are implemented on the development branch, not in `2.1.0`. The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
 
 ## Decision
 
 Add independent interfaces to the **`HelmSharp.Action` package and namespace**, alongside the façade, its requests and `CommandResult`. The built-in `HelmClient` implements each contract directly as it is introduced. A renderer or a test double can implement just one. No narrow interface inherits `IHelmClient` or another capability, and `IHelmClient` does not inherit them. Lower-level packages need no reference back to Action.
 
-A capability promises **every** operation in its row. All members of the proposed contracts are abstract, with the same signatures as today, including parameter names, nullability, defaults, cancellation and the asynchronous stream. Do not add throwing defaults. Adding an operation to a published interface could break implementers; use a separate opt-in contract for new optional behavior.
+A capability promises **every** operation in its row. All members of these contracts are abstract, with the same signatures as today, including parameter names, nullability, defaults, cancellation and the asynchronous stream. Do not add throwing defaults. Adding an operation to a published interface could break implementers; use a separate opt-in contract for new optional behavior.
 
 ## One owner per signature
 
@@ -40,14 +40,14 @@ Numbers are one-based lines in the [frozen signature baseline](https://github.co
 
 ### Repositories, registries, metadata and search · [#301](https://github.com/GaTTGeng/HelmSharp/issues/301)
 
-| Proposed owner | Lines | Members |
+| Owner | Lines | Members |
 | --- | --- | --- |
 | `IHelmRepositoryClient` | 26, 30, 29, 27, 28, 31, 35 | `RepoAddAsync`, `RepoRemoveAsync`, `RepoListAsync`, `RepoIndexAsync(HelmRepoIndexRequest)`, `RepoIndexAsync(string)`, `RepoUpdateAsync`, `SearchRepoAsync` |
 | `IHelmRegistryClient` | 24, 25 | `RegistryLoginAsync`, `RegistryLogoutAsync` |
 | `IHelmMetadataClient` | 51, 9 | `VersionAsync`, `EnvAsync` |
 | `IHelmHubSearch` | 34 | `SearchHubAsync` |
 
-Repository search uses repository data; Hub search uses a separate remote service. Registry login manages credentials. Neither login nor repository access implies OCI transfer support. Only advertise publication when the implementation can perform an OCI push, not when it has a stub. A supported operation can still fail because of credentials, authorization, connectivity or invalid inputs. Discovery does not test those conditions.
+Repository search uses repository data; Hub search uses a separate remote service. For a known legacy provider, [bind these capabilities independently with `HelmServiceAdapters`](../packages/action.md#repositories-registries-and-search). Registry login manages credentials. Neither login nor repository access implies OCI transfer support. Only advertise publication when the implementation can perform an OCI push, not when it has a stub. A supported operation can still fail because of credentials, authorization, connectivity or invalid inputs. Discovery does not test those conditions.
 
 ## Discovery and legacy adapters
 
