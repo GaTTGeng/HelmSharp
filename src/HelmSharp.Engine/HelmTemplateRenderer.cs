@@ -196,7 +196,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         var manifests = new List<RenderedManifest>();
         var errors = new List<(string Path, Exception Exception)>();
 
-        var renderRoot = _root with { IntegerLiterals = new() };
+        var renderRoot = _root with { IntegerLiterals = new(), WideIntCasts = new() };
 
         // Stage 2 — main chart: render each manifest-producing template.
         // Partial templates (_*.tpl) and NOTES.txt are helpers/notes and never
@@ -524,6 +524,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             new Dictionary<string, object?>(parentContext.Variables, StringComparer.Ordinal))
         {
             IntegerLiterals = parentContext.IntegerLiterals,
+            WideIntCasts = parentContext.WideIntCasts,
             IsInstall = parentContext.IsInstall,
             IsUpgrade = parentContext.IsUpgrade,
             Revision = parentContext.Revision,
@@ -651,6 +652,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             var notesContext = _root with
             {
                 IntegerLiterals = new(),
+                WideIntCasts = new(),
                 CurrentTemplatePath = path,
                 Variables = new Dictionary<string, object?>(_root.Variables, StringComparer.Ordinal)
             };
@@ -1121,11 +1123,19 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         {
             // Parse numeric literals in the receiving helper's domain only. In
             // particular, 010 and "010" are distinct operands for Sprig floats.
-            if (i == 0 && parts.Count > 1 && SprigFloat.IsLiteral(parts[0]) &&
-                SprigFloat.IsHelper(SplitArguments(parts[1]).FirstOrDefault()))
+            if (i == 0 && parts.Count > 1 && SprigFloat.IsLiteral(parts[0]))
             {
-                value = SprigFloat.Literal(parts[0]);
-                continue;
+                var receiver = SplitArguments(parts[1]).FirstOrDefault();
+                if (receiver is "seq" or "toStrings")
+                {
+                    value = SequenceFunctions.Literal(parts[0]);
+                    continue;
+                }
+                if (SprigFloat.IsHelper(receiver))
+                {
+                    value = SprigFloat.Literal(parts[0]);
+                    continue;
+                }
             }
             value = i == 0
                 ? EvaluateExpression(parts[i], context, null, hasPipelineValue: false)
@@ -1267,7 +1277,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "round" => MathFunctions.Round(ResolveDoubleArg(tokens, context, pipelineValue, 1),
                 tokens.Count > 2 ? (int)TypeConverters.ToLong(EvaluateToken(tokens.ElementAtOrDefault(2), context)) : 0),
             "int64" => SprigInteger.ToInt64(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
-            "int" => SprigInteger.ToInt(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "int" => CastInt(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context), context),
             "float64" => TypeConverters.ToDouble(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
 
             // Date/time functions
@@ -1357,6 +1367,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                 tokens.Count > (pipelineValue != null ? 2 : 3)
                     ? (int)TypeConverters.ToLong(EvaluateToken(tokens.ElementAtOrDefault(pipelineValue != null ? 2 : 3), context))
                     : null),
+            "seq" or "toStrings" => SequenceFunctions.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
             "until" => TextFunctions.Until(
                 (int)TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "untilStep" => ResolveUntilStep(tokens, context, pipelineValue),
@@ -1442,6 +1453,13 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                         ? EvaluateToken(expression, context)
                         : throw new UnsupportedTemplateFeatureException($"Helm template function '{head}' is not supported by the managed renderer.")
         };
+    }
+
+    private static object CastInt(object? operand, TemplateContext context)
+    {
+        var result = SprigInteger.ToInt(operand);
+        if (result is long) context.WideIntCasts.Add(result, null);
+        return result;
     }
 
     private object EvaluateDate(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
@@ -1755,6 +1773,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "false") return false;
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
+        if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);
         if (SprigFloat.IsHelper(token)) return SprigFloat.Evaluate([token], context, null, null, this);
         if (token == "dict") return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         if (long.TryParse(token, out var l))

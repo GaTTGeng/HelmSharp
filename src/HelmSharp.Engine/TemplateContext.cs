@@ -32,6 +32,10 @@ internal sealed record TemplateContext(
     // markers for live literal boxes within this render, never numeric values.
     internal ConditionalWeakTable<object, object?> IntegerLiterals { get; init; } = new();
 
+    // A wide Go int cast uses a boxed long, but is not an int64 conversion or
+    // a literal. Only seq consumes these marks; literal-only checks stay intact.
+    internal ConditionalWeakTable<object, object?> WideIntCasts { get; init; } = new();
+
     /// <summary>True when rendering as an install (<c>.Release.IsInstall</c>); mutually exclusive with <see cref="IsUpgrade"/>.</summary>
     public bool IsInstall { get; init; } = true;
     /// <summary>True when rendering as an upgrade (<c>.Release.IsUpgrade</c>).</summary>

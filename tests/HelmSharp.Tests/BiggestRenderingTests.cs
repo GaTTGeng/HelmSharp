@@ -47,8 +47,8 @@ public class BiggestRenderingTests
         => Assert.Contains(expected, Assert.Throws<InvalidOperationException>(() => Render(expression)).Message);
 
     [Theory]
-    [InlineData("seq")]
-    [InlineData("toStrings")]
+    [InlineData("hello")]
+    [InlineData("trimall")]
     public void Render_UnsupportedNeighborsStillIdentifyTheTemplate(string name)
     {
         var error = Assert.Throws<InvalidOperationException>(() => Render(name + " 1"));
