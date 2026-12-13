@@ -23,6 +23,15 @@ Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds 
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
+### Numeric helpers, semantic versions and Go built-ins
+
+`NumericFunctionCases` checks 34 supported names against Helm CLI v4.2.2. Of 67 cases, 41 match on the observed value or failure, including numeric conversions, direct and piped calls, and `max` without arguments. The remaining 26 **record differences, not parity**:
+
+- 15 calls return different values. For example, adding one to 2⁵³ loses the increment here, `div 5 2` returns 2.5 instead of 2, and `len "雪"` returns 1 instead of 3 UTF-8 bytes. The probes also cover rounding, pipeline order, `and` with strings, and `printf` precision, mixed verbs and diagnostic text.
+- 11 calls fail in Helm but return a value here. These include wrong argument counts, division or remainder by zero, invalid versions and constraints, comparison and indexing errors, and a missing `printf` format. A missing operand for an existing format is different: Helm returns text such as `%!d(MISSING)`.
+
+The `semver` and `semverCompare` cases cover normalization, compound constraints and prereleases in templates. They do not exercise the chart's `kubeVersion` validator.
+
 ### Collections, defaults, reflection and merge
 
 `CollectionFunctionCases` exercises 51 supported names against Helm CLI v4.2.2. Of 74 probes, 64 match on the observed value or failure, including nil and empty inputs, nested writes after copying, in-place `set`/`unset`, and three list type errors. The chart sorts `keys` and `values` before comparison because map order is unspecified.
