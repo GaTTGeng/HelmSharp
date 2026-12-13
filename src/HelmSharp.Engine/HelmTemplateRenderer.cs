@@ -1213,6 +1213,10 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "shuffle" => StringFunctions.Shuffle(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "urlParse" => UrlFunctions.Parse(ResolveUrlArgument(tokens, context, pipelineValue, hasPipelineValue)),
             "urlJoin" => UrlFunctions.Join(ResolveUrlArgument(tokens, context, pipelineValue, hasPipelineValue)),
+            "regexQuoteMeta" or "mustRegexFind" or "mustRegexFindAll" or "mustRegexMatch" or
+            "mustRegexReplaceAll" or "mustRegexSplit" =>
+                StrictRegex.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
+
             // Sprig regex forms are `fn PATTERN INPUT …`: the pattern is the first
             // explicit argument and the subject comes from the pipeline (or the
             // next argument), so the calls below pass the subject before the pattern.

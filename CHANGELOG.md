@@ -15,6 +15,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 ### Added
 
 - Support `add1f`, `addf`, `subf`, `mulf`, `divf`, `maxf` and `minf` in templates. Pipelines supply the last operand, and division by zero stops rendering (#342).
+- Support `regexQuoteMeta`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll` and `mustRegexSplit`. Strict calls report invalid patterns and use the final pipeline argument for the input, replacement or limit. See the [matching limits](docs/template-function-compatibility.md) (#344).
 - Support Sprig’s `biggest` in direct and pipeline calls. It compares signed 64-bit integers without changing the managed `max` helper’s floating-point behavior (#341).
 - Add `fromJsonArray`, `fromYamlArray`, `mustFromJson`, `mustToPrettyJson` and `mustToRawJson` to the managed renderer. The array helpers return a one-item diagnostic list for invalid data; the strict JSON helpers fail rendering on conversion errors (#349).
 - Support `toYamlPretty` in direct and pipeline calls, with two-space list indentation and an empty result on encoding failure. Existing `toYaml` output is unchanged (#351).
