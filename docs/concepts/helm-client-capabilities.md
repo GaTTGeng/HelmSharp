@@ -1,6 +1,6 @@
 # ADR: Discover Helm client capabilities before calling them
 
-**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** The [rendering and release interfaces](../packages/action.md#request-only-the-operations-you-use) are implemented on the development branch. The chart, dependency, repository, registry, metadata and search interfaces remain proposals. The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
+**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** The [rendering, release, chart and dependency interfaces](../packages/action.md#request-only-the-operations-you-use) are implemented on the development branch. The repository, registry, metadata and search interfaces remain proposals. The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
 
 ## Decision
 
@@ -28,7 +28,7 @@ Numbers are one-based lines in the [frozen signature baseline](https://github.co
 
 ### Charts and dependencies · [#300](https://github.com/GaTTGeng/HelmSharp/issues/300)
 
-| Proposed owner | Lines | Members |
+| Owner | Lines | Members |
 | --- | --- | --- |
 | `IHelmChartClient` | 17, 39, 37, 41, 40, 38, 36 | `LintAsync`, `ShowManifestAsync`, `ShowChartAsync`, `ShowValuesAsync`, `ShowReadmeAsync`, `ShowCrdsAsync`, `ShowAllAsync` |
 | `IHelmChartCreator` | 1 | `CreateAsync` |
@@ -36,7 +36,7 @@ Numbers are one-based lines in the [frozen signature baseline](https://github.co
 | `IHelmChartPublisher` | 23 | `PushAsync` |
 | `IHelmDependencyClient` | 2, 3, 4, 5, 6, 7 | `DependencyBuildAsync(HelmDependencyBuildRequest)`, `DependencyBuildAsync(string)`, `DependencyListAsync(HelmDependencyListRequest)`, `DependencyListAsync(string)`, `DependencyUpdateAsync(HelmDependencyUpdateRequest)`, `DependencyUpdateAsync(string)` |
 
-`ShowManifestAsync` inspects a chart. `GetManifestAsync` retrieves a stored release. Packaging may update dependencies internally without requiring its caller to implement or resolve a second interface.
+`ShowManifestAsync` inspects a chart. `GetManifestAsync` retrieves a stored release. Packaging may update dependencies internally without requiring its caller to implement or resolve a second interface. For a known legacy provider, [bind only the supported rows with `HelmChartAdapters`](../packages/action.md#charts-and-dependencies).
 
 ### Repositories, registries, metadata and search · [#301](https://github.com/GaTTGeng/HelmSharp/issues/301)
 

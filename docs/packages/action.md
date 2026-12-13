@@ -26,7 +26,7 @@ Inspection reads stored revisions; it does not re-render today's version of a ch
 
 ## Request only the operations you use
 
-The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements all seven alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.
+The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.
 
 A renderer needs no release history. Pass an `IHelmRenderer` for templates with or without notes. Ask for `IHelmReleaseDiff` separately when comparing a chart with a deployed release: diff reads cluster history.
 
@@ -41,6 +41,16 @@ For a custom provider, check revision status, revision values and rollback with 
 <<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#optional-status{csharp}
 
 Use the same check for `IHelmRevisionValuesReader` and `IHelmRollbackRequestClient`. Do not substitute the latest values or silently drop rollback options. The [capability map](../concepts/helm-client-capabilities.md) lists the exact overloads.
+
+### Charts and dependencies
+
+Use `IHelmDependencyClient` to list, build or update dependencies. For optional linting and inspection, check for `IHelmChartClient` before calling it. In this example, `null` means that the provider does not advertise inspection, not that the chart is missing.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#chart-dependencies{csharp}
+
+Request `IHelmChartCreator` for scaffolding and `IHelmChartDistributionClient` for packaging and pulling. Neither implies that the client can push. Check for `IHelmChartPublisher` separately, even if the client manages registry credentials.
+
+If a legacy provider is known to support **every** operation in a contract, bind it explicitly at startup. For example, `HelmChartAdapters.ForInspection(legacy)` exposes inspection alone. The other factories are `ForCreation`, `ForDistribution`, `ForPublication` and `ForDependencies`. They borrow the client and forward calls without probing support. Register only known capabilities and keep the client's original lifetime.
 
 ## Important lifecycle constraints
 

@@ -24,7 +24,7 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 ## 只依赖需要的操作
 
-以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这七个接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。
+以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。
 
 只渲染模板或附带说明的模板时，传入 `IHelmRenderer` 即可。若要与已部署的 release 对比，请单独使用 `IHelmReleaseDiff`，因为对比需要读取集群中的发布历史。
 
@@ -39,6 +39,16 @@ dotnet add package HelmSharp.Action --version 2.1.0
 <<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#optional-status{csharp}
 
 对 `IHelmRevisionValuesReader` 和 `IHelmRollbackRequestClient` 也应先做同样的判断。不要用最新版本的 values 代替指定版本，也不要静默丢弃回滚选项。各重载的归属见[能力划分表（英文）](../../concepts/helm-client-capabilities.md)。
+
+### Chart 与依赖
+
+使用 `IHelmDependencyClient` 列出、构建或更新依赖。如果检查或查看 Chart 是可选功能，请先判断客户端是否实现了 `IHelmChartClient`。以下示例中的 `null` 表示客户端没有声明这项能力，不代表 Chart 不存在。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#chart-dependencies{csharp}
+
+创建 Chart 骨架使用 `IHelmChartCreator`，打包和拉取使用 `IHelmChartDistributionClient`。这两者都不代表客户端支持推送。即使客户端能管理 registry 凭据，推送前也要单独检查 `IHelmChartPublisher`。
+
+仅当确认旧版客户端支持某个接口的**全部操作**时，才在启动时显式绑定。例如，`HelmChartAdapters.ForInspection(legacy)` 只提供检查和查看功能。其余工厂方法为 `ForCreation`、`ForDistribution`、`ForPublication` 和 `ForDependencies`。适配器只转发调用，不探测能力，也不接管客户端的生命周期。请只注册已确认支持的接口，并保留客户端原有的生命周期。
 
 ## 重要的生命周期约束
 
