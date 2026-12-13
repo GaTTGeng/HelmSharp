@@ -38,7 +38,17 @@ internal static class TypeFunctions
     {
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;
-        if (a.GetType() != b.GetType()) return false;
+        if (a.GetType() != b.GetType())
+        {
+            // Only bridge decoded wrappers to their matching template collection.
+            // A typed nil JSON slice is distinct from an allocated empty slice.
+            if (a is TemplateData.NilSlice || b is TemplateData.NilSlice) return false;
+            if (a is TemplateData.Map or TemplateData.Slice) (a, b) = (b, a);
+            // Look up keys on the decoded side so case differences matter in both orders.
+            if (!(a is Dictionary<string, object?> && b is TemplateData.Map) &&
+                !(a is IList<object?> && b is TemplateData.Slice))
+                return false;
+        }
         if (a is string sa && b is string sb) return sa == sb;
         if (a is UrlByteString ra && b is UrlByteString rb) return ra.Bytes.SequenceEqual(rb.Bytes);
         if (a is bool ba && b is bool bb) return ba == bb;
