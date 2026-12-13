@@ -81,6 +81,17 @@ static async Task<string?> PreviewAsync(
 - Read the `Test` steps in `Evidence.Steps` by zero-based index in weight/name/kind/path order. An ordinary failure lets later tests run. The operation deadline records `TimedOut` and leaves later tests `NotRun`. On failure the steps survive even though `Value` is null. Only a confirmed hook metadata save sets `PersistedRevision`. Caller cancellation still attempts finalization and then throws. Check history and cluster state before retrying.
 - Neither entry point reads pod logs. Requesting `showLogs: true` on the typed method yields a `test.logs_unavailable` warning. The execution log excludes hook names, raw output and exception text. Legacy `TestAsync` keeps its command text and ignores `showLogs` as before.
 
+## Typed chart distribution and dependencies {#typed-distribution}
+
+`HelmDistributionOperations` is on the development branch, not in `2.1.0`. Replace `Async` with `ResultAsync` for the eleven [mapped signatures](../concepts/operation-results.md). Call one surface, not both: a second call repeats the work.
+
+<<< @/snippets/HelmSharp.DocsSnippets/DistributionExample.cs#package{csharp}
+
+- Packaging returns the actual archive path, name and effective version. If `DependencyUpdate` is requested, a failed update stops packaging. The typed method rejects `SkipSchemaValidation = true` before doing any work.
+- Pull returns the local path and, when known, an indexed `name:version` or the actual OCI tag or digest selector. Direct archive URLs and local paths have no resolved selector. Push supports OCI only. The reference, manifest digest and digest-pinned reference in `OciChartPushResult` require a registry acknowledgement.
+- Dependency status and warnings are separate. `IncludeDiagnostics = false` suppresses `dependency.attention`. With no declarations, list, update and build succeed with `dependency.none` and no archive or lock commit. Build validates `Chart.lock` first and never rewrites it. Build and update distinguish observed versions from locked constraints and report written, retained and deleted archives by final path. Update also reports whether it rewrote the lock.
+- Authorize payloads separately. Do not log a whole result containing paths. `ClusterMutation.None` rules out Kubernetes writes, not local or registry effects. Caller cancellation throws. After cancellation or failure, check the destination before retrying.
+
 ## Request only the operations you use
 
 The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.

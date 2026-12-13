@@ -6,6 +6,8 @@ namespace HelmSharp.Action;
 /// <summary>A dependency chart staged locally: the downloaded/packaged archive path and its resolved version.</summary>
 internal sealed record HelmStagedDependency(string ArchivePath, string Version);
 
+internal sealed class UnsupportedDependencySourceException(string message) : InvalidOperationException(message);
+
 /// <summary>
 /// Resolves and stages chart dependencies for update/build: pulls from a configured repository,
 /// an ad-hoc HTTP(S) URL, or a local <c>file://</c> directory.
@@ -92,7 +94,7 @@ internal static class HelmDependencySource
             if (!Uri.TryCreate(repositoryReference, UriKind.Absolute, out var repositoryUri) ||
                 (repositoryUri.Scheme != Uri.UriSchemeHttp && repositoryUri.Scheme != Uri.UriSchemeHttps))
             {
-                throw new InvalidOperationException(
+                throw new UnsupportedDependencySourceException(
                     $"Dependency '{dependencyName}' has unsupported repository reference '{repositoryReference}'.");
             }
 

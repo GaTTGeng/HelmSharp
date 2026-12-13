@@ -47,6 +47,9 @@ public sealed class HelmDiagnostic
         {
             "operation.completed" => (HelmDiagnosticSeverity.Info, "Operation", "The operation completed."),
             "dependency.none" => (HelmDiagnosticSeverity.Warning, "Dependency", "No dependencies were declared."),
+            "dependency.attention" => (HelmDiagnosticSeverity.Warning, "Dependency", "A dependency needs attention."),
+            "dependency.invalid_lock" => (HelmDiagnosticSeverity.Error, "Dependency", "The dependency lock is missing, invalid or out of sync."),
+            "dependency.failed" => (HelmDiagnosticSeverity.Error, "Dependency", "A dependency could not be resolved or installed."),
             "lint.no_templates" => (HelmDiagnosticSeverity.Warning, "Chart", "The chart has no templates."),
             "lint.empty_manifest" => (HelmDiagnosticSeverity.Warning, "Render", "The rendered manifest is empty."),
             "lint.unclosed_expression" => (HelmDiagnosticSeverity.Warning, "Render", "A template expression is not closed."),
@@ -108,6 +111,8 @@ public sealed class HelmDiagnostic
     // Exact allowlists: a plausible identifier can still be a user-provided secret.
     private static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
     {
+        nameof(HelmPackageRequest.ChartPath), nameof(HelmPackageRequest.SkipSchemaValidation),
+        "ChartReference", "Remote",
         nameof(HelmTemplateRequest.OutputDir),
         nameof(HelmExecutionOptions.ServerSideApply),
         "Selector", nameof(HelmUpgradeInstallRequest.Chart), nameof(HelmUpgradeInstallRequest.ReleaseName),

@@ -29,11 +29,13 @@ internal sealed class ChartResolver(
     /// <see cref="HelmChartArchiveLimits.Default"/> so untrusted archives are always bounded.
     /// </summary>
     public async Task<HelmChart> LoadAsync(
-        string chartPath, CancellationToken cancellationToken, RenderAttempt? attempt = null)
+        string chartPath, CancellationToken cancellationToken, RenderAttempt? attempt = null,
+        DistributionAttempt? distribution = null)
     {
         attempt?.Enter(RenderStep.Options);
         var options = await contexts.GetOptionsAsync(cancellationToken);
         attempt?.Enter(RenderStep.Load);
+        distribution?.Enter(DistributionStep.Chart);
         return await HelmChartLoader.LoadAsync(chartPath, options.ArchiveLimits, cancellationToken);
     }
 
