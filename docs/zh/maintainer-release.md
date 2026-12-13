@@ -56,6 +56,20 @@ python3 -B scripts/release_sbom.py --version 2.2.0-preview.1 --check
 
 脚本按目标框架核对包清单和还原结果，项目引用使用打包版本，排除仅供构建使用的私有依赖分支。当前支持本仓库的 SDK 目录结构和恰好还原到声明最低版本的普通依赖；遇到其他版本区间、解析结果与最低版本不一致或特定运行时目标时直接报错。清单只反映本次构建，不能代表所有消费项目的还原结果，也不能证明包的完整性或来源。
 
+## 核对已打包产物及校验和
+
+完成依赖清单核对后，继续使用相同版本、还原记录和**原有打包文件**。`artifacts/packages` 中只放本次发布的 `.nupkg` 和 `.snupkg`，`artifacts/sbom` 中只放生成的依赖清单。每个包必须有一份 ID、版本和依赖组一致的符号包，每个目标框架都要有带便携式 PDB 文件头的调试文件和一份依赖清单。检查会拒绝多余、缺失、链接或重复的条目及 ZIP 校验错误，但不能证明 PDB 与某个 DLL 来自同一次构建。
+
+```bash
+python3 -B -m unittest discover -s scripts -p 'test_release_*.py'
+python3 -B scripts/release_checksums.py --version 2.2.0-preview.1
+python3 -B scripts/release_checksums.py --version 2.2.0-preview.1 --check
+```
+
+首次生成会创建 `artifacts/SHA256SUMS`，不覆盖已有文件。清单按相对路径排序，采用 GNU 二进制模式记录 SHA-256 摘要。`--check` 会再次核对整套产物并逐字节比较校验和清单。之后不要重新打包或修改文件。若输入有变，换一个新目录准备完整产物，重新执行所有检查。可用 `--artifacts` 指定另一个含 `packages/` 和 `sbom/` 的根目录。
+
+如果只需对照**可信**清单检查文件字节，在产物目录运行 `sha256sum --strict --check SHA256SUMS`。该命令不会发现额外文件，也不能验证发布者身份。以上本地命令不会发布产物或改动发布工作流。
+
 ## 发布版本
 
 使用不带前缀 `v` 的 NuGet SemVer tag：
