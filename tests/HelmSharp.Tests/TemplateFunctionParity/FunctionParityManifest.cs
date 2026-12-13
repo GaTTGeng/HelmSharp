@@ -5,7 +5,8 @@ namespace HelmSharp.Tests;
 internal sealed record FunctionError(string Helm, string? Managed = null, Type? ManagedType = null);
 
 // Captures a known discrepancy, not an alternate passing result for a parity assertion.
-internal sealed record FunctionDifference(string? HelmJson, string ManagedJson, string? HelmError = null);
+internal sealed record FunctionDifference(
+    string? HelmJson, string? ManagedJson, string? HelmError = null, Type? ManagedError = null);
 
 internal sealed record FunctionCase(
     string Function,
@@ -48,22 +49,7 @@ internal static class FunctionParityManifest
         new(358, [], HelmHelperCases.All),
 
         // Text, regex, paths, URLs, serialization, encoding and digests
-        new(359,
-        [
-            "abbrev", "adler32sum", "b32dec", "b32enc", "b64dec", "b64enc", "base", "camelcase", "cat",
-            "clean", "contains", "dir", "ext", "fromJson", "hasPrefix", "hasSuffix", "indent", "initials",
-            "isAbs", "join", "kebabcase", "lower", "mustRegexReplaceAllLiteral", "mustToJson", "nindent",
-            "nospace", "plural", "quote", "regexFind", "regexFindAll", "regexMatch", "regexReplaceAll",
-            "regexReplaceAllLiteral", "regexSplit", "repeat", "replace", "sha1sum", "sha256sum", "sha512sum",
-            "snakecase", "split", "splitList", "squote", "swapcase", "title", "toJson", "toPrettyJson",
-            "toRawJson", "trim", "trimAll", "trimPrefix", "trimSuffix", "trunc", "untitle", "upper",
-            "urlJoin", "urlParse", "wrap", "wrapWith",
-        ],
-        [
-            new("substr", "direct", "1 4 \"hello\""),
-            new("substr", "pipeline", "1 4", PipelineInput: "\"hello\""),
-            new("substr", "invalid-range", "4 2 \"hello\"", Error: new("slice bounds out of range [4:2]")),
-        ]),
+        new(359, [], TextFunctionCases.All),
 
         // Collections, defaults, logic, reflection and merge
         new(360, [], CollectionFunctionCases.All),

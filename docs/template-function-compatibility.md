@@ -23,6 +23,15 @@ Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds 
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
+### Text, regular expressions, paths, URLs, JSON, encodings and digests
+
+`TextFunctionCases` checks all 60 names in this group against Helm CLI v4.2.2. Each has a direct and a pipeline call with the same operands. With 39 boundary cases, this gives 159 probes. Of these, 125 match on the observed value or failure, including 10 shared errors for invalid ranges, counts, patterns and URL inputs. The probes compare the basename and rootedness of `clean` results separately, never the machine's working directory. They normalize CRLF to LF for wrapped lines and pretty JSON.
+
+The other 34 probes **record differences, not parity**:
+
+- 32 return different values. Examples include piped `cat` and regex argument order, count limits in `regexFindAll` and `regexSplit`, Unicode truncation, JSON escaping and Base32 padding. For `adler32sum "chart"`, Helm returns the decimal string `101646867`; the managed renderer returns `060f0213` in hexadecimal.
+- Two return a value in Helm but throw here. With an unclosed character class, `regexMatch` returns false in Helm and raises `RegexParseException` here. For invalid Base64, `b64dec` returns diagnostic text in Helm and raises `FormatException` here.
+
 ### Numeric helpers, semantic versions and Go built-ins
 
 `NumericFunctionCases` checks 34 supported names against Helm CLI v4.2.2. Of 67 cases, 41 match on the observed value or failure, including numeric conversions, direct and piped calls, and `max` without arguments. The remaining 26 **record differences, not parity**:

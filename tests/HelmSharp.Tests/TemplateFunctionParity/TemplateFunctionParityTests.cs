@@ -80,6 +80,7 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
             {
                 Assert.NotEqual(0, oracle.ExitCode);
                 Assert.Contains(diagnostic, oracle.Stderr, StringComparison.Ordinal);
+                Assert.NotNull(rejection.ManagedJson);
                 Assert.True(JsonNode.DeepEquals(JsonNode.Parse(rejection.ManagedJson), ReadResult(renderer.Render())),
                     "Managed output no longer matches the recorded result for a rejected Helm call.");
                 return;
@@ -87,6 +88,15 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
 
             Assert.Equal(0, oracle.ExitCode);
             var expected = ReadResult(oracle.Stdout);
+            if (test.Difference is { ManagedError: { } exception } managedFailure)
+            {
+                Assert.NotNull(managedFailure.HelmJson);
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(managedFailure.HelmJson), expected),
+                    "Helm no longer matches the recorded result for a rejected managed call.");
+                Assert.IsType(exception, Record.Exception(() => renderer.Render()));
+                return;
+            }
+
             var actual = ReadResult(renderer.Render());
             if (test.Difference is { } difference)
             {
@@ -94,6 +104,7 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
                 Assert.NotNull(difference.HelmJson);
                 Assert.True(JsonNode.DeepEquals(JsonNode.Parse(difference.HelmJson), expected),
                     "Helm no longer matches the recorded result.");
+                Assert.NotNull(difference.ManagedJson);
                 Assert.True(JsonNode.DeepEquals(JsonNode.Parse(difference.ManagedJson), actual),
                     "Managed output no longer matches the recorded result.");
             }
