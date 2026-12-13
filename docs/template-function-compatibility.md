@@ -4,24 +4,31 @@ This is the maintained inventory for HelmSharp's managed renderer. It is an impl
 
 ## Baseline and method
 
-The inventory was originally audited against the versions below. New Helm CLI parity validation uses v4.2.2, as pinned in CI; the inventory has not yet been re-audited against Helm v4.
+This audit counts distinct, case-sensitive function names in a stock **Helm v4.2.2** render. The Linux CLI used for the audit reports Go 1.26.4 in `helm version`. The `go 1.26.0` directive in [Helm's module file](https://github.com/helm/helm/blob/v4.2.2/go.mod) is a minimum, not the binary's build version.
 
-- Helm [`v3.21.3` `pkg/engine/funcs.go`](https://github.com/helm/helm/blob/v3.21.3/pkg/engine/funcs.go)
-- Sprig [`v3.3.0` `functions.go`](https://github.com/Masterminds/sprig/blob/v3.3.0/functions.go), the version declared by [Helm's `go.mod`](https://github.com/helm/helm/blob/v3.21.3/go.mod)
+1. [Sprig v3.3.0](https://github.com/Masterminds/sprig/blob/v3.3.0/functions.go) supplies 209 names. [Helm's function map](https://github.com/helm/helm/blob/v4.2.2/pkg/engine/funcs.go) removes `env` and `expandenv`, leaving 207. Of the 16 entries Helm adds, three replace Sprig implementations: `fromJson`, `toJson` and `mustToJson`. This gives **220** distinct map keys (207 + 13).
+2. [Go 1.26.4 `text/template`](https://github.com/golang/go/blob/go1.26.4/src/text/template/funcs.go) supplies 19 built-ins. Sprig's `slice` takes precedence, so only 18 are additional. This gives **238 callable names**. All 238 parsed in a skipped branch of a client-only `helm template` chart; separate references to `env`, `expandenv` and `mustSortAlpha` failed at parse time. This checks registration, not behavior.
+3. Including the two excluded Sprig names gives **240 upstream entries**. Adding the renderer-only `mustSortAlpha` gives **241 entries** below. Supported names were checked against `EvaluateExpression` and `ApplySimpleFunction` in `HelmTemplateRenderer`.
 
-Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds its own helpers. Go's `text/template` also supplies built-ins independently of Helm's `FuncMap`. The upstream inventory records 237 names: 217 Helm `FuncMap` names (206 remaining Sprig names and 11 Helm-only names), the two intentionally excluded Sprig names, and 18 additional Go built-ins (`slice` is already a Sprig name). HelmSharp additionally retains one documented renderer-only extension, so the complete managed-renderer inventory has 238 names. The renderer's dispatch surface and focused test coverage live in `HelmTemplateRenderer` and `TemplateFunctionTests`; Helm CLI tests are optional and skip clearly when the CLI is unavailable. Direct per-function Helm CLI parity coverage for the existing supported surface is tracked by #214.
+Names shared with Sprig are listed under Sprig even when Helm replaces the implementation. [Helm's engine](https://github.com/helm/helm/blob/v4.2.2/pkg/engine/engine.go) binds `include`, `tpl` and `required` at render time, overrides `fail`, supplies a cluster-backed `lookup` only with a client outside lint mode and replaces `getHostByName` with an empty-string result when DNS is disabled. Functions supplied by SDK callers are outside this inventory.
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
 | Supported | 187 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
-| Unsupported | 49 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
+| Unsupported | 52 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
 | Intentionally excluded | 2 | Helm removes this Sprig helper from its function map. HelmSharp rejects it with the same path-aware diagnostic. |
 
-The inventory counts `trimAll` but not its deprecated lowercase alias `trimall` in Sprig. Helm CLI v4.2.2 accepts both spellings; the managed renderer accepts only `trimAll`. The [Helm v4 inventory review](https://github.com/GaTTGeng/HelmSharp/issues/393) should account for this alias.
+### Changes from Helm v3.21.3
+
+[Helm v3.21.3](https://github.com/helm/helm/blob/v3.21.3/pkg/engine/funcs.go) [pinned the same Sprig version](https://github.com/helm/helm/blob/v3.21.3/go.mod) and removed the same two names. The 18 additional Go built-ins match the previous inventory. No default function was removed or renamed.
+
+- **Two new names:** `mustToToml` and `mustToYaml` fail rendering on encoding errors. The non-`must` versions return error text and an empty string, respectively. Neither new name is supported here.
+- **One changed implementation:** v3 used [Sprig's `mustToJson`](https://github.com/Masterminds/sprig/blob/v3.3.0/defaults.go), which returns an error alongside the string. Helm v4 panics on a marshal error; Go's template engine catches it. Both fail rendering. We count this supported name once; JSON escaping can still differ between renderers. Unlike the [v3 engine](https://github.com/helm/helm/blob/v3.21.3/pkg/engine/engine.go), v4 can show nested execution errors as a multiline trace, so exact diagnostics can differ.
+- **One inventory correction:** Sprig already registered the deprecated `trimall` alias in both versions. It was missing from the old count of 217 map keys (actually 218). The managed renderer supports `trimAll`, not `trimall`. Use `trimAll` in portable charts.
 
 ## Named CLI checks
 
-`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 186 supported upstream names to #358–#362. `mustSortAlpha` is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
+The Supported lists in this v4 matrix are the source for the [#357 ownership checks](https://github.com/GaTTGeng/HelmSharp/issues/357) and [#363 coverage reconciliation](https://github.com/GaTTGeng/HelmSharp/issues/363). `tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 186 supported upstream names to #358–#362. `mustSortAlpha` is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
@@ -79,9 +86,9 @@ Use `quote` on a decoded path, host or fragment for Go-style `\xff` escapes, or 
 
 `dateModify` and `date_modify` take a signed duration followed by a time. Combine `h`, `m`, `s`, `ms`, `us` (also `µs` or `μs`) and `ns`, as in `-1h30m`. Invalid durations such as `1d` leave the time unchanged; `mustDateModify` and `must_date_modify` instead stop rendering. `date_in_zone` takes a Go layout, a time or Unix seconds, then a zone. An unknown zone falls back to UTC. The Helm CLI v4.2.2 probes check elapsed time across clock changes: in New York on March 10, 2024, one hour after 01:30 EST is 03:30 EDT.
 
-### Unsupported (43)
+### Unsupported (44)
 
-`add1f`, `addf`, `all`, `any`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `subf`, `toStrings`.
+`add1f`, `addf`, `all`, `any`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `subf`, `toStrings`, `trimall`.
 
 ### Intentionally excluded by Helm (2)
 
@@ -117,26 +124,33 @@ Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `
 
 `include` preserves the helper's rendered whitespace. Trim markers act on adjacent template text, not values produced by actions. The probes compare exact strings, explicit trimming and missing-template errors. If a chart relied on implicit trimming, pipe the result through `trim` explicitly.
 
-### Unsupported (2)
+### Unsupported (4)
 
-`fromToml`, `toToml`.
+`fromToml`, `mustToToml`, `mustToYaml`, `toToml`.
 
 ## HelmSharp renderer-only extension
 
 ### Supported (1)
 
-`mustSortAlpha`. This is not part of Helm v3.21.3 or Sprig v3.3.0; HelmSharp retains it as a documented extension of its managed template surface. It is included in the complete renderer inventory and excluded from upstream Helm compatibility claims.
+`mustSortAlpha`. This is not part of Helm v4.2.2 or Sprig v3.3.0; HelmSharp retains it as a documented extension of its managed template surface. It is included in the complete renderer inventory and excluded from upstream Helm compatibility claims.
 
 ## Follow-up implementation groups
 
-Issues #338–#356 do not explicitly assign `getHostByName`, `hello`, `call`, `html`, `js` or `urlquery`. The Helm v4 inventory review should clarify who covers these names.
+The implementation issues below cover 43 of the 52 unsupported names:
 
-The remaining implementation work with named owners falls into four groups:
+| Scope | Issues | Names |
+| --- | --- | ---: |
+| Logic, collections, conversions and floating-point arithmetic | #338–#340, #342 | 18 |
+| Regular expressions and platform-specific paths | #344, #346 | 11 |
+| TOML (`fromToml` and `toToml` only) | #350 | 2 |
+| Random bytes, passwords, encryption and certificates | #352–#356 | 12 |
 
-1. Logic, collections, conversions and floating-point arithmetic (#338–#340, #342).
-2. Regular expressions and platform-specific paths (#344, #346).
-3. TOML serialization and parsing (#350).
-4. Random bytes, passwords, encryption and certificates (#352–#356).
+Nine names have **no explicit implementation owner** in #338–#356. These are candidates for separate decisions, not additions to existing issue scopes:
+
+- Serialization (#212): `mustToToml` and `mustToYaml`. The existing TOML issue does not cover the strict encoder.
+- Strings (#211): decide whether to accept the deprecated `trimall` spelling.
+- Other Sprig names: `hello` and `getHostByName`. For the latter, distinguish Helm's DNS-disabled result from actual network access.
+- Go built-ins: `call`, `html`, `js` and `urlquery`.
 
 Issue #214 tracks direct Helm CLI parity coverage for supported functions.
 
