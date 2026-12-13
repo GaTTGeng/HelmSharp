@@ -99,15 +99,8 @@ internal sealed class ChartDistributionOperation(
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            // A push destination is a registry and optional namespace; Helm appends the chart name.
-            OciChartReference.Parse(remote + "/chart");
-        }
-        catch (ArgumentException)
-        {
-            return Fail("Invalid OCI push destination.");
-        }
+        if (!RequestValidator.IsValidPushDestination(remote))
+            return Fail(InvalidPushDestination);
 
         var isArchive = File.Exists(chartRef) && chartRef.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
         var isDirectory = !isArchive && Directory.Exists(chartRef);
@@ -184,7 +177,7 @@ internal sealed class ChartDistributionOperation(
         }
         catch (ArgumentException)
         {
-            return Fail("Invalid OCI push destination.");
+            return Fail(InvalidPushDestination);
         }
         catch (Exception ex) when (ex is OciRegistryException
             or InvalidDataException

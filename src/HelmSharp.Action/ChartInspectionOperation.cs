@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using HelmSharp.Chart;
 using HelmSharp.Engine;
 using static HelmSharp.Action.CommandFormatter;
@@ -59,23 +58,7 @@ internal sealed class ChartInspectionOperation(OperationContextFactory contexts,
             errors.Add($"Failed to load chart: {ex.Message}");
         }
 
-        var output = new StringBuilder();
-        if (warnings.Count > 0)
-        {
-            output.AppendLine("[WARNING]");
-            foreach (var w in warnings)
-                output.AppendLine($"  {w}");
-        }
-        if (errors.Count > 0)
-        {
-            output.AppendLine("[ERROR]");
-            foreach (var e in errors)
-                output.AppendLine($"  {e}");
-        }
-        if (warnings.Count == 0 && errors.Count == 0)
-            output.AppendLine("Lint OK: no issues found");
-
-        return errors.Count > 0 ? Fail(output.ToString()) : Ok(output.ToString());
+        return Lint(warnings, errors);
     }
 
     // Only show manifest resolves remote references before loading.
@@ -113,7 +96,7 @@ internal sealed class ChartInspectionOperation(OperationContextFactory contexts,
             dependencies = chart.Dependencies.Select(d => new { d.Name, d.Version, d.Repository, d.Condition, d.Enabled }),
             templates = chart.Templates.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList()
         };
-        return Ok(JsonSerializer.Serialize(info, JsonDefaults));
+        return Ok(FormatJson(info));
     }
 
     public async Task<CommandResult> ShowValuesAsync(

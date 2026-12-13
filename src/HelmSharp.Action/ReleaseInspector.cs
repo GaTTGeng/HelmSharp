@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using HelmSharp.Chart;
 using HelmSharp.Release;
 using static HelmSharp.Action.CommandFormatter;
@@ -52,7 +51,7 @@ internal sealed class ReleaseInspector(
         if (limit is > 0)
             releases = releases.Take(limit.Value).ToList();
 
-        return Ok(JsonSerializer.Serialize(releases, JsonDefaults));
+        return Ok(FormatJson(releases));
     }
 
     // Helm list selectors support set-based operators (!=, in, !key). Only exact
@@ -89,8 +88,8 @@ internal sealed class ReleaseInspector(
         using var reader = await openReader(context.Options, cancellationToken);
         var history = await reader.HistoryAsync(releaseName, context.ResolveNamespace(@namespace), cancellationToken);
         return history.Count == 0
-            ? Fail($"release: not found: {releaseName}")
-            : Ok(JsonSerializer.Serialize(history, JsonDefaults));
+            ? Fail(ReleaseNotFound(releaseName))
+            : Ok(FormatJson(history));
     }
 
     public Task<CommandResult> StatusAsync(
@@ -134,7 +133,7 @@ internal sealed class ReleaseInspector(
 
         var history = await reader.HistoryAsync(releaseName, ns, cancellationToken);
         if (history.Count == 0)
-            return Fail($"release: not found: {releaseName}");
+            return Fail(ReleaseNotFound(releaseName));
 
         // Inspection includes failed and uninstalled revisions, not just deployed ones.
         var record = revision == 0
@@ -160,7 +159,7 @@ internal sealed class ReleaseInspector(
             description = record.Description,
             notes = GetStoredNotes(record)
         };
-        return JsonSerializer.Serialize(statusInfo, JsonDefaults);
+        return FormatJson(statusInfo);
     }
 
     /// <summary>
