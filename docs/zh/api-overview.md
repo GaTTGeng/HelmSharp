@@ -36,7 +36,7 @@ if (!result.Succeeded)
 return Results.Text(result.StandardOutput, "text/yaml");
 ```
 
-关于拟议的类型化结果以及部署失败后如何判断集群是否发生变更，参见[操作结果决策](concepts/operation-results.md)。这些是设计目标，不是现有 API。
+`HelmSharp.Action` 还提供[类型化结果和诊断基础类型](concepts/operation-results.md)。设计中的各操作专用方法尚未提供；现有命令方法保留原返回类型。
 
 ## 使用生成的公共 API 索引
 
