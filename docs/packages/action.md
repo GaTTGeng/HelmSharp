@@ -62,6 +62,24 @@ Use `IHelmMetadataClient` for version and environment information. `IHelmRegistr
 
 For a legacy provider known to implement **every** operation in a contract, use the matching `HelmServiceAdapters` factory: `ForRepositories`, `ForRegistry`, `ForMetadata` or `ForHubSearch`. An adapter borrows the client and exposes only that contract. It does not discover capabilities or change the client's type.
 
+## Migrate to scoped client registration
+
+On the development branch, `HelmSharp.Action` references `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2. Use your host's container and import `HelmSharp.Action` and `Microsoft.Extensions.DependencyInjection`. Direct construction still works; registration is optional.
+
+**Built-in client.** Keep your `IHelmOptionsProvider` registration, typically scoped. At startup, call the following method on the host's service collection. A single existing `AddScoped<IHelmClient, HelmClient>()` or `AddScoped<HelmClient>()` registration can stay in place.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientRegistration.cs#register-previews{csharp}
+
+Resolve the consumers in a request or job scope, not from the root container. In that scope, the concrete client, `IHelmClient` and all 16 default capabilities refer to the same instance. The next scope gets a new client. Existing capability overrides and keyed registrations are preserved. Each operation uses its own request and cancellation token; neither consumer takes a service provider.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientRegistration.cs#preview-consumers{csharp}
+
+**Custom client.** Register the client first. If the unkeyed client registration uses a custom implementation, factory, instance or non-scoped lifetime, or there are multiple client registrations, `AddHelmClientCapabilities()` adds nothing. This avoids creating a second client, probing unsupported operations or changing who owns a disposable provider.
+
+Bind only known capabilities at startup. For example, for a scoped legacy client that implements Hub search, import `Microsoft.Extensions.DependencyInjection.Extensions` and register this non-owning adapter. Leave it out when support is unknown. Consumers that require Hub search take `IHelmHubSearch`; optional callers check the binding separately. The wrapped client's type does not change.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientRegistration.cs#register-hub{csharp}
+
 ## Important lifecycle constraints
 
 Use dry run for review. Install, upgrade, rollback, and retained uninstalls leave Secret-backed lifecycle evidence for later inspection; a default uninstall purges its history. Successful upgrades and rollbacks supersede the prior deployed revision. Once a lifecycle record has been constructed and persistence handling is active, a failure retains a failed revision; validation, chart loading or rendering, client/history initialization, and namespace-creation failures can occur earlier and leave no revision. Unsupported options fail before cluster mutation rather than being silently ignored.

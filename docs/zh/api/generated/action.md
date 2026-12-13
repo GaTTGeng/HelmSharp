@@ -2482,6 +2482,42 @@ Adapts a known implementation of every HelmSharp.Action.IHelmRepositoryClient op
 
 - `System.ArgumentNullException`：client is null.
 
+## `HelmServiceCollectionExtensions`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Action` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Action/HelmServiceCollectionExtensions.cs#L7`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmServiceCollectionExtensions.cs#L7) |
+
+```csharp
+public static class HelmServiceCollectionExtensions
+```
+
+Registers the built-in Helm client and its focused capabilities.
+
+### 方法
+
+```csharp
+public static IServiceCollection AddHelmClientCapabilities(this IServiceCollection services)
+```
+
+源文件：[`src/HelmSharp.Action/HelmServiceCollectionExtensions.cs#L24`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmServiceCollectionExtensions.cs#L24)
+
+Shares one scoped HelmSharp.Action.HelmClient across HelmSharp.Action.IHelmClient and the built-in capability interfaces. Existing capability registrations take precedence.
+
+**备注：**Register an HelmSharp.Action.IHelmOptionsProvider for the built-in client. Register any existing client first. A single unkeyed scoped registration of the concrete implementation as either HelmClient or IHelmClient is reused. With a custom implementation, factory, instance, other lifetime or multiple client registrations, this method leaves the collection unchanged. In those cases bind only the capabilities the provider is known to support. Keyed clients are independent.
+
+**参数：**
+
+- `services`：The application's service collection.
+
+**返回值：**The same collection, for chaining registrations.
+
+**异常：**
+
+- `System.ArgumentNullException`：services is null.
+
 ## `HelmStepOutcome`
 
 | 字段 | 值 |

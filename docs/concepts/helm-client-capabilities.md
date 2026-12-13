@@ -61,7 +61,7 @@ Forward the selected overload once. Preserve the original result, errors, cancel
 
 ## Composition and verification
 
-[DI registration (#302)](https://github.com/GaTTGeng/HelmSharp/issues/302) should create **one scoped** built-in `HelmClient` and alias `IHelmClient` and each supported contract to that same instance. Do not instantiate a client per registration. For custom clients, preserve the host's binding and lifetime; expose only explicitly selected contracts or adapters, never a second built-in client to fill gaps. Do not capture a scoped options provider in a singleton. Keep service lookup at the composition root.
+[DI registration](../packages/action.md#migrate-to-scoped-client-registration) creates or reuses **one scoped** built-in `HelmClient` and aliases `IHelmClient` and each supported contract to that same instance. Do not instantiate a client per registration. For custom clients, preserve the host's binding and lifetime; expose only explicitly selected contracts or adapters, never a second built-in client to fill gaps. Do not capture a scoped options provider in a singleton. Keep service lookup at the composition root.
 
 Aliases and adapters borrow the client; disposal stays with its owner. Keep the provider's existing lifetime and read options at the same points in each operation. Sessions, cancellation sources, buffers and enumerators remain per call and are released at their existing boundaries. The [internal extraction decision for #28](./helm-client-boundaries.md) and [class member map](./helm-client-members.md) govern that work separately. The contracts can ship before extraction and must not expose internal services.
 
