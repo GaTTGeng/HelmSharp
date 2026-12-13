@@ -10,23 +10,29 @@ internal static class RequestValidator
     /// (ReuseValues/ResetValues), dependent flags (WaitForJobs requires Wait or Atomic), and
     /// rejects options the managed lifecycle does not implement.
     /// </summary>
-    internal static void ValidateUpgradeRequest(HelmUpgradeInstallRequest request)
+    internal static void ValidateUpgradeRequest(HelmUpgradeInstallRequest request, Action<string>? invalidField = null)
     {
+        Exception At(string field, Exception error)
+        {
+            invalidField?.Invoke(field);
+            return error;
+        }
+
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ReleaseName))
-            throw new ArgumentException("ReleaseName is required.", nameof(request));
+            throw At(nameof(request.ReleaseName), new ArgumentException("ReleaseName is required.", nameof(request)));
         if (string.IsNullOrWhiteSpace(request.Chart))
-            throw new ArgumentException("Chart is required.", nameof(request));
+            throw At(nameof(request.Chart), new ArgumentException("Chart is required.", nameof(request)));
         if (request.TimeoutSeconds is <= 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "TimeoutSeconds must be greater than zero.");
+            throw At(nameof(request.TimeoutSeconds), new ArgumentOutOfRangeException(nameof(request), "TimeoutSeconds must be greater than zero."));
         if (request.MaxHistory is < 0)
-            throw new ArgumentOutOfRangeException(nameof(request), "MaxHistory cannot be negative.");
+            throw At(nameof(request.MaxHistory), new ArgumentOutOfRangeException(nameof(request), "MaxHistory cannot be negative."));
         if (request is { ReuseValues: true, ResetValues: true })
-            throw new ArgumentException("ReuseValues and ResetValues cannot both be enabled.", nameof(request));
+            throw At(nameof(request.ReuseValues), new ArgumentException("ReuseValues and ResetValues cannot both be enabled.", nameof(request)));
         if (request is { WaitForJobs: true, Wait: false, Atomic: false })
-            throw new ArgumentException("WaitForJobs requires Wait or Atomic.", nameof(request));
+            throw At(nameof(request.WaitForJobs), new ArgumentException("WaitForJobs requires Wait or Atomic.", nameof(request)));
         if (request is { ReuseValues: true, DryRun: true })
-            throw new NotSupportedException("ReuseValues is not supported for DryRun because it requires stored release values.");
+            throw At(nameof(request.ReuseValues), new NotSupportedException("ReuseValues is not supported for DryRun because it requires stored release values."));
 
         var unsupported = new List<string>();
         if (request.Force) unsupported.Add(nameof(request.Force));
@@ -55,6 +61,7 @@ internal static class RequestValidator
         if (request.DependencyUpdate) unsupported.Add(nameof(request.DependencyUpdate));
         if (unsupported.Count > 0)
         {
+            invalidField?.Invoke(unsupported[0]);
             throw new NotSupportedException(
                 $"The managed lifecycle API does not support: {string.Join(", ", unsupported)}.");
         }

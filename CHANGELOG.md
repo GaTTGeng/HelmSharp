@@ -32,6 +32,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add [typed release inspection](docs/packages/action.md#typed-release-inspection) through `HelmReleaseInspection`. Read stored revisions without parsing command output; existing `IHelmClient` methods and text are unchanged (#295).
 - Add [typed rendering and chart inspection](docs/packages/action.md#typed-rendering) through `HelmRenderOperations`. Read manifests, notes, comparisons, lint findings and chart contents separately from command output (#296).
 - Add [typed release tests](docs/packages/action.md#typed-release-tests) through `HelmReleaseTestOperations`. Inspect each test outcome and metadata save separately without parsing command output or collecting pod logs (#366).
+- Add [typed install and upgrade results](docs/packages/action.md#typed-deployment) to the built-in `HelmClient`. Inspect the selected revision, confirmed writes and recovery separately without replaying a deployment (#364).
 - Add [typed chart distribution and dependency results](docs/packages/action.md#typed-distribution) through `HelmDistributionOperations`. Get package paths, download selectors, acknowledged OCI digests and dependency outcomes without parsing command text (#367).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 - Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).

@@ -71,6 +71,16 @@ static async Task<string?> PreviewAsync(
 - Lint warnings allow success. Errors leave the payload absent. Chart inspection returns original defaults, ordered CRD documents and template text by path. Missing README text is null, even though the command prints a placeholder. A packaged chart's root README is available to the typed reader.
 - `CreateAsync` and `EnvAsync` stay command-only: scaffolding returns a confirmation and environment output is for display. Neither is a typed query. Never log the whole result; even metadata can contain private references.
 
+## Typed installation and upgrade {#typed-deployment}
+
+On the development branch (not in `2.1.0`), use `HelmClient.UpgradeInstallResultAsync` on the built-in client. Existing `IHelmClient` implementations need no new member. Authorize the target and trust the chart first. Choose **one** entry point: the command, the stream and the typed method share the same lifecycle. Never deploy again to obtain a result.
+
+<<< @/snippets/HelmSharp.DocsSnippets/DeploymentExample.cs#deploy{csharp}
+
+- On success, `Value` identifies the release, namespace, revision and whether it was an upgrade. A preview has `IsDryRun` set and reports the requested revision without reading cluster history or writing a release. The typed method requires a nonempty label value for the release name, a nonblank namespace, a positive timeout and a positive preview revision.
+- On failure, `Value` is null. An active pending revision yields `release.pending` and `None`; its diagnostic revision belongs to the competing operation. `AttemptedRevision` identifies this attempt's target. `PersistedRevision` confirms a save, which can be a **failed** record. Successful compensation never turns failure into success.
+- Check observed writes and recovery, not the `Atomic` flag. A rejected optional CRD request yields a `kube.crd_skipped` warning. An unconfirmed one yields `kube.unconfirmed`, even if the release was saved. Reconcile history and resources before retrying after `Partial`, `Unknown` or cancellation after dispatch. Caller cancellation throws without a receipt.
+
 ## Typed release tests {#typed-release-tests}
 
 `HelmReleaseTestOperations` is on the development branch, not in `2.1.0`. Authorize the release first and run only trusted hooks: they can create or delete resources and update release storage. Call `TestResultAsync` **instead of** `TestAsync`, not in addition to it. Use a positive timeout.
