@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The operation-specific payloads and methods below remain proposals. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 Use the exact `IHelmClient` method name and a catalog code. Severity, category and message come from the code, not from caller-supplied text. The current catalog is:
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `repository.refresh_failed`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `repository.refresh_failed`, `release.values_reconstructed`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
 
-Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ReleaseName`, `Namespace`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ReleaseName`, `Namespace`, `Selector`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -45,22 +45,24 @@ One row per [baseline signature](https://github.com/GaTTGeng/HelmSharp/blob/b86f
 
 Today, `CommandResult.Succeeded` means `ExitCode == 0`. Neither `StandardOutput` nor `StandardError` proves whether a cluster write occurred. The stream can fail after emitting progress.
 
-The proposed column names the payload `T`, not a new interface. `[]` means an ordered read-only collection. Adapter rows deliberately keep their present result only. The names describe data, not permission to expose it over HTTP.
+The implemented and proposed columns name the payload `T`, not a new interface. `[]` means an ordered read-only collection. Adapter rows deliberately keep their present result only. The names describe data, not permission to expose it over HTTP.
 
 ### Release inspection
 
-| # | Member | Now | Proposed | Meaning |
+| # | Member | Now | Implemented payload | Meaning |
 | ---: | --- | --- | --- | --- |
-| 18 | `ListReleasesAsync` | C | `ReleaseSummary[]` | Ordered matches after selector and limit. Empty is success. |
-| 42 | `StatusAsync` | C | `ReleaseStatus` | Latest stored identity, chart, status, timestamps and notes. |
-| 43 | `StatusRevisionAsync` | C | `ReleaseStatus` | Same projection at the selected revision. |
-| 16 | `HistoryAsync` | C | `RevisionSummary[]` | Ordered stored revisions, including failed attempts. |
-| 14 | `GetValuesAsync` | C | `ReleaseValues` | Latest user or computed YAML and which form was returned. |
-| 15 | `GetValuesRevisionAsync` | C | `ReleaseValues` | Same projection at the selected revision. |
-| 12 | `GetManifestAsync` | C | `StoredManifest` | Release identity, revision and stored YAML; do not render again. |
-| 13 | `GetNotesAsync` | C | `StoredNotes` | Revision and optional rendered text, not a placeholder sentence. |
-| 11 | `GetHooksAsync` | C | `ReleaseHooks` | Revision and ordered hooks with events, weight, policies and last run. |
-| 10 | `GetAllAsync` | C | `ReleaseSnapshot` | Metadata, manifest and user values from one revision. |
+| 18 | `ListReleasesAsync` | C | `HelmReleaseSummary[]` | Ordered matches after selector and limit. Empty is success. |
+| 42 | `StatusAsync` | C | `HelmReleaseStatus` | Latest stored identity, chart, status, timestamps and notes. |
+| 43 | `StatusRevisionAsync` | C | `HelmReleaseStatus` | Same projection at the selected revision. |
+| 16 | `HistoryAsync` | C | `HelmRevisionSummary[]` | Ordered stored revisions, including failed attempts. |
+| 14 | `GetValuesAsync` | C | `HelmReleaseValues` | Latest user or computed YAML and which form was returned. |
+| 15 | `GetValuesRevisionAsync` | C | `HelmReleaseValues` | Same projection at the selected revision. |
+| 12 | `GetManifestAsync` | C | `HelmStoredManifest` | Release identity, revision and stored YAML; do not render again. |
+| 13 | `GetNotesAsync` | C | `HelmStoredNotes` | Revision and optional rendered text, not a placeholder sentence. |
+| 11 | `GetHooksAsync` | C | `HelmReleaseHooks` | Revision and ordered hooks with events, weight, policies and last run. |
+| 10 | `GetAllAsync` | C | `HelmReleaseSnapshot` | Metadata, manifest and user values from one revision. |
+
+`HelmReleaseInspection` implements these ten rows with eight `*ResultAsync` methods. Status and values use a single method each: revision zero names the ordinary operation in diagnostics, while a nonzero revision names `StatusRevisionAsync` or `GetValuesRevisionAsync`. For the other six, insert `Result` before `Async`. Each call reads at most one list or history. `ClusterMutation` is always `None`.
 
 ### Release lifecycle and tests
 

@@ -2,7 +2,7 @@
 
 [English](../../concepts/operation-results.md) · [现有 Action API](../../api/generated/action.md) · [兼容性策略](../../versioning.md)
 
-**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。下文各操作专用的结果值与方法仍是设计方案，`IHelmClient` 和 `CommandResult` 未变更。
+**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)，其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
 
 命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 操作标识使用 `IHelmClient` 方法的完整名称。级别、类别和消息取自以下代码目录，不接受调用方提供的任意文本：
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `repository.refresh_failed`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `repository.refresh_failed`, `release.values_reconstructed`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
 
-可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ReleaseName`、`Namespace`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
+可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ReleaseName`、`Namespace`、`Selector`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
 
 ## 操作映射
 
@@ -45,22 +45,24 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 现有 `CommandResult.Succeeded` 表示 `ExitCode == 0`。`StandardOutput` 和 `StandardError` 均不能证明集群是否发生写入。异步流发出进度消息后仍可能失败。
 
-拟议列列出结果值 `T` 的名称，不定义新接口。`[]` 表示有序只读集合。标为 adapter 的行只保留现有返回形式。数据有明确类型不代表可以通过 HTTP 直接公开。
+已实现和拟议两列列出结果值 `T` 的名称，不定义新接口。`[]` 表示有序只读集合。标为 adapter 的行只保留现有返回形式。数据有明确类型不代表可以通过 HTTP 直接公开。
 
 ### 发布查询
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+| # | 成员 | 当前 | 已实现的结果值 | 语义 |
 | ---: | --- | --- | --- | --- |
-| 18 | `ListReleasesAsync` | C | `ReleaseSummary[]` | 按筛选条件和数量限制返回有序匹配项；空列表也是成功。 |
-| 42 | `StatusAsync` | C | `ReleaseStatus` | 最新存储记录的标识、Chart、状态、时间和说明。 |
-| 43 | `StatusRevisionAsync` | C | `ReleaseStatus` | 按修订号读取相同字段。 |
-| 16 | `HistoryAsync` | C | `RevisionSummary[]` | 按存储顺序返回各修订，包含失败的尝试。 |
-| 14 | `GetValuesAsync` | C | `ReleaseValues` | 最新用户值或计算值的 YAML，并标明实际类型。 |
-| 15 | `GetValuesRevisionAsync` | C | `ReleaseValues` | 按修订号读取相同字段。 |
-| 12 | `GetManifestAsync` | C | `StoredManifest` | 发布标识、修订号和已存 YAML；不重新渲染。 |
-| 13 | `GetNotesAsync` | C | `StoredNotes` | 修订号及可选的已渲染说明，不返回占位句。 |
-| 11 | `GetHooksAsync` | C | `ReleaseHooks` | 修订号及有序 hook，保留事件、权重、策略和上次执行信息。 |
-| 10 | `GetAllAsync` | C | `ReleaseSnapshot` | 同一修订的元数据、清单和用户值。 |
+| 18 | `ListReleasesAsync` | C | `HelmReleaseSummary[]` | 按筛选条件和数量限制返回有序匹配项；空列表也是成功。 |
+| 42 | `StatusAsync` | C | `HelmReleaseStatus` | 最新存储记录的标识、Chart、状态、时间和说明。 |
+| 43 | `StatusRevisionAsync` | C | `HelmReleaseStatus` | 按修订号读取相同字段。 |
+| 16 | `HistoryAsync` | C | `HelmRevisionSummary[]` | 按存储顺序返回各修订，包含失败的尝试。 |
+| 14 | `GetValuesAsync` | C | `HelmReleaseValues` | 最新用户值或计算值的 YAML，并标明实际类型。 |
+| 15 | `GetValuesRevisionAsync` | C | `HelmReleaseValues` | 按修订号读取相同字段。 |
+| 12 | `GetManifestAsync` | C | `HelmStoredManifest` | 发布标识、修订号和已存 YAML；不重新渲染。 |
+| 13 | `GetNotesAsync` | C | `HelmStoredNotes` | 修订号及可选的已渲染说明，不返回占位句。 |
+| 11 | `GetHooksAsync` | C | `HelmReleaseHooks` | 修订号及有序 hook，保留事件、权重、策略和上次执行信息。 |
+| 10 | `GetAllAsync` | C | `HelmReleaseSnapshot` | 同一修订的元数据、清单和用户值。 |
+
+`HelmReleaseInspection` 提供八个 `*ResultAsync` 方法。状态和 values 查询用同一方法的 `revision` 参数选择版本：传零时诊断对应普通方法，非零时对应 `StatusRevisionAsync` 或 `GetValuesRevisionAsync`。其他六个方法在命令名的 `Async` 前加入 `Result`。每次调用最多读取一次列表或历史，`ClusterMutation` 始终为 `None`。
 
 ### 发布生命周期与测试
 

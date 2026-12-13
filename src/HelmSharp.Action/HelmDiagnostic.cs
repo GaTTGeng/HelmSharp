@@ -50,6 +50,7 @@ public sealed class HelmDiagnostic
             "repository.refresh_failed" => (HelmDiagnosticSeverity.Warning, "Repository", "A repository could not be refreshed."),
             "validation.invalid_option" => (HelmDiagnosticSeverity.Error, "Validation", "A request option is invalid."),
             "validation.unsupported" => (HelmDiagnosticSeverity.Error, "Validation", "An option is not supported."),
+            "release.values_reconstructed" => (HelmDiagnosticSeverity.Warning, "Release", "Computed values were reconstructed from stored defaults and user values."),
             "release.not_found" => (HelmDiagnosticSeverity.Error, "Release", "The release was not found."),
             "release.revision_missing" => (HelmDiagnosticSeverity.Error, "Release", "The requested revision was not found."),
             "release.pending" => (HelmDiagnosticSeverity.Error, "Release", "Another operation is pending."),
@@ -57,6 +58,7 @@ public sealed class HelmDiagnostic
             "render.failed" => (HelmDiagnosticSeverity.Error, "Render", "Rendering failed."),
             "kube.forbidden" => (HelmDiagnosticSeverity.Error, "Kubernetes", "The Kubernetes request was forbidden."),
             "kube.failed" => (HelmDiagnosticSeverity.Error, "Kubernetes", "The Kubernetes request failed."),
+            "storage.read" => (HelmDiagnosticSeverity.Error, "Storage", "Stored release data could not be read."),
             "storage.save" => (HelmDiagnosticSeverity.Error, "Storage", "The release write was not confirmed."),
             "registry.unavailable" => (HelmDiagnosticSeverity.Error, "Registry", "The registry was unavailable."),
             "test.failed" => (HelmDiagnosticSeverity.Error, "Test", "A release test failed."),
@@ -102,7 +104,7 @@ public sealed class HelmDiagnostic
     // Exact allowlists: a plausible identifier can still be a user-provided secret.
     private static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
     {
-        nameof(HelmUpgradeInstallRequest.Chart), nameof(HelmUpgradeInstallRequest.ReleaseName),
+        "Selector", nameof(HelmUpgradeInstallRequest.Chart), nameof(HelmUpgradeInstallRequest.ReleaseName),
         nameof(HelmUpgradeInstallRequest.Namespace), nameof(HelmRollbackRequest.Revision),
         nameof(HelmUpgradeInstallRequest.MaxHistory), nameof(HelmUpgradeInstallRequest.TimeoutSeconds),
         nameof(HelmUpgradeInstallRequest.Wait), nameof(HelmUpgradeInstallRequest.WaitForJobs),

@@ -24,6 +24,22 @@ Set `PostRenderer` on `HelmTemplateRequest` or `HelmUpgradeInstallRequest` to tr
 
 Inspection reads stored revisions; it does not re-render today's version of a chart. Revision `0` selects the latest stored record, including a retained uninstall. `ListReleasesAsync` lists deployed revisions and supports comma-separated exact `key=value` label selectors.
 
+## Typed release inspection {#typed-release-inspection}
+
+On the development branch (not in `2.1.0`), create `new HelmReleaseInspection(optionsProvider)` with your existing `IHelmOptionsProvider`. It uses the built-in client's configuration and read-only store. It does not adapt a third-party `IHelmClient`. Use a nonempty release name valid as a Kubernetes label value. Keep the original methods if you need their command output.
+
+**Status endpoint.** Replace `StatusAsync` and JSON parsing with one `StatusResultAsync` call. Authorize the release and namespace first, then return only the fields your caller needs. A successful read can describe a failed or uninstalled revision.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ReleaseInspectionExamples.cs#status{csharp}
+
+**Automation.** Use `GetValuesResultAsync` instead of `GetValuesRevisionAsync`. Pass a revision to pin the read or zero for the highest stored revision. If an older record lacks computed values, rebuilding them from stored defaults and user values succeeds with a `release.values_reconstructed` warning.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ReleaseInspectionExamples.cs#values{csharp}
+
+`ListReleasesResultAsync` filters by label before applying a positive limit. `HistoryResultAsync` includes failed attempts. An empty list is a successful result; missing releases and revisions return `release.not_found` and `release.revision_missing` respectively. An unreadable stored record returns `storage.read`. Caller cancellation still throws `OperationCanceledException`.
+
+`GetManifestResultAsync` never re-renders. Absent notes and hooks produce null `Notes` from `GetNotesResultAsync` and an empty collection from `GetHooksResultAsync`. `GetAllResultAsync` reads metadata, manifest and user values from one revision in one call. Payloads can contain sensitive data. Do not log the whole result or forward it to unauthorized callers. See the [inspection payloads](../concepts/operation-results.md#release-inspection).
+
 ## Request only the operations you use
 
 The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.

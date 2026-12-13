@@ -25,6 +25,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add opt-in `AddHelmClientCapabilities()` registration for a shared scoped client in `HelmSharp.Action`, with a new dependency on `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2. Existing custom clients retain their own bindings and lifetimes (#302).
 - Add `HelmValuesOptions` and an additive `HelmValues.BuildAsync` overload with per-call snapshots, validated override paths and source-specific errors. Both existing overloads and their merge behavior remain supported (#304).
 - Add typed operation results, catalog-based diagnostics and structured evidence of cluster writes to `HelmSharp.Action`. Existing command methods and output are unchanged (#294).
+- Add [typed release inspection](docs/packages/action.md#typed-release-inspection) through `HelmReleaseInspection`. Read stored revisions without parsing command output; existing `IHelmClient` methods and text are unchanged (#295).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 - Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).
 - Support elapsed time adjustments with `dateModify`, `date_modify`, `mustDateModify` and `must_date_modify`, plus the `date_in_zone` alias for formatting in a time zone (#347).

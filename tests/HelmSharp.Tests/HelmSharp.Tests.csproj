@@ -18,6 +18,7 @@
   <ItemGroup>
     <Compile Include="../../docs/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs" Link="Examples/ClientCapabilities.cs" />
     <Compile Include="../../docs/snippets/HelmSharp.DocsSnippets/ClientRegistration.cs" Link="Examples/ClientRegistration.cs" />
+    <Compile Include="../../docs/snippets/HelmSharp.DocsSnippets/ReleaseInspectionExamples.cs" Link="Examples/ReleaseInspectionExamples.cs" />
     <Compile Include="../../docs/snippets/HelmSharp.DocsSnippets/ValuesExamples.cs" Link="Examples/ValuesExamples.cs" />
   </ItemGroup>
 
