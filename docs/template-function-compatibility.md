@@ -13,13 +13,13 @@ Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds 
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
-| Supported | 172 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
-| Unsupported | 64 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
+| Supported | 173 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
+| Unsupported | 63 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
 | Intentionally excluded | 2 | Helm removes this Sprig helper from its function map. HelmSharp rejects it with the same path-aware diagnostic. |
 
 ## Named CLI checks
 
-`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 171 supported upstream names to #358–#362. The 172nd entry, `mustSortAlpha`, is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
+`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 172 supported upstream names to #358–#362. The 173rd entry, `mustSortAlpha`, is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
@@ -85,17 +85,23 @@ The following names are available independently of Helm's `FuncMap`. Native temp
 
 ## Helm-only additions
 
-### Supported (6)
+### Supported (7)
 
-`fromYaml`, `include`, `lookup`, `required`, `toYaml`, `tpl`.
+`fromYaml`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`.
 
-`HelmHelperCases` checks all six names in 23 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+`HelmHelperCases` checks all seven names in 46 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+
+`toYamlPretty` indents lists under mapping keys by two spaces. It removes only the encoder's final newline, preserving line breaks inside literal text. A null argument produces `null`; an encoding failure produces an empty string. Wrong argument counts and errors evaluating an argument still fail rendering. Use `toYaml` to retain its existing list layout.
+
+The pretty encoder writes timestamps and non-finite numbers as YAML scalars. The existing `float64` conversion accepts `"NaN"`, `"+Infinity"` and `"-Infinity"`; the shorter `"+Inf"` and `"-Inf"` become zero before encoding.
+
+Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `toYamlPretty (float64 "1")` emits `1`. This matches the rendered text, not a type-preserving round trip: a reader may interpret `<<` as a merge key or `1` as an integer. One of the 46 cases records a difference rather than a match: for `0.00001` and `1000000` as floating-point inputs, Helm writes `1e-05` and `1e+06`; HelmSharp writes `1E-05` and `1000000`.
 
 `include` preserves the helper's rendered whitespace. Trim markers act on adjacent template text, not values produced by actions. The probes compare exact strings, explicit trimming and missing-template errors. If a chart relied on implicit trimming, pipe the result through `trim` explicitly.
 
-### Unsupported (5)
+### Unsupported (4)
 
-`fromJsonArray`, `fromToml`, `fromYamlArray`, `toToml`, `toYamlPretty`.
+`fromJsonArray`, `fromToml`, `fromYamlArray`, `toToml`.
 
 ## HelmSharp renderer-only extension
 

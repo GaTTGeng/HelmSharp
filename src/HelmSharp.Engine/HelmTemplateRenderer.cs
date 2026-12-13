@@ -1379,6 +1379,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "fromJson" => SerializationFunctions.FromJson(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "toPrettyJson" => SerializationFunctions.ToPrettyJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "toYaml" => HelmYaml.Serialize(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)).TrimEnd(),
+            "toYamlPretty" => ToYamlPretty(tokens, context, pipelineValue, hasPipelineValue),
             "fromYaml" => HelmYaml.DeserializeDictionary(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
 
             // Lookup
@@ -1425,6 +1426,15 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (tokens.Count - 1 + (hasPipelineValue ? 1 : 0) != 1)
             throw new InvalidOperationException($"wrong number of args for {tokens[0]}: want 1");
         return hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
+    }
+
+    private string ToYamlPretty(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
+    {
+        var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
+        if (count != 1)
+            throw new InvalidOperationException($"wrong number of args for toYamlPretty: want 1 got {count}");
+        return PrettyYaml.Serialize(hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context));
     }
 
     private List<object?> EvaluateFunctionArguments(

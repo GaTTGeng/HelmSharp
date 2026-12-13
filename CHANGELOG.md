@@ -14,6 +14,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Support `toYamlPretty` in direct and pipeline calls, with two-space list indentation and an empty result on encoding failure. Existing `toYaml` output is unchanged (#351).
 - Compare 60 text, regex, path, URL, JSON, encoding and digest helpers with Helm CLI v4.2.2 in both direct and pipeline calls. Keep 34 observed differences separate from matching cases (#359).
 - Exercise 34 numeric, semantic version and Go template helpers against Helm CLI v4.2.2. Record differing results and rejected calls separately from matching cases (#361).
 - Compare 51 collection, default, reflection and merge helpers with Helm CLI v4.2.2. Track ten observed differences separately from matching cases without changing the renderer (#360).
