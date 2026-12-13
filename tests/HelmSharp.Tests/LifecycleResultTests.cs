@@ -318,6 +318,63 @@ public partial class ChartOperationsTests
             command.StandardOutput);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task TypedLifecycle_NonWaitingUninstallKeepsDisabledTimerAndHookFallback(int timeout)
+    {
+        static ReleaseLifecycleState Fixture()
+        {
+            const string hook = """
+                apiVersion: v1
+                kind: ConfigMap
+                metadata:
+                  name: placeholder
+                  annotations:
+                    helm.sh/hook: pre-delete
+                    helm.sh/hook-delete-policy: hook-succeeded
+                """;
+            var state = new ReleaseLifecycleState();
+            state.AddRecord(LifecycleRecord(1, manifest: TestMap + "\n---\n" + hook));
+            return state;
+        }
+
+        var request = new HelmUninstallRequest { ReleaseName = "demo", Wait = false, TimeoutSeconds = timeout };
+        var legacy = Fixture();
+        var command = await CreateLifecycleClient(legacy).UninstallAsync(request);
+        Assert.True(command.Succeeded);
+        Assert.Equal(["placeholder"], legacy.AppliedConfigMapNames);
+
+        var typed = Fixture();
+        var result = await CreateLifecycleClient(typed).UninstallResultAsync(request);
+        Assert.True(result.Succeeded);
+        Assert.Equal(legacy.RequestedPaths, typed.RequestedPaths);
+        Assert.Equal(legacy.DeleteRequestBodies, typed.DeleteRequestBodies);
+        Assert.Equal(legacy.AppliedConfigMapNames, typed.AppliedConfigMapNames);
+        Assert.Equal(1, result.Value!.DeletedCount);
+        Assert.Equal(1, result.Value.PurgedRevisionCount);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task TypedLifecycle_WaitingUninstallAndRollbackStillRejectNonPositiveTimeouts(int timeout)
+    {
+        var handler = History(LifecycleRecord(1));
+        var client = ScriptedClient(handler);
+        var uninstall = RemovalRequest();
+        uninstall.Wait = true;
+        uninstall.TimeoutSeconds = timeout;
+        var rollback = RollbackRequest();
+        rollback.TimeoutSeconds = timeout;
+
+        var removal = await client.UninstallResultAsync(uninstall);
+        var restore = await client.RollbackResultAsync(rollback);
+        Assert.Equal("TimeoutSeconds", Assert.Single(removal.Diagnostics).Field);
+        Assert.Equal("TimeoutSeconds", Assert.Single(restore.Diagnostics).Field);
+        Assert.Empty(handler.Requests);
+    }
+
     private static ReleaseLifecycleState RollbackState()
     {
         var state = new ReleaseLifecycleState();

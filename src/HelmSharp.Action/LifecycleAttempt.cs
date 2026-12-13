@@ -81,6 +81,14 @@ internal sealed class LifecycleAttempt(string operation)
         throw new ArgumentException("Invalid lifecycle option.", field);
     }
 
+    internal void ValidateUninstall(HelmUninstallRequest request)
+    {
+        // With no wait a non-positive timeout disables the operation timer. Hooks
+        // still use the configured fallback selected by ResolveUninstallHookTimeout.
+        var timeout = request.Wait || request.TimeoutSeconds > 0 ? request.TimeoutSeconds : null;
+        Validate(request.ReleaseName, timeout);
+    }
+
     internal void Validate(string name, int? timeout)
     {
         if (string.IsNullOrWhiteSpace(name) || !RequestValidator.IsHistoryLabel(name))
@@ -95,7 +103,7 @@ internal sealed class LifecycleAttempt(string operation)
         _deadline = deadline;
     }
 
-    internal void Options(HelmExecutionOptions options, string name, int timeout)
+    internal void Options(HelmExecutionOptions options, string name, int? timeout)
     {
         _loadingOptions = false;
         if (options.ServerSideApply)

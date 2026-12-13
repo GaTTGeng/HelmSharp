@@ -95,7 +95,7 @@ static async Task<string?> PreviewAsync(
 
 - `DeletedCount` 只统计收到确认的清单删除请求，不代表垃圾回收已完成。`AlreadyAbsentCount` 统计资源已不存在的幂等响应，`RetainedCount` 统计按保留策略跳过的条目。`PurgedRevisionCount` 单独统计清除的历史记录。成功保留历史时，`TombstoneRevision` 对应新卸载记录。若其写入失败，`PersistedRevision` 可能只对应旧修订的状态更新或 hook 元数据保存。
 - 失败时 `Value` 为空。按顺序查看 `Evidence.Steps`：清理条目按观察顺序编号，`NotRun` 表示按策略保留，`Succeeded` 包括已不存在的资源。带序号的 `Save` 成功步骤表示清除的记录。只要有重要写入未确认，`Unknown` 优先于 `Partial`。
-- 类型化入口在写入前检查发布标签、实际命名空间及正数超时。调用方取消时抛出异常，不返回收据。可能已写入时先核对历史和资源，再决定是否重试。
+- 类型化入口在写入前检查发布标签和实际命名空间。回滚或等待删除时要求超时为正数。卸载时若不等待，零或负数超时会禁用操作总计时器，hook 仍使用配置中的备用超时。调用方取消时抛出异常，不返回收据。可能已写入时先核对历史和资源，再决定是否重试。
 
 ## 类型化发布测试 {#typed-release-tests}
 

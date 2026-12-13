@@ -97,7 +97,7 @@ A successful rollback reports both the selected source and the new deployed revi
 
 - `DeletedCount` counts acknowledged manifest deletes, not completed garbage collection. `AlreadyAbsentCount` counts idempotent not-found responses and `RetainedCount` counts keep-policy skips. `PurgedRevisionCount` is separate. A successful retained uninstall reports `TombstoneRevision`. If that write failed, `PersistedRevision` may identify only a superseded revision or a hook metadata save.
 - On failure `Value` is absent. Read ordered `Evidence.Steps`: cleanup entries are indexed by observed order, `NotRun` denotes a kept entry, `Succeeded` includes already-absent resources, and indexed `Save` successes denote purged records. Partial cleanup and unacknowledged writes are different: `Unknown` takes precedence over `Partial`.
-- The typed entry points validate the release label, effective namespace and positive timeout before mutation. Caller cancellation throws without a receipt. Reconcile history and resources before retrying after possible writes.
+- Both methods validate the release label and effective namespace before mutation. Rollback and waiting uninstalls require a positive timeout. Without a wait, a zero or negative uninstall timeout disables the operation timer; hooks still use the configured fallback. Caller cancellation throws without a receipt. Reconcile history and resources before retrying after possible writes.
 
 ## Typed release tests {#typed-release-tests}
 

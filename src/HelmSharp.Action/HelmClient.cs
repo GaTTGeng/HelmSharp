@@ -1486,7 +1486,7 @@ public class HelmClient : IHelmClient,
                 ? nameof(request.ReleaseName) : nameof(request.DeletionPropagation));
             return Fail(error);
         }
-        attempt?.Validate(request.ReleaseName, request.TimeoutSeconds);
+        attempt?.ValidateUninstall(request);
 
         using var operation = OperationTimeout.StartIfPositive(cancellationToken, request.TimeoutSeconds);
         var operationToken = operation.Token;
@@ -1494,7 +1494,7 @@ public class HelmClient : IHelmClient,
         attempt?.LoadingOptions(operationToken);
         var context = await _contexts.CreateAsync(operationToken);
         var options = context.Options;
-        attempt?.Options(options, request.ReleaseName, context.ResolveTimeout(request.TimeoutSeconds));
+        attempt?.Options(options, request.ReleaseName, request.Wait ? context.ResolveTimeout(request.TimeoutSeconds) : null);
         RequestValidator.ValidateServerSideApplyOption(options);
         var ns = context.ResolveNamespace(request.Namespace);
         attempt?.Start(request.ReleaseName, ns, operationToken);
