@@ -78,6 +78,12 @@ Install/upgrade and these operations share `ValuesFileOrder` for the single file
 
 `ChartAuthoringOperation` formats the creation result without reading options or opening a session. The existing `HelmChartCreator` owns the files. It rejects a nonempty target before checking a starter, creates the target before copying, and can leave directories behind after an error or cancellation. Starter substitution changes file contents, not relative paths. Neither operation has access to a release store.
 
+### Chart distribution in [#281](https://github.com/GaTTGeng/HelmSharp/issues/281)
+
+`ChartDistributionOperation` owns both package and pull overloads and OCI push. Pull forwards the complete request to a fresh repository and disposes it before returning. Packaging without a dependency update uses the supplied destination and metadata overrides without reading options. When asked to update dependencies first, it uses the same delegate as the public update command. The delegate captures only the options factory, chart resolver and repository factory. A failed update returns its original result without packaging.
+
+Push still accepts a registry and optional namespace, not a tagged or digest-pinned destination. It derives the chart name and normalized tag from the archive and includes an adjacent provenance file for archive inputs. Each call disposes its own registry client and cleans up only its temporary directory for directory inputs. `ChartDistributionOperationTests` exercises these boundaries with local files and in-memory transports.
+
 ## Observable behavior and regression evidence
 
 The names below identify tests or test classes in `tests/HelmSharp.Tests` unless otherwise noted. They are representative checks, not a claim that every failure boundary is covered.
