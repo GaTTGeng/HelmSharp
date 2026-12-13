@@ -36,6 +36,8 @@ if (!result.Succeeded)
 return Results.Text(result.StandardOutput, "text/yaml");
 ```
 
+关于拟议的类型化结果以及部署失败后如何判断集群是否发生变更，参见[操作结果决策](concepts/operation-results.md)。这些是设计目标，不是现有 API。
+
 ## 使用生成的公共 API 索引
 
 生成页从当前源码列出公开类型、属性和方法。它是按名称和源码查找的索引，并非完整 API 参考文档。先用包指南判断*应该把哪一层抽象放进代码*，再根据列出的源码文件路径在仓库中找到声明，查询参数级细节。
