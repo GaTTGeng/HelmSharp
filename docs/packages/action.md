@@ -74,7 +74,7 @@ Traditional HTTP repositories and local dependencies are supported. Full OCI aut
 
 ### Trusted plugin sources (unreleased)
 
-**A plugin runs as the calling OS user.** Neither HTTPS nor an approved host proves who published the content or makes it safe to run. Do not let untrusted tenants install or run plugins through a service API. Keep the source tree and installation directory under trusted control.
+**A plugin runs with the host process's OS privileges.** `RunAsync` is not a sandbox. Neither HTTPS nor a pinned download makes code safe to run. Never let untrusted tenants install or run plugins through a service API. If a service must handle untrusted code, isolate it in an external sandbox. Keep the source tree and plugin root under trusted control.
 
 The original constructor continues to accept trusted local directories. Remote URLs require HTTPS by default. To pin a release, obtain its SHA-256 independently from a trusted source. Configure one manager per pinned artifact:
 
@@ -82,11 +82,16 @@ The original constructor continues to accept trusted local directories. Remote U
 var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOptions
 {
     AllowedHosts = ["packages.example.org"],
-    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo",
+    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo.zip",
     ExpectedSha256 = trustedReleaseSha256,
     RequireSha256 = true
 });
+await plugins.InstallAsync("demo", "https://packages.example.org/releases/demo.zip", ct);
 ```
+
+Installation writes the payload and `plugin.json` in a unique sibling directory. `List` skips it and `RunAsync` cannot select it. A single rename publishes the complete directory without replacing an existing installation. Use a filesystem that supports atomic same-directory renames. A successful rename commits the install; later cancellation does not undo it.
+
+Before publication, a failed write or cancellation triggers cleanup of that install's staging directory only. A crash or an OS error during cleanup can leave an unlisted staging directory. Wait for active installs to finish before inspecting leftovers. Existing plugin names and metadata need no migration.
 
 - The manager snapshots exact, case-insensitive ASCII host names (no ports or wildcards). A null list accepts any host; an empty list denies all. The predicate can further restrict each resolved URI, including up to five redirects. Use trusted URLs without credentials or fragments.
 - Prefer moving HTTP sources to HTTPS. `AllowInsecureHttp` explicitly permits an initial HTTP URL without confidentiality or integrity. An HTTPS request cannot redirect to HTTP. A custom `HttpMessageHandler` is caller-owned and trusted: use a single-hop anonymous handler with TLS validation, no automatic redirects, no cookies and no credentials.
@@ -94,8 +99,8 @@ var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOption
 - The pin covers the complete final response body, before extraction or text decoding. A match establishes only that these bytes match the trusted digest. It says nothing about publisher identity, archive safety, later modifications or whether the code is safe to run.
 - `VerifyContentAsync` can apply a host-defined check to a private copy of the bytes after any digest matches. Returning false, throwing or cancelling stops installation. A verified script is written byte for byte. Without a pin or verifier the previous text-to-UTF-8 conversion remains.
 - Match the original URL extension to the download: `.zip` for ZIP or `.tgz` / `.tar.gz` for one gzip-compressed tar. Do not rename ZIP to `.tgz`. Archive signatures must match the declared format. Keep names relative, with ordinary files and directories only. Links, special entries, conflicting paths and a top-level `plugin.json` are rejected. The manager owns that metadata file.
-- Extraction preserves subdirectories, not archive permission bits. It never runs setup commands. Limits are 32 MiB downloaded, 16 MiB per file, 64 MiB expanded (including tar headers and padding), 1,024 entries including tar metadata, 32 path components and a 200:1 expansion ratio. Invalid archives fail before the destination is created; this is not atomic publication on later disk errors.
-- Local paths require `AllowLocalDirectories` when using explicit options. A digest or verifier always disables local paths: directories have no single response body to verify. Use a separate manager for trusted, existing directories without links or reparse points.
+- Extraction preserves subdirectories, not archive permission bits. It never runs setup commands. Limits are 32 MiB downloaded, 16 MiB per file, 64 MiB expanded (including tar headers and padding), 1,024 entries including tar metadata, 32 path components and a 200:1 expansion ratio. An invalid archive is rejected before any entry is written.
+- Local paths require `AllowLocalDirectories` when using explicit options. A digest or verifier always disables local paths: directories have no single response body to verify. Use a separate manager for trusted, existing directories without links or reparse points. Windows copies local file contents without inheriting read-only attributes so a failed installation can be removed.
 
 `RegistryLoginAsync` and `RegistryLogoutAsync` normalize registry hosts, persist secrets through `HelmExecutionOptions.RegistryCredentialStore` (defaulting to `SecureRegistryCredentialStore`), and atomically update secret-free metadata in `HelmExecutionOptions.RegistryConfigPath` without writing plaintext passwords or base64 `auth`. See [HelmSharp.Registry](registry.md) for supported OS providers, fallback opt-in, and config boundaries.
 
