@@ -31,6 +31,23 @@ internal sealed class ReleaseSessionFactory(
             throw;
         }
     }
+
+    public async Task<IReleaseReader> OpenReaderAsync(HelmExecutionOptions options, CancellationToken cancellationToken)
+        => new Reader(await OpenAsync(options, null, null, cancellationToken));
+
+    // Do not expose the underlying session, Kubernetes client or store to readers.
+    private sealed class Reader(ReleaseSession session) : IReleaseReader
+    {
+        public async Task<IReadOnlyList<HelmReleaseRecord>> ListAsync(
+            string? namespaceName, bool allNamespaces, CancellationToken cancellationToken)
+            => await session.Store.ListAsync(namespaceName, allNamespaces, cancellationToken);
+
+        public async Task<IReadOnlyList<HelmReleaseRecord>> HistoryAsync(
+            string releaseName, string namespaceName, CancellationToken cancellationToken)
+            => await session.Store.HistoryAsync(releaseName, namespaceName, cancellationToken);
+
+        public void Dispose() => session.Dispose();
+    }
 }
 
 /// <summary>The store borrows the client. Only the session owns and disposes it.</summary>

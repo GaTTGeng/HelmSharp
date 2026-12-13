@@ -9,6 +9,7 @@ using HelmSharp.Release;
 using HelmSharp.Repo;
 using k8s;
 using k8s.Autorest;
+using static HelmSharp.Action.CommandFormatter;
 
 namespace HelmSharp.Action;
 
@@ -25,6 +26,7 @@ public class HelmClient : IHelmClient
     private readonly OperationContextFactory _contexts;
     private readonly ReleaseSessionFactory _sessions;
     private readonly ChartResolver _charts;
+    private readonly ReleaseInspector _inspector;
     private readonly Func<HelmRepositoryOptions?, HelmChartRepository> _createChartRepository;
 
     /// <summary>
@@ -56,6 +58,7 @@ public class HelmClient : IHelmClient
         _contexts = new OperationContextFactory(optionsProvider);
         _sessions = new ReleaseSessionFactory(createKubernetesClientAsync);
         _charts = new ChartResolver(_contexts, createChartRepository);
+        _inspector = new ReleaseInspector(_contexts, _sessions.OpenReaderAsync);
         _createChartRepository = createChartRepository;
     }
 
@@ -73,39 +76,13 @@ public class HelmClient : IHelmClient
     /// <param name="limit">Maximum number of releases to return; null or zero returns all.</param>
     /// <param name="cancellationToken">Token used to cancel the operation.</param>
     /// <returns>JSON array of release records ordered as stored.</returns>
-    public async Task<CommandResult> ListReleasesAsync(
+    public Task<CommandResult> ListReleasesAsync(
         string? @namespace = null,
         bool allNamespaces = false,
         string? selector = null,
         int? limit = null,
         CancellationToken cancellationToken = default)
-    {
-        var options = await _contexts.GetOptionsAsync(cancellationToken);
-        using var session = await _sessions.OpenAsync(options, null, null, cancellationToken);
-        var releases = await session.Store.ListAsync(@namespace ?? options.DefaultNamespace, allNamespaces, cancellationToken);
-
-        // Filter by label selector
-        if (!string.IsNullOrWhiteSpace(selector))
-        {
-            if (!TryParseExactLabelSelector(selector, out var selectorParts))
-            {
-                return Fail(
-                    $"unsupported label selector: {selector}. Only comma-separated exact key=value matches are supported.");
-            }
-
-            releases = releases.Where(r =>
-            {
-                if (r.Labels is null) return false;
-                return selectorParts.All(kv => r.Labels.TryGetValue(kv.Key, out var v) && v == kv.Value);
-            }).ToList();
-        }
-
-        // Apply limit
-        if (limit is > 0)
-            releases = releases.Take(limit.Value).ToList();
-
-        return Ok(JsonSerializer.Serialize(releases, JsonDefaults));
-    }
+        => _inspector.ListReleasesAsync(@namespace, allNamespaces, selector, limit, cancellationToken);
 
     /// <summary>
     /// Generates a release name from a name template (e.g., "%RELEASE-NAME%-mychart"), equivalent
@@ -126,31 +103,6 @@ public class HelmClient : IHelmClient
         if (baseName.Length > 20)
             baseName = baseName[..20];
         return $"{baseName}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
-    }
-
-    // Helm list selectors support set-based operators (!=, in, !key). Only exact
-    // equality terms are accepted so filtering stays deterministic in the managed store.
-    private static bool TryParseExactLabelSelector(
-        string selector,
-        out Dictionary<string, string> result)
-    {
-        result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var part in selector.Split(',', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var trimmed = part.Trim();
-            var eqIndex = trimmed.IndexOf('=');
-            if (eqIndex <= 0 || trimmed.IndexOf('=', eqIndex + 1) >= 0)
-            {
-                return false;
-            }
-
-            var key = trimmed[..eqIndex].Trim();
-            var value = trimmed[(eqIndex + 1)..].Trim();
-            if (string.IsNullOrWhiteSpace(key) || key.Contains('!') || !result.TryAdd(key, value))
-                return false;
-        }
-
-        return result.Count > 0;
     }
 
     /// <summary>
@@ -1434,7 +1386,7 @@ public class HelmClient : IHelmClient
         if (latest is null)
             return Fail($"release: not found: {request.ReleaseName}");
 
-        var (mainManifest, hooks) = ResolveStoredManifest(latest, ns);
+        var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
         var hookTimeout = context.ResolveUninstallHookTimeout(request.TimeoutSeconds);
         var hookExecutor = new HelmHookExecutor(client, options.FieldManager, hookTimeout);
 
@@ -1546,42 +1498,19 @@ public class HelmClient : IHelmClient
     }
 
     /// <summary>Gets the durable status of the latest stored revision of a release.</summary>
-    public async Task<CommandResult> StatusAsync(
+    public Task<CommandResult> StatusAsync(
         string releaseName,
         string? @namespace = null,
         CancellationToken cancellationToken = default)
-        => await StatusRevisionAsync(releaseName, revision: 0, @namespace, cancellationToken);
+        => _inspector.StatusAsync(releaseName, revision: 0, @namespace, cancellationToken);
 
     /// <summary>Gets the durable status for a release revision. A revision of zero selects the latest stored revision.</summary>
-    public async Task<CommandResult> StatusRevisionAsync(
+    public Task<CommandResult> StatusRevisionAsync(
         string releaseName,
         int revision,
         string? @namespace = null,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(@namespace);
-        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
-        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
-        if (lookup.Error is not null)
-            return Fail(lookup.Error);
-
-        var record = lookup.Record!;
-
-        var statusInfo = new
-        {
-            name = record.Name,
-            @namespace = record.Namespace,
-            revision = record.Revision,
-            status = record.Status,
-            chart = $"{record.ChartName}-{record.ChartVersion}",
-            app_version = record.AppVersion,
-            updated = record.UpdatedAt.ToString("o"),
-            description = record.Description,
-            notes = GetStoredNotes(record)
-        };
-        return Ok(JsonSerializer.Serialize(statusInfo, JsonDefaults));
-    }
+        => _inspector.StatusAsync(releaseName, revision, @namespace, cancellationToken);
 
     /// <summary>
     /// Rolls a release back to <paramref name="revision"/> without waiting for readiness.
@@ -1644,8 +1573,8 @@ public class HelmClient : IHelmClient
         // The rollback is stored as a NEW revision (next number) carrying the target's
         // chart/manifest; reserving it up front marks the operation in-flight so a
         // concurrent lifecycle is rejected by the pending-op guard above.
-        var (mainManifest, hooks) = ResolveStoredManifest(targetRecord, ns);
-        var (currentMainManifest, _) = ResolveStoredManifest(current, ns);
+        var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(targetRecord, ns);
+        var (currentMainManifest, _) = StoredHookCodec.ResolveStoredManifest(current, ns);
         var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
         var newRevision = await store.NextRevisionAsync(request.ReleaseName, ns, operationToken);
         var rollbackRecord = new HelmReleaseRecord
@@ -1892,227 +1821,75 @@ public class HelmClient : IHelmClient
     }
 
     /// <summary>Lists stored revision history for a release as JSON (like <c>helm history</c>).</summary>
-    public async Task<CommandResult> HistoryAsync(
+    public Task<CommandResult> HistoryAsync(
         string releaseName,
         string? @namespace = null,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
-        var history = await session.Store.HistoryAsync(releaseName, context.ResolveNamespace(@namespace), cancellationToken);
-        return history.Count == 0
-            ? Fail($"release: not found: {releaseName}")
-            : Ok(JsonSerializer.Serialize(history, JsonDefaults));
-    }
+        => _inspector.HistoryAsync(releaseName, @namespace, cancellationToken);
 
     /// <summary>
     /// Gets values stored for the latest release revision (like <c>helm get values</c>).
     /// With <paramref name="allValues"/>, returns computed values (chart defaults merged with
     /// user overrides) instead of user-supplied values only.
     /// </summary>
-    public async Task<CommandResult> GetValuesAsync(
+    public Task<CommandResult> GetValuesAsync(
         string releaseName,
         string? @namespace = null,
         bool allValues = false,
         CancellationToken cancellationToken = default)
-        => await GetValuesRevisionAsync(releaseName, revision: 0, @namespace, allValues, cancellationToken);
+        => _inspector.GetValuesAsync(releaseName, revision: 0, @namespace, allValues, cancellationToken);
 
     /// <summary>Gets values stored for a release revision. A revision of zero selects the latest stored revision.</summary>
-    public async Task<CommandResult> GetValuesRevisionAsync(
+    public Task<CommandResult> GetValuesRevisionAsync(
         string releaseName,
         int revision,
         string? @namespace = null,
         bool allValues = false,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(@namespace);
-        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
-        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
-        return lookup.Error is not null
-            ? Fail(lookup.Error)
-            : Ok(GetStoredValuesYaml(lookup.Record!, allValues));
-    }
+        => _inspector.GetValuesAsync(releaseName, revision, @namespace, allValues, cancellationToken);
 
     /// <summary>
     /// Gets the stored manifest for a release revision (like <c>helm get manifest</c>).
     /// A revision of zero selects the latest stored revision.
     /// </summary>
-    public async Task<CommandResult> GetManifestAsync(
+    public Task<CommandResult> GetManifestAsync(
         string releaseName,
         string? @namespace = null,
         int revision = 0,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(@namespace);
-        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
-
-        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
-        return lookup.Error is not null
-            ? Fail(lookup.Error)
-            : Ok(lookup.Record!.Manifest);
-    }
+        => _inspector.GetManifestAsync(releaseName, @namespace, revision, cancellationToken);
 
     /// <summary>
     /// Gets the rendered NOTES.txt stored on a release revision (like <c>helm get notes</c>).
     /// A revision of zero selects the latest stored revision; empty notes yield a placeholder message.
     /// </summary>
-    public async Task<CommandResult> GetNotesAsync(
+    public Task<CommandResult> GetNotesAsync(
         string releaseName,
         string? @namespace = null,
         int revision = 0,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(@namespace);
-        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
-
-        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
-        return lookup.Error is not null
-            ? Fail(lookup.Error)
-            : Ok(GetStoredNotes(lookup.Record!));
-    }
-
-    /// <summary>
-    /// Returns user-supplied values, or computed values (chart defaults merged with user
-    /// overrides) when <paramref name="allValues"/> is true. Older records without a stored
-    /// computed snapshot are recomputed on demand.
-    /// </summary>
-    internal static string GetStoredValuesYaml(HelmReleaseRecord record, bool allValues)
-    {
-        ArgumentNullException.ThrowIfNull(record);
-        if (!allValues)
-            return record.ValuesYaml;
-
-        if (!string.IsNullOrWhiteSpace(record.ComputedValuesYaml))
-            return record.ComputedValuesYaml;
-
-        var values = HelmYaml.DeserializeDictionary(record.ChartValuesYaml);
-        HelmValues.MergeInto(values, HelmYaml.DeserializeDictionary(record.ValuesYaml));
-        return HelmValues.ToYaml(values);
-    }
-
-    /// <summary>Returns the stored NOTES.txt, or a placeholder message when none were rendered.</summary>
-    internal static string GetStoredNotes(HelmReleaseRecord record)
-    {
-        ArgumentNullException.ThrowIfNull(record);
-        return string.IsNullOrWhiteSpace(record.Notes)
-            ? "No notes found for this release."
-            : record.Notes;
-    }
-
-    /// <summary>
-    /// Looks up a release record by revision (zero selects the highest revision) and converts
-    /// lookup failures into Helm-style error messages.
-    /// </summary>
-    private static async Task<ReleaseRecordLookup> FindReleaseRecordAsync(
-        HelmReleaseStore store,
-        string releaseName,
-        string namespaceName,
-        int revision,
-        CancellationToken cancellationToken)
-    {
-        if (revision < 0)
-        {
-            return new ReleaseRecordLookup(
-                null,
-                $"release: revision must be zero or a positive integer: {revision}");
-        }
-
-        var history = await store.HistoryAsync(releaseName, namespaceName, cancellationToken);
-        if (history.Count == 0)
-            return new ReleaseRecordLookup(null, $"release: not found: {releaseName}");
-
-        var record = revision == 0
-            ? history.MaxBy(candidate => candidate.Revision)
-            : history.FirstOrDefault(candidate => candidate.Revision == revision);
-
-        return record is null
-            ? new ReleaseRecordLookup(null, $"release: revision {revision} not found: {releaseName}")
-            : new ReleaseRecordLookup(record, null);
-    }
-
-    private sealed record ReleaseRecordLookup(HelmReleaseRecord? Record, string? Error);
+        => _inspector.GetNotesAsync(releaseName, @namespace, revision, cancellationToken);
 
     /// <summary>
     /// Lists hook resources stored on a release revision (like <c>helm get hooks</c>),
     /// including events, weight, delete policies, and last-run metadata.
     /// </summary>
-    public async Task<CommandResult> GetHooksAsync(
+    public Task<CommandResult> GetHooksAsync(
         string releaseName,
         string? @namespace = null,
         int revision = 0,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(@namespace);
-        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
-
-        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
-        if (lookup.Error is not null)
-            return Fail(lookup.Error);
-
-        var record = lookup.Record!;
-
-        var (_, hooks) = ResolveStoredManifest(record, ns);
-        if (hooks.Count == 0)
-            return Ok("No hooks found for this release.");
-
-        var output = new StringBuilder();
-        foreach (var hook in hooks)
-        {
-            output.AppendLine("---");
-            output.AppendLine($"# Hook: {hook.Name}");
-            output.AppendLine($"# Events: {string.Join(", ", hook.Events)}");
-            output.AppendLine($"# Weight: {hook.Weight}");
-            output.AppendLine($"# Delete Policies: {string.Join(", ", hook.DeletePolicies)}");
-            output.AppendLine($"# Last Run Phase: {hook.LastRunPhase ?? "Unknown"}");
-            if (hook.LastRunStartedAt is not null)
-                output.AppendLine($"# Last Run Started: {hook.LastRunStartedAt:O}");
-            if (hook.LastRunCompletedAt is not null)
-                output.AppendLine($"# Last Run Completed: {hook.LastRunCompletedAt:O}");
-            output.AppendLine(hook.Manifest);
-        }
-        return Ok(output.ToString());
-    }
+        => _inspector.GetHooksAsync(releaseName, @namespace, revision, cancellationToken);
 
     /// <summary>
     /// Returns release metadata, manifest, and user values in one output (like <c>helm get all</c>).
     /// </summary>
-    public async Task<CommandResult> GetAllAsync(
+    public Task<CommandResult> GetAllAsync(
         string releaseName,
         string? @namespace = null,
         int revision = 0,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(@namespace);
-        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
-
-        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
-        if (lookup.Error is not null)
-            return Fail(lookup.Error);
-
-        var record = lookup.Record!;
-
-        var output = new StringBuilder();
-        output.AppendLine($"NAME: {record.Name}");
-        output.AppendLine($"NAMESPACE: {record.Namespace}");
-        output.AppendLine($"REVISION: {record.Revision}");
-        output.AppendLine($"STATUS: {record.Status}");
-        output.AppendLine($"CHART: {record.ChartName}-{record.ChartVersion}");
-        output.AppendLine($"APP VERSION: {record.AppVersion ?? "N/A"}");
-        output.AppendLine($"UPDATED: {record.UpdatedAt:yyyy-MM-dd HH:mm:ss K}");
-        output.AppendLine();
-        output.AppendLine("MANIFEST:");
-        output.AppendLine(record.Manifest);
-        output.AppendLine();
-        output.AppendLine("VALUES:");
-        output.AppendLine(record.ValuesYaml);
-
-        return Ok(output.ToString());
-    }
+        => _inspector.GetAllAsync(releaseName, @namespace, revision, cancellationToken);
 
     /// <summary>
     /// Runs test hooks for a release (like <c>helm test</c>). Hooks run in weight order, then
@@ -2146,7 +1923,7 @@ public class HelmClient : IHelmClient
 
         // Test hooks are ordered by weight first (Helm semantics), then name/kind/path so
         // equal-weight hooks still run in a deterministic order across invocations.
-        var (_, hooks) = ResolveStoredManifest(latest, ns);
+        var (_, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
         var testHooks = hooks
             .Where(h => h.Events.Contains(HelmHookEvent.Test))
             .OrderBy(h => h.Weight)
@@ -3598,21 +3375,6 @@ public class HelmClient : IHelmClient
             throw new ArgumentException("WaitForJobs requires Wait.", nameof(request));
     }
 
-    /// <summary>
-    /// Splits a stored record into main manifest and hooks. Records written with explicit hook
-    /// metadata are used as-is; older records re-extract hooks from the manifest so upgrades stay
-    /// compatible with releases stored before hook persistence existed.
-    /// </summary>
-    internal static (string MainManifest, List<HelmHook> Hooks) ResolveStoredManifest(
-        HelmReleaseRecord record,
-        string defaultNamespace)
-    {
-        if (record.Hooks.Count > 0)
-            return (record.Manifest, record.Hooks.Select(FromReleaseHook).ToList());
-
-        return HelmHookExecutor.ExtractHooks(record.Manifest, defaultNamespace);
-    }
-
     private static HelmReleaseHookRecord ToReleaseHook(HelmHook hook)
         => new()
         {
@@ -3628,35 +3390,6 @@ public class HelmClient : IHelmClient
             DeletePolicies = hook.DeletePolicies.Select(ToReleaseHookDeletePolicy).ToList(),
             OutputLogPolicies = hook.OutputLogPolicies.ToList()
         };
-
-    private static HelmHook FromReleaseHook(HelmReleaseHookRecord record)
-    {
-        var hook = new HelmHook
-        {
-            Name = record.Name,
-            Kind = record.Kind,
-            Path = record.Path,
-            Manifest = record.Manifest,
-            // Namespace is not persisted on the record; recover it from the manifest identity.
-            Namespace = ManifestIdentity.Parse(record.Manifest, string.Empty)?.Namespace ?? string.Empty,
-            Weight = record.Weight,
-            LastRunStartedAt = record.LastRunStartedAt,
-            LastRunCompletedAt = record.LastRunCompletedAt,
-            LastRunPhase = record.LastRunPhase
-        };
-        foreach (var value in record.Events)
-        {
-            if (TryParseReleaseHookEvent(value, out var hookEvent))
-                hook.Events.Add(hookEvent);
-        }
-        foreach (var value in record.DeletePolicies)
-        {
-            if (TryParseReleaseHookDeletePolicy(value, out var deletePolicy))
-                hook.DeletePolicies.Add(deletePolicy);
-        }
-        hook.OutputLogPolicies.AddRange(record.OutputLogPolicies);
-        return hook;
-    }
 
     private static HelmReleaseRecord WithHookExecution(
         HelmReleaseRecord releaseRecord,
@@ -3704,37 +3437,6 @@ public class HelmClient : IHelmClient
             _ => throw new ArgumentOutOfRangeException(nameof(value), value, null)
         };
 
-    private static bool TryParseReleaseHookEvent(string value, out HelmHookEvent result)
-    {
-        result = value switch
-        {
-            "pre-install" => HelmHookEvent.PreInstall,
-            "post-install" => HelmHookEvent.PostInstall,
-            "pre-upgrade" => HelmHookEvent.PreUpgrade,
-            "post-upgrade" => HelmHookEvent.PostUpgrade,
-            "pre-delete" => HelmHookEvent.PreDelete,
-            "post-delete" => HelmHookEvent.PostDelete,
-            "pre-rollback" => HelmHookEvent.PreRollback,
-            "post-rollback" => HelmHookEvent.PostRollback,
-            "test" => HelmHookEvent.Test,
-            _ => default
-        };
-        return value is "pre-install" or "post-install" or "pre-upgrade" or "post-upgrade"
-            or "pre-delete" or "post-delete" or "pre-rollback" or "post-rollback" or "test";
-    }
-
-    private static bool TryParseReleaseHookDeletePolicy(string value, out HelmHookDeletePolicy result)
-    {
-        result = value switch
-        {
-            "before-hook-creation" => HelmHookDeletePolicy.BeforeHookCreation,
-            "hook-succeeded" => HelmHookDeletePolicy.HookSucceeded,
-            "hook-failed" => HelmHookDeletePolicy.HookFailed,
-            _ => default
-        };
-        return value is "before-hook-creation" or "hook-succeeded" or "hook-failed";
-    }
-
     /// <summary>
     /// Deletes old release records beyond the max history limit.
     /// </summary>
@@ -3780,15 +3482,4 @@ public class HelmClient : IHelmClient
             result.AddRange(valuesFiles.Where(f => f != valuesFile));
         return result.Count > 0 ? result : null;
     }
-
-    private static CommandResult Ok(string output)
-        => new() { ExitCode = 0, StandardOutput = output };
-
-    private static CommandResult Fail(string error)
-        => new() { ExitCode = 1, StandardError = error };
-
-    private static readonly JsonSerializerOptions JsonDefaults = new(JsonSerializerDefaults.Web)
-    {
-        WriteIndented = true
-    };
 }

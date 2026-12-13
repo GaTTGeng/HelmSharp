@@ -263,7 +263,7 @@ public class HelmHookTests
             ]
         };
 
-        var (resolvedManifest, hooks) = HelmClient.ResolveStoredManifest(record, "default");
+        var (resolvedManifest, hooks) = StoredHookCodec.ResolveStoredManifest(record, "default");
 
         Assert.Equal(mainManifest, resolvedManifest);
         var hook = Assert.Single(hooks);
@@ -301,7 +301,7 @@ public class HelmHookTests
                 """
         };
 
-        var (mainManifest, hooks) = HelmClient.ResolveStoredManifest(record, "default");
+        var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(record, "default");
 
         Assert.Contains("main-config", mainManifest);
         Assert.DoesNotContain("legacy-test-hook", mainManifest);
@@ -335,7 +335,7 @@ public class HelmHookTests
             ]
         };
 
-        var (_, hooks) = HelmClient.ResolveStoredManifest(record, "release-ns");
+        var (_, hooks) = StoredHookCodec.ResolveStoredManifest(record, "release-ns");
 
         Assert.Equal("hook-ns", Assert.Single(hooks).Namespace);
     }
