@@ -27,6 +27,8 @@ public class HelmClient : IHelmClient
     private readonly ReleaseSessionFactory _sessions;
     private readonly ChartResolver _charts;
     private readonly ReleaseInspector _inspector;
+    private readonly TemplateOperation _template;
+    private readonly DiffOperation _diff;
     private readonly Func<HelmRepositoryOptions?, HelmChartRepository> _createChartRepository;
 
     /// <summary>
@@ -59,6 +61,8 @@ public class HelmClient : IHelmClient
         _sessions = new ReleaseSessionFactory(createKubernetesClientAsync);
         _charts = new ChartResolver(_contexts, createChartRepository);
         _inspector = new ReleaseInspector(_contexts, _sessions.OpenReaderAsync);
+        _template = new TemplateOperation(_contexts, _charts);
+        _diff = new DiffOperation(_contexts, _charts, _sessions.OpenReaderAsync);
         _createChartRepository = createChartRepository;
     }
 
@@ -161,7 +165,7 @@ public class HelmClient : IHelmClient
             }
         }
 
-        var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
+        var valuesFiles = ValuesFileOrder.Combine(request.ValuesFile, request.ValuesFiles);
         var providedOverrides = await HelmValues.BuildOverridesAsync(valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, operationToken);
 
         // --- 3. Dry-run early exit ---
@@ -204,7 +208,7 @@ public class HelmClient : IHelmClient
         // --- 5. Resolve install-vs-upgrade state and render the manifest ---
         // isUpgrade drives .Release.IsUpgrade and which pre/post hook events fire;
         // revision is the number this operation will store if it succeeds.
-        var (isUpgrade, revision) = ResolveReleaseRenderState(existingHistory);
+        var (isUpgrade, revision) = ReleaseHistoryPolicy.ResolveReleaseRenderState(existingHistory);
         if (!isUpgrade && !request.Install)
             throw new InvalidOperationException($"release: not found: {request.ReleaseName}");
 
@@ -483,23 +487,6 @@ public class HelmClient : IHelmClient
         }
 
         return labels.Count == 0 ? null : labels;
-    }
-
-    /// <summary>
-    /// Determines whether the operation is an upgrade and which revision number to render/store.
-    /// An "uninstalled" latest record restarts at revision 1 as an install (Helm parity).
-    /// </summary>
-    internal static (bool IsUpgrade, int Revision) ResolveReleaseRenderState(
-        IReadOnlyCollection<HelmReleaseRecord> history)
-    {
-        if (history.Count == 0)
-            return (false, 1);
-
-        var latest = history.MaxBy(record => record.Revision)!;
-        // Helm treats reinstall-after-uninstall as a fresh install with revision 1.
-        var isUpgrade = !string.Equals(latest.Status, "uninstalled", StringComparison.OrdinalIgnoreCase);
-        var revision = latest.Revision + 1;
-        return (isUpgrade, revision);
     }
 
     internal static string? ResolvePreviousManifestForUpgrade(
@@ -1741,84 +1728,19 @@ public class HelmClient : IHelmClient
     /// With <c>OutputDir</c>, writes one YAML file per manifest document
     /// (<c>{kind}-{name}.yaml</c>); with <c>UseReleaseName</c>, nests under a release-named subdirectory.
     /// </summary>
-    public async Task<CommandResult> TemplateAsync(
+    public Task<CommandResult> TemplateAsync(
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
-    {
-        // Load chart, merge values, render — no cluster access and no release-store writes.
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var options = context.Options;
-        var ns = context.ResolveNamespace(request.Namespace);
-        var chart = await _charts.ResolveAndLoadAsync(request.Chart, null, options, cancellationToken);
-        var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
-        var values = await HelmValues.BuildAsync(chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, cancellationToken);
-        var renderer = new HelmTemplateRenderer(
-            chart,
-            request.ReleaseName,
-            ns,
-            values,
-            request.KubeVersion,
-            request.ApiVersions,
-            request.IsUpgrade);
-        var manifest = renderer.Render();
-        if (request.PostRenderer is not null)
-            manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
-
-        // Output to directory if specified
-        if (!string.IsNullOrWhiteSpace(request.OutputDir))
-        {
-            var outputDir = request.UseReleaseName
-                ? Path.Combine(request.OutputDir, request.ReleaseName)
-                : request.OutputDir;
-            Directory.CreateDirectory(outputDir);
-
-            // One file per manifest document: {kind}-{name}.yaml when the document has a
-            // parseable identity, otherwise a positional manifest-{n}.yaml fallback.
-            var docs = KubernetesManifestApplier.SplitDocumentsPublic(manifest);
-            var fileIndex = 0;
-            foreach (var doc in docs)
-            {
-                var identity = ManifestIdentity.Parse(doc, ns);
-                var fileName = identity is not null
-                    ? $"{identity.Kind.ToLower()}-{identity.Name}.yaml"
-                    : $"manifest-{fileIndex}.yaml";
-                var filePath = Path.Combine(outputDir, fileName);
-                await File.WriteAllTextAsync(filePath, doc, cancellationToken);
-                fileIndex++;
-            }
-            return Ok($"Templates written to: {outputDir}");
-        }
-
-        return Ok(manifest);
-    }
+        => _template.TemplateAsync(request, cancellationToken);
 
     /// <summary>
     /// Renders templates and appends rendered NOTES.txt (like <c>helm template --notes</c>).
     /// Unlike <see cref="TemplateAsync"/>, the chart path is loaded directly without remote resolution.
     /// </summary>
-    public async Task<CommandResult> TemplateWithNotesAsync(
+    public Task<CommandResult> TemplateWithNotesAsync(
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(request.Namespace);
-        var chart = await _charts.LoadAsync(request.Chart, cancellationToken);
-        var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
-        var values = await HelmValues.BuildAsync(chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, cancellationToken);
-        var renderer = new HelmTemplateRenderer(
-            chart,
-            request.ReleaseName,
-            ns,
-            values,
-            request.KubeVersion,
-            request.ApiVersions,
-            request.IsUpgrade);
-        var manifest = renderer.Render();
-        if (request.PostRenderer is not null)
-            manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
-        var notes = renderer.RenderNotes();
-        return Ok(manifest + "\n---\n# NOTES.txt:\n" + notes);
-    }
+        => _template.TemplateWithNotesAsync(request, cancellationToken);
 
     /// <summary>Lists stored revision history for a release as JSON (like <c>helm history</c>).</summary>
     public Task<CommandResult> HistoryAsync(
@@ -1993,64 +1915,11 @@ public class HelmClient : IHelmClient
     /// Prints the current deployed manifest and the manifest the given request would produce,
     /// without applying changes. This is a side-by-side manifest listing, not a unified diff.
     /// </summary>
-    public async Task<CommandResult> DiffAsync(
+    public Task<CommandResult> DiffAsync(
         string releaseName,
         HelmUpgradeInstallRequest request,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var options = context.Options;
-        var ns = context.ResolveNamespace(request.Namespace);
-        using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, cancellationToken);
-        var store = session.Store;
-
-        // --- 1. Current side: the latest deployed revision's stored manifest ---
-        // Only "deployed" records count; a failed/pending latest must not be shown as current.
-        var history = await store.HistoryAsync(releaseName, ns, cancellationToken);
-        var currentManifest = history
-            .Where(record => string.Equals(record.Status, "deployed", StringComparison.OrdinalIgnoreCase))
-            .OrderByDescending(record => record.Revision)
-            .Select(record => record.Manifest)
-            .FirstOrDefault() ?? string.Empty;
-
-        // --- 2. New side: render with the same install/upgrade render-state rules ---
-        var chart = await _charts.LoadAsync(request.Chart, cancellationToken);
-        var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
-        var values = await HelmValues.BuildAsync(chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, cancellationToken);
-        var newManifest = RenderDiffManifest(chart, releaseName, ns, values, options, history);
-
-        var output = new StringBuilder();
-        output.AppendLine("=== Current Manifest ===");
-        output.AppendLine(currentManifest);
-        output.AppendLine("=== New Manifest ===");
-        output.AppendLine(newManifest);
-        return Ok(output.ToString());
-    }
-
-    /// <summary>
-    /// Renders the prospective manifest for a diff using the same upgrade/install render state
-    /// rules (<c>.Release.IsUpgrade</c> and next revision number) as a real lifecycle operation.
-    /// </summary>
-    internal static string RenderDiffManifest(
-        HelmChart chart,
-        string releaseName,
-        string releaseNamespace,
-        Dictionary<string, object?> values,
-        HelmExecutionOptions options,
-        IReadOnlyCollection<HelmReleaseRecord> history)
-    {
-        var (isUpgrade, revision) = ResolveReleaseRenderState(history);
-        var renderer = new HelmTemplateRenderer(
-            chart,
-            releaseName,
-            releaseNamespace,
-            values,
-            options.KubeVersion,
-            options.ApiVersions,
-            isUpgrade,
-            revision);
-        return renderer.Render();
-    }
+        => _diff.DiffAsync(releaseName, request, cancellationToken);
 
     /// <summary>
     /// Checks a chart for structural problems (like <c>helm lint</c>): required Chart.yaml
@@ -3466,20 +3335,4 @@ public class HelmClient : IHelmClient
         }
     }
 
-    /// <summary>
-    /// Combines a single values file path and a list of values file paths into one enumerable.
-    /// Ordering matches Helm's precedence: <paramref name="valuesFile"/> comes first (lower
-    /// precedence), <paramref name="valuesFiles"/> are applied after (higher precedence on
-    /// conflict, since later files override earlier ones).
-    /// Exact string duplicates are silently deduplicated (does not resolve relative paths).
-    /// </summary>
-    private static IEnumerable<string>? CombineValuesFiles(string? valuesFile, List<string>? valuesFiles)
-    {
-        var result = new List<string>();
-        if (!string.IsNullOrWhiteSpace(valuesFile))
-            result.Add(valuesFile);
-        if (valuesFiles is { Count: > 0 })
-            result.AddRange(valuesFiles.Where(f => f != valuesFile));
-        return result.Count > 0 ? result : null;
-    }
 }

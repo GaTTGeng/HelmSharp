@@ -32,8 +32,15 @@ internal sealed class ReleaseSessionFactory(
         }
     }
 
-    public async Task<IReleaseReader> OpenReaderAsync(HelmExecutionOptions options, CancellationToken cancellationToken)
-        => new Reader(await OpenAsync(options, null, null, cancellationToken));
+    public Task<IReleaseReader> OpenReaderAsync(HelmExecutionOptions options, CancellationToken cancellationToken)
+        => OpenReaderAsync(options, null, null, cancellationToken);
+
+    public async Task<IReleaseReader> OpenReaderAsync(
+        HelmExecutionOptions options,
+        string? kubeConfigPath,
+        string? kubeConfigContent,
+        CancellationToken cancellationToken)
+        => new Reader(await OpenAsync(options, kubeConfigPath, kubeConfigContent, cancellationToken));
 
     // Do not expose the underlying session, Kubernetes client or store to readers.
     private sealed class Reader(ReleaseSession session) : IReleaseReader

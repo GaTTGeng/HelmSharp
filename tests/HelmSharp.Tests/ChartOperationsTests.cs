@@ -577,7 +577,7 @@ public class ChartOperationsTests : IDisposable
             new() { Revision = 3, Status = "deployed" }
         };
 
-        var state = HelmClient.ResolveReleaseRenderState(history);
+        var state = ReleaseHistoryPolicy.ResolveReleaseRenderState(history);
 
         Assert.True(state.IsUpgrade);
         Assert.Equal(4, state.Revision);
@@ -628,7 +628,7 @@ public class ChartOperationsTests : IDisposable
             new() { Revision = 2, Status = "uninstalled" }
         };
 
-        var state = HelmClient.ResolveReleaseRenderState(history);
+        var state = ReleaseHistoryPolicy.ResolveReleaseRenderState(history);
 
         Assert.False(state.IsUpgrade);
         Assert.Equal(3, state.Revision);
@@ -2478,7 +2478,7 @@ public class ChartOperationsTests : IDisposable
             new() { Revision = 2, Status = "deployed" }
         };
 
-        var manifest = HelmClient.RenderDiffManifest(
+        var manifest = DiffOperation.RenderDiffManifest(
             chart,
             "diff-release",
             "default",

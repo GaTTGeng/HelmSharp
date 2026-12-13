@@ -1,0 +1,165 @@
+using HelmSharp.Action;
+using HelmSharp.PostRenderer;
+
+namespace HelmSharp.Tests;
+
+public sealed class TemplateOperationTests : IDisposable
+{
+    private readonly DirectoryInfo _temp = Directory.CreateTempSubdirectory("helmsharp-template-");
+
+    public void Dispose() => _temp.Delete(recursive: true);
+
+    [Fact]
+    public void ValuesFileOrder_SkipsOnlyExactMatchesOfTheSingleFile()
+    {
+        Assert.Null(ValuesFileOrder.Combine(" ", []));
+        Assert.Equal(new[] { "a", "b", "./a", "b" }, ValuesFileOrder.Combine("a", ["b", "a", "./a", "b"]));
+    }
+
+    [Fact]
+    public async Task Template_OrdersFilesAndOverridesBeforeRenderingNotes()
+    {
+        var first = Path.Combine(_temp.FullName, "first.yaml");
+        var second = Path.Combine(_temp.FullName, "second.yaml");
+        await File.WriteAllTextAsync(first, "service: { port: 1000 }");
+        await File.WriteAllTextAsync(second, "service: { port: 2000 }");
+        var provider = new Options();
+        var operation = Create(provider);
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("notes"),
+            ReleaseName = "demo",
+            ValuesFile = first,
+            ValuesFiles = [second, first]
+        };
+
+        var plain = await operation.TemplateAsync(request);
+        Assert.Contains("port: \"2000\"", plain.StandardOutput);
+        Assert.DoesNotContain("NOTES.txt", plain.StandardOutput);
+
+        request.ValuesContent = "service: { port: 3000 }";
+        request.SetValues = new() { ["service.port"] = "4000" };
+        request.SetStringValues = new() { ["service.port"] = "5000" };
+        request.SetJsonValues = new() { ["service.port"] = "6000" };
+        request.OutputDir = Path.Combine(_temp.FullName, "unused");
+        request.PostRenderer = new PostRenderer((manifest, _) =>
+        {
+            Assert.Contains("port: \"6000\"", manifest);
+            Assert.DoesNotContain("NOTES.txt", manifest);
+            return "transformed\n";
+        });
+
+        var notes = await operation.TemplateWithNotesAsync(request);
+        var facade = new HelmClient(provider, (_, _, _, _) => throw new InvalidOperationException("Unexpected cluster access."));
+        var forwarded = await facade.TemplateWithNotesAsync(request);
+
+        Assert.Equal(0, notes.ExitCode);
+        Assert.Empty(notes.StandardError);
+        Assert.Equal(notes.StandardOutput, forwarded.StandardOutput);
+        Assert.StartsWith("transformed\n\n---\n# NOTES.txt:\n", notes.StandardOutput);
+        Assert.EndsWith("Release: demo\nNamespace: team\nService port: 6000", notes.StandardOutput.ReplaceLineEndings("\n"));
+        Assert.False(Directory.Exists(request.OutputDir));
+        Assert.Equal(6, provider.Reads);
+    }
+
+    [Fact]
+    public async Task Template_WritesPostRenderedDocumentsOnlyUnderTheRelease()
+    {
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("minimal"),
+            ReleaseName = "demo",
+            OutputDir = _temp.FullName,
+            UseReleaseName = true,
+            PostRenderer = new PostRenderer((_, _) =>
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: changed\n---\nmessage: extra\n")
+        };
+        var result = await Create(new Options()).TemplateAsync(request);
+        var dir = Path.Combine(_temp.FullName, request.ReleaseName);
+        Assert.Equal($"Templates written to: {dir}", result.StandardOutput);
+        Assert.Empty(Directory.GetFiles(_temp.FullName));
+        Assert.Equal(2, Directory.GetFiles(dir).Length);
+        Assert.Contains("name: changed", await File.ReadAllTextAsync(Path.Combine(dir, "configmap-changed.yaml")));
+        Assert.Equal("message: extra", (await File.ReadAllTextAsync(Path.Combine(dir, "manifest-1.yaml"))).Trim());
+    }
+
+    [Fact]
+    public async Task Template_PropagatesResolverFailureBeforeLoadingOrReadingValues()
+    {
+        var provider = new Options();
+        var request = new HelmTemplateRequest
+        {
+            Chart = "https://repo.test/chart.tgz",
+            ValuesFile = Path.Combine(_temp.FullName, "missing")
+        };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Create(provider).TemplateAsync(request));
+        Assert.Equal("repository", error.Message);
+        Assert.Equal(1, provider.Reads);
+    }
+
+    [Fact]
+    public async Task Template_RenderFailurePrecedesPostRenderingAndDirectoryCreation()
+    {
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("error-required"),
+            ReleaseName = "demo",
+            OutputDir = Path.Combine(_temp.FullName, "invalid"),
+            PostRenderer = new PostRenderer((_, _) => throw new InvalidOperationException("Unexpected post-render."))
+        };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Create(new Options()).TemplateAsync(request));
+        Assert.Contains("missing value for name", error.ToString());
+        Assert.False(Directory.Exists(request.OutputDir));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PostRendererCancellation_PropagatesWithoutWritingFiles(bool notes)
+    {
+        using var caller = new CancellationTokenSource();
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("notes"),
+            ReleaseName = "demo",
+            OutputDir = Path.Combine(_temp.FullName, "canceled"),
+            PostRenderer = new PostRenderer((_, token) =>
+            {
+                Assert.Equal(caller.Token, token);
+                caller.Cancel();
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("Expected caller cancellation.");
+            })
+        };
+        var operation = Create(new Options());
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => notes
+            ? operation.TemplateWithNotesAsync(request, caller.Token)
+            : operation.TemplateAsync(request, caller.Token));
+        Assert.Equal(caller.Token, error.CancellationToken);
+        Assert.False(Directory.Exists(request.OutputDir));
+    }
+
+    private static TemplateOperation Create(Options provider)
+    {
+        var contexts = new OperationContextFactory(provider);
+        return new TemplateOperation(contexts, new ChartResolver(contexts,
+            _ => throw new InvalidOperationException("repository")));
+    }
+
+    private sealed class Options : IHelmOptionsProvider
+    {
+        public int Reads { get; private set; }
+
+        public ValueTask<HelmExecutionOptions> GetHelmAsync(CancellationToken cancellationToken = default)
+        {
+            Reads++;
+            return ValueTask.FromResult(new HelmExecutionOptions { DefaultNamespace = "team" });
+        }
+    }
+
+    private sealed class PostRenderer(Func<string, CancellationToken, string> run) : IPostRenderer
+    {
+        public Task<string> RunAsync(string renderedManifest, CancellationToken cancellationToken = default)
+            => Task.FromResult(run(renderedManifest, cancellationToken));
+    }
+}
