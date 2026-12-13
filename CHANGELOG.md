@@ -17,6 +17,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Support Sprig’s `all` and `any` in templates. Both evaluate every argument and treat nonempty strings, including `"false"`, as present (#338).
 - Support `add1f`, `addf`, `subf`, `mulf`, `divf`, `maxf` and `minf` in templates. Pipelines supply the last operand, and division by zero stops rendering (#342).
 - Support `regexQuoteMeta`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll` and `mustRegexSplit`. Strict calls report invalid patterns and use the final pipeline argument for the input, replacement or limit. See the [matching limits](docs/template-function-compatibility.md) (#344).
+- Support `osBase`, `osClean`, `osDir`, `osExt` and `osIsAbs` in templates. These helpers use the [renderer host’s path rules](docs/template-function-compatibility.md) without accessing the filesystem. Existing unprefixed helpers are unchanged (#346).
 - Support Sprig’s `biggest` in direct and pipeline calls. It compares signed 64-bit integers without changing the managed `max` helper’s floating-point behavior (#341).
 - Support `seq` and `toStrings` in direct and pipeline calls. Both helpers fail rendering above the documented item limits instead of truncating the result (#340).
 - Add `fromJsonArray`, `fromYamlArray`, `mustFromJson`, `mustToPrettyJson` and `mustToRawJson` to the managed renderer. The array helpers return a one-item diagnostic list for invalid data; the strict JSON helpers fail rendering on conversion errors (#349).
