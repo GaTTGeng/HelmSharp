@@ -36,6 +36,7 @@ public class HelmClient : IHelmClient,
     private readonly ReleaseInspector _inspector;
     private readonly TemplateOperation _template;
     private readonly DiffOperation _diff;
+    private readonly ChartInspectionOperation _inspection;
     private readonly Func<HelmRepositoryOptions?, HelmChartRepository> _createChartRepository;
 
     /// <summary>
@@ -70,6 +71,7 @@ public class HelmClient : IHelmClient,
         _inspector = new ReleaseInspector(_contexts, _sessions.OpenReaderAsync);
         _template = new TemplateOperation(_contexts, _charts);
         _diff = new DiffOperation(_contexts, _charts, _sessions.OpenReaderAsync);
+        _inspection = new ChartInspectionOperation(_contexts, _charts);
         _createChartRepository = createChartRepository;
     }
 
@@ -1933,124 +1935,36 @@ public class HelmClient : IHelmClient,
     /// fields, template renderability, and unclosed template expressions. Renders under the
     /// fixed identity "lint-test" in namespace "default". Errors fail the command; warnings do not.
     /// </summary>
-    public async Task<CommandResult> LintAsync(
+    public Task<CommandResult> LintAsync(
         string chartPath,
         string? valuesContent = null,
         Dictionary<string, string>? setValues = null,
         CancellationToken cancellationToken = default)
-    {
-        var warnings = new List<string>();
-        var errors = new List<string>();
-
-        try
-        {
-            var chart = await _charts.LoadAsync(chartPath, cancellationToken);
-
-            // Validate Chart.yaml
-            if (string.IsNullOrWhiteSpace(chart.Name))
-                errors.Add("Chart.yaml: name is required");
-            if (string.IsNullOrWhiteSpace(chart.Version))
-                errors.Add("Chart.yaml: version is required");
-
-            // Validate templates render
-            if (chart.Templates.Count == 0)
-                warnings.Add("No templates found in chart");
-
-            var values = await HelmValues.BuildAsync(chart, (IEnumerable<string>?)null, valuesContent, setValues, null, null, null, cancellationToken);
-            var renderer = new HelmTemplateRenderer(chart, "lint-test", "default", values);
-
-            try
-            {
-                var manifest = renderer.Render();
-                if (string.IsNullOrWhiteSpace(manifest))
-                    warnings.Add("Chart renders to empty manifest");
-            }
-            catch (Exception ex)
-            {
-                errors.Add($"Template rendering failed: {ex.Message}");
-            }
-
-            // Check for common issues
-            foreach (var (path, content) in chart.Templates)
-            {
-                if (content.Contains("{{", StringComparison.Ordinal) && !content.Contains("}}", StringComparison.Ordinal))
-                    warnings.Add($"{path}: unclosed template expression");
-            }
-        }
-        catch (Exception ex)
-        {
-            errors.Add($"Failed to load chart: {ex.Message}");
-        }
-
-        var output = new StringBuilder();
-        if (warnings.Count > 0)
-        {
-            output.AppendLine("[WARNING]");
-            foreach (var w in warnings)
-                output.AppendLine($"  {w}");
-        }
-        if (errors.Count > 0)
-        {
-            output.AppendLine("[ERROR]");
-            foreach (var e in errors)
-                output.AppendLine($"  {e}");
-        }
-        if (warnings.Count == 0 && errors.Count == 0)
-            output.AppendLine("Lint OK: no issues found");
-
-        return errors.Count > 0 ? Fail(output.ToString()) : Ok(output.ToString());
-    }
+        => _inspection.LintAsync(chartPath, valuesContent, setValues, cancellationToken);
 
     /// <summary>
     /// Renders a chart's manifest (like <c>helm show manifest</c>) under the fixed identity
     /// "show". The chart reference may be a local path or a remote/OCI reference to pull.
     /// </summary>
-    public async Task<CommandResult> ShowManifestAsync(
+    public Task<CommandResult> ShowManifestAsync(
         string chartPath,
         string? version = null,
         string? valuesContent = null,
         Dictionary<string, string>? setValues = null,
         CancellationToken cancellationToken = default)
-    {
-        var chart = await _charts.ResolveAndLoadAsync(chartPath, version,
-            await _contexts.GetOptionsAsync(cancellationToken), cancellationToken);
-        var values = await HelmValues.BuildAsync(chart, (IEnumerable<string>?)null, valuesContent, setValues, null, null, null, cancellationToken);
-        var renderer = new HelmTemplateRenderer(chart, "show", "default", values);
-        return Ok(renderer.Render());
-    }
+        => _inspection.ShowManifestAsync(chartPath, version, valuesContent, setValues, cancellationToken);
 
     /// <summary>Prints Chart.yaml metadata as JSON (like <c>helm show chart</c>).</summary>
-    public async Task<CommandResult> ShowChartAsync(
+    public Task<CommandResult> ShowChartAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-    {
-        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
-        var info = new
-        {
-            name = chart.Name,
-            version = chart.Version,
-            appVersion = chart.AppVersion,
-            description = chart.Description,
-            type = chart.Type ?? "application",
-            deprecated = chart.Deprecated,
-            home = chart.Home,
-            sources = chart.Sources,
-            keywords = chart.Keywords,
-            maintainers = chart.Maintainers,
-            dependencies = chart.Dependencies.Select(d => new { d.Name, d.Version, d.Repository, d.Condition, d.Enabled }),
-            templates = chart.Templates.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList()
-        };
-        return Ok(JsonSerializer.Serialize(info, JsonDefaults));
-    }
+        => _inspection.ShowChartAsync(chartPath, cancellationToken);
 
     /// <summary>Prints the chart's default values.yaml (like <c>helm show values</c>).</summary>
-    public async Task<CommandResult> ShowValuesAsync(
+    public Task<CommandResult> ShowValuesAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-    {
-        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
-        return Ok(chart.ValuesYaml);
-    }
+        => _inspection.ShowValuesAsync(chartPath, cancellationToken);
 
     /// <summary>
     /// Downloads a chart archive from a repository URL or OCI reference to <paramref name="destination"/>
@@ -2137,15 +2051,12 @@ public class HelmClient : IHelmClient,
     /// Scaffolds a new chart from the default starter (or the given starter path),
     /// like <c>helm create</c>.
     /// </summary>
-    public async Task<CommandResult> CreateAsync(
+    public Task<CommandResult> CreateAsync(
         string chartName,
         string? destination = null,
         string? starter = null,
         CancellationToken cancellationToken = default)
-    {
-        var path = await HelmChartCreator.CreateAsync(chartName, destination, starter, cancellationToken);
-        return Ok($"Created chart: {path}");
-    }
+        => ChartAuthoringOperation.CreateAsync(chartName, destination, starter, cancellationToken);
 
     /// <summary>Resolves Chart.yaml dependencies and rewrites Chart.lock (like <c>helm dependency update</c>).</summary>
     public async Task<CommandResult> DependencyUpdateAsync(
@@ -2662,44 +2573,16 @@ public class HelmClient : IHelmClient,
     /// Returns the chart's README.md (searched in templates first, then the chart root).
     /// Missing README is not an error; a placeholder message is returned.
     /// </summary>
-    public async Task<CommandResult> ShowReadmeAsync(
+    public Task<CommandResult> ShowReadmeAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-    {
-        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
-
-        foreach (var (path, content) in chart.Templates)
-        {
-            var fileName = Path.GetFileName(path);
-            if (fileName.Equals("README.md", StringComparison.OrdinalIgnoreCase))
-                return Ok(content);
-        }
-
-        // Check for README.md in chart root
-        var readmePath = Path.Combine(chartPath, "README.md");
-        if (File.Exists(readmePath))
-            return Ok(await File.ReadAllTextAsync(readmePath, Encoding.UTF8, cancellationToken));
-
-        return Ok("No README found for this chart.");
-    }
+        => _inspection.ShowReadmeAsync(chartPath, cancellationToken);
 
     /// <summary>Prints the chart's crds/ resources as YAML documents (like <c>helm show crds</c>).</summary>
-    public async Task<CommandResult> ShowCrdsAsync(
+    public Task<CommandResult> ShowCrdsAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-    {
-        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
-        if (chart.Crds.Count == 0)
-            return Ok("No CRDs found in this chart.");
-
-        var output = new StringBuilder();
-        foreach (var crd in chart.Crds)
-        {
-            output.AppendLine("---");
-            output.AppendLine(HelmYaml.Serialize(crd));
-        }
-        return Ok(output.ToString());
-    }
+        => _inspection.ShowCrdsAsync(chartPath, cancellationToken);
 
     /// <summary>Generates a repository index for <paramref name="dirPath"/> (like <c>helm repo index</c>).</summary>
     public async Task<CommandResult> RepoIndexAsync(
@@ -2798,64 +2681,10 @@ public class HelmClient : IHelmClient,
     /// Prints Chart.yaml metadata, values.yaml, all templates, CRDs, and rendered NOTES.txt
     /// in one combined listing (like <c>helm show all</c>).
     /// </summary>
-    public async Task<CommandResult> ShowAllAsync(
+    public Task<CommandResult> ShowAllAsync(
         string chartPath,
         CancellationToken cancellationToken = default)
-    {
-        var chart = await _charts.LoadAsync(chartPath, cancellationToken);
-
-        var output = new StringBuilder();
-
-        // Chart metadata
-        output.AppendLine("---");
-        output.AppendLine("# Chart.yaml");
-        output.AppendLine("apiVersion: v2");
-        output.AppendLine($"name: {chart.Name}");
-        output.AppendLine($"version: {chart.Version}");
-        if (chart.AppVersion is not null) output.AppendLine($"appVersion: {chart.AppVersion}");
-        if (chart.Description is not null) output.AppendLine($"description: {chart.Description}");
-        if (chart.Type is not null) output.AppendLine($"type: {chart.Type}");
-        if (chart.Home is not null) output.AppendLine($"home: {chart.Home}");
-
-        // Values
-        output.AppendLine();
-        output.AppendLine("---");
-        output.AppendLine("# values.yaml");
-        output.AppendLine(chart.ValuesYaml);
-
-        // Templates
-        output.AppendLine();
-        output.AppendLine("---");
-        output.AppendLine("# Templates");
-        foreach (var (path, content) in chart.Templates.OrderBy(kv => kv.Key, StringComparer.Ordinal))
-        {
-            output.AppendLine($"# {path}");
-            output.AppendLine(content);
-        }
-
-        // CRDs
-        if (chart.Crds.Count > 0)
-        {
-            output.AppendLine();
-            output.AppendLine("---");
-            output.AppendLine("# CRDs");
-            foreach (var crd in chart.Crds)
-                output.AppendLine(HelmYaml.Serialize(crd));
-        }
-
-        // NOTES.txt
-        var renderer = new HelmTemplateRenderer(chart, "show-all", "default", new Dictionary<string, object?>());
-        var notes = renderer.RenderNotes();
-        if (!string.IsNullOrWhiteSpace(notes))
-        {
-            output.AppendLine();
-            output.AppendLine("---");
-            output.AppendLine("# NOTES.txt");
-            output.AppendLine(notes);
-        }
-
-        return Ok(output.ToString());
-    }
+        => _inspection.ShowAllAsync(chartPath, cancellationToken);
 
     /// <summary>
     /// Prints the Helm-style environment variables HelmSharp honors (like <c>helm env</c>).
