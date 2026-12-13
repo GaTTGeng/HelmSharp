@@ -92,6 +92,7 @@ const englishSidebar = [
       { text: 'Roadmap', link: '/roadmap' },
       { text: 'Project governance', link: '/governance' },
       { text: 'Release and security continuity', link: '/maintainer-continuity' },
+      { text: 'Backup maintainer checklist', link: '/backup-maintainer' },
       { text: 'Migrate from Helm CLI', link: '/migration/from-helm-cli' },
       { text: 'Changelog', link: 'https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md' }
     ]
@@ -188,6 +189,7 @@ const chineseSidebar = [
       { text: '路线图', link: '/zh/roadmap' },
       { text: '项目治理', link: '/zh/governance' },
       { text: '发布与安全职责的连续性', link: '/zh/maintainer-continuity' },
+      { text: '后备维护者交接清单', link: '/zh/backup-maintainer' },
       { text: '从 Helm CLI 迁移', link: '/zh/migration/from-helm-cli' },
       { text: '更新日志', link: 'https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md' }
     ]

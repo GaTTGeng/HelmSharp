@@ -1,6 +1,6 @@
 # Release and security continuity
 
-[简体中文](./zh/maintainer-continuity.md) · [Who can make decisions](./governance.md)
+[简体中文](./zh/maintainer-continuity.md) · [Who can make decisions](./governance.md) · [Backup maintainer checklist](./backup-maintainer.md)
 
 ## Current risk and review date
 

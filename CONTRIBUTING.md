@@ -4,6 +4,8 @@ Thanks for considering a contribution to HelmSharp.
 
 For review and release responsibilities, decision making and how to become a maintainer, see [Project governance](docs/governance.md) · [项目治理](docs/zh/governance.md).
 
+For a proposed handoff, use the [backup maintainer checklist](docs/backup-maintainer.md) · [后备维护者交接清单](docs/zh/backup-maintainer.md).
+
 ## Development Setup
 
 Install the .NET 8, .NET 9, and .NET 10 SDKs, then run:

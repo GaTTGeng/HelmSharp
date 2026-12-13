@@ -13,6 +13,10 @@ Please include:
 - Reproduction steps or a minimal proof of concept.
 - Impact and any known mitigations.
 
+## Maintainer handoff
+
+For a private response handoff exercise, see the [backup maintainer checklist](docs/backup-maintainer.md) · [后备维护者交接清单](docs/zh/backup-maintainer.md). Use only fictional reports for drills.
+
 ## Supported Versions
 
 Security fixes target the latest `master` branch, the active `develop` branch, and the latest published package version.
