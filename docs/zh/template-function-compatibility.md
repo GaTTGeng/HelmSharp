@@ -13,13 +13,15 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| 已支持 | 183 | 托管渲染器会调度该函数。聚焦测试和 golden 测试保护当前表面；逐项 Helm CLI 覆盖由 #214 跟踪。 |
-| 未支持 | 53 | 渲染器产生 `Helm template function '<name>' is not supported by the managed renderer.`；`Render()` 会附加模板路径。 |
+| 已支持 | 184 | 托管渲染器会调度该函数。聚焦测试和 golden 测试保护当前表面；逐项 Helm CLI 覆盖由 #214 跟踪。 |
+| 未支持 | 52 | 渲染器产生 `Helm template function '<name>' is not supported by the managed renderer.`；`Render()` 会附加模板路径。 |
 | 有意排除 | 2 | Helm 从 Sprig 函数映射中删除该 helper；HelmSharp 同样拒绝并提供带路径的诊断。 |
+
+清单计入了 `trimAll`，但未单独计入 Sprig 已弃用的小写别名 `trimall`。Helm CLI v4.2.2 接受这两种拼写，托管渲染器只支持 `trimAll`。小写别名留待 [Helm v4 清单复核](https://github.com/GaTTGeng/HelmSharp/issues/393) 时处理。
 
 ## 逐项 CLI 对照
 
-`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` 将 182 个已支持的上游名称分别分配给 #358–#362。第 183 个名称 `mustSortAlpha` 是渲染器专有扩展。**分配归属不等于通过测试**。未支持和有意排除的名称不计入对照范围。
+`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` 将 183 个已支持的上游名称分别分配给 #358–#362。`mustSortAlpha` 是渲染器专有扩展。**分配归属不等于通过测试**。未支持和有意排除的名称不计入对照范围。
 
 运行 `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`。即使没有安装 Helm，归属检查也会核对中英文矩阵。安装 Helm 后，首批用例对照 `substr` 的直接调用、管道调用与非法范围错误，并分别校验两个渲染器生成的 `uuidv4` 的版本及变体。测试输出记录实际 CLI 版本和 CI 固定版本。这些用例不代表整个函数组都已验证。
 
@@ -34,10 +36,12 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 ### 数值函数、语义版本与 Go 内建函数
 
-`NumericFunctionCases` 使用 Helm CLI v4.2.2 对照 34 个已支持的函数。67 个用例中，41 个用例的观测值或失败行为一致，包括数值转换、直接调用、管道调用以及无参数的 `max`。其余 26 个用例**记录差异，不计为行为一致**：
+`NumericFunctionCases` 使用 Helm CLI v4.2.2 对照 35 个已支持的函数。76 个用例中，48 个用例的观测值或失败行为一致，包括数值转换、直接调用、管道调用以及无参数的 `max`。其余 28 个用例**记录差异，不计为行为一致**：
 
-- 15 个用例的返回值不同。例如，托管渲染器给 2⁵³ 加一时会丢失增量，`div 5 2` 返回 2.5 而不是 2，`len "雪"` 返回 1 而不是 UTF-8 字节数 3。用例还覆盖舍入、管道参数顺序、字符串参与的 `and`，以及 `printf` 的精度、混合占位符和诊断文本。
+- 17 个用例的返回值不同。例如，托管渲染器执行 `add 9007199254740992 1` 时会丢失增量，`div 5 2` 返回 2.5 而不是 2，`len "雪"` 返回 1 而不是 UTF-8 字节数 3。用例还覆盖舍入、管道参数顺序、字符串参与的 `and`，以及 `printf` 的精度、混合占位符和诊断文本。
 - 11 个用例在 Helm 中报错，托管渲染器则返回值，包括参数个数错误、除数或取模的模数为零、版本或约束无效、比较和索引错误，以及 `printf` 缺少格式字符串。已有格式字符串但缺少对应参数时，Helm 会返回 `%!d(MISSING)` 之类的文本。
+
+`add1` 只接受一个参数，既可直接传入，也可通过管道传入。两端执行 `add1 2.8` 都返回 3，执行 `add1 "2.8"` 都返回 1。但整数字符串的进制处理[仍有差异](https://github.com/GaTTGeng/HelmSharp/issues/383)：`add1 "010"` 和 `"0xff" | add1` 在 Helm 中分别返回 9 和 256，在托管渲染器中分别返回 11 和 1。
 
 `semver` 和 `semverCompare` 的用例覆盖模板中的版本规范化、复合约束和预发布版本，不涉及 Chart 的 `kubeVersion` 校验。
 
@@ -53,9 +57,9 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 ## Sprig v3.3.0 清单
 
-### 已支持（159）
+### 已支持（160）
 
-`abbrev`, `add`, `adler32sum`, `ago`, `append`, `atoi`, `b32dec`, `b32enc`, `b64dec`, `b64enc`, `base`, `bcrypt`, `camelcase`, `cat`, `ceil`, `clean`, `coalesce`, `compact`, `concat`, `contains`, `date`, `date_in_zone`, `date_modify`, `dateInZone`, `dateModify`, `deepCopy`, `deepEqual`, `default`, `dict`, `dig`, `dir`, `div`, `duration`, `durationRound`, `empty`, `ext`, `fail`, `first`, `float64`, `floor`, `fromJson`, `genPrivateKey`, `get`, `has`, `hasKey`, `hasPrefix`, `hasSuffix`, `htmlDate`, `htmlDateInZone`, `indent`, `initial`, `initials`, `int`, `int64`, `isAbs`, `join`, `kebabcase`, `keys`, `kindIs`, `kindOf`, `last`, `list`, `lower`, `max`, `merge`, `mergeOverwrite`, `min`, `mod`, `mul`, `must_date_modify`, `mustAppend`, `mustCompact`, `mustDateModify`, `mustDeepCopy`, `mustFromJson`, `mustHas`, `mustMerge`, `mustMergeOverwrite`, `mustPrepend`, `mustRegexReplaceAllLiteral`, `mustReverse`, `mustToDate`, `mustToJson`, `mustToPrettyJson`, `mustToRawJson`, `mustUniq`, `mustWithout`, `nindent`, `nospace`, `now`, `omit`, `pick`, `pluck`, `plural`, `prepend`, `quote`, `randAlpha`, `randAlphaNum`, `randAscii`, `randInt`, `randNumeric`, `regexFind`, `regexFindAll`, `regexMatch`, `regexReplaceAll`, `regexReplaceAllLiteral`, `regexSplit`, `repeat`, `replace`, `rest`, `reverse`, `round`, `semver`, `semverCompare`, `set`, `sha1sum`, `sha256sum`, `sha512sum`, `shuffle`, `slice`, `snakecase`, `sortAlpha`, `split`, `splitList`, `squote`, `sub`, `substr`, `swapcase`, `ternary`, `title`, `toDate`, `toDecimal`, `toJson`, `toPrettyJson`, `toRawJson`, `toString`, `trim`, `trimAll`, `trimPrefix`, `trimSuffix`, `trunc`, `tuple`, `typeIs`, `typeIsLike`, `typeOf`, `uniq`, `unixEpoch`, `unset`, `until`, `untilStep`, `untitle`, `upper`, `urlJoin`, `urlParse`, `uuidv4`, `values`, `without`, `wrap`, `wrapWith`。
+`abbrev`, `add`, `add1`, `adler32sum`, `ago`, `append`, `atoi`, `b32dec`, `b32enc`, `b64dec`, `b64enc`, `base`, `bcrypt`, `camelcase`, `cat`, `ceil`, `clean`, `coalesce`, `compact`, `concat`, `contains`, `date`, `date_in_zone`, `date_modify`, `dateInZone`, `dateModify`, `deepCopy`, `deepEqual`, `default`, `dict`, `dig`, `dir`, `div`, `duration`, `durationRound`, `empty`, `ext`, `fail`, `first`, `float64`, `floor`, `fromJson`, `genPrivateKey`, `get`, `has`, `hasKey`, `hasPrefix`, `hasSuffix`, `htmlDate`, `htmlDateInZone`, `indent`, `initial`, `initials`, `int`, `int64`, `isAbs`, `join`, `kebabcase`, `keys`, `kindIs`, `kindOf`, `last`, `list`, `lower`, `max`, `merge`, `mergeOverwrite`, `min`, `mod`, `mul`, `must_date_modify`, `mustAppend`, `mustCompact`, `mustDateModify`, `mustDeepCopy`, `mustFromJson`, `mustHas`, `mustMerge`, `mustMergeOverwrite`, `mustPrepend`, `mustRegexReplaceAllLiteral`, `mustReverse`, `mustToDate`, `mustToJson`, `mustToPrettyJson`, `mustToRawJson`, `mustUniq`, `mustWithout`, `nindent`, `nospace`, `now`, `omit`, `pick`, `pluck`, `plural`, `prepend`, `quote`, `randAlpha`, `randAlphaNum`, `randAscii`, `randInt`, `randNumeric`, `regexFind`, `regexFindAll`, `regexMatch`, `regexReplaceAll`, `regexReplaceAllLiteral`, `regexSplit`, `repeat`, `replace`, `rest`, `reverse`, `round`, `semver`, `semverCompare`, `set`, `sha1sum`, `sha256sum`, `sha512sum`, `shuffle`, `slice`, `snakecase`, `sortAlpha`, `split`, `splitList`, `squote`, `sub`, `substr`, `swapcase`, `ternary`, `title`, `toDate`, `toDecimal`, `toJson`, `toPrettyJson`, `toRawJson`, `toString`, `trim`, `trimAll`, `trimPrefix`, `trimSuffix`, `trunc`, `tuple`, `typeIs`, `typeIsLike`, `typeOf`, `uniq`, `unixEpoch`, `unset`, `until`, `untilStep`, `untitle`, `upper`, `urlJoin`, `urlParse`, `uuidv4`, `values`, `without`, `wrap`, `wrapWith`。
 
 `mustFromJson` 可解码对象、数组、标量和 `null`。JSON 格式错误时，渲染失败。`mustToPrettyJson` 使用两个空格缩进并转义 HTML 敏感字符；`mustToRawJson` 生成紧凑的 JSON，保留 `<`、`>` 和 `&`。遇到非有限数等无法编码的值时，两者都会中止渲染。
 
@@ -67,9 +71,9 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 `dateModify` 和 `date_modify` 的第一个参数是带可选正负号的时长，第二个参数是时间。可组合使用 `h`、`m`、`s`、`ms`、`us`（也写作 `µs` 或 `μs`）和 `ns`，例如 `-1h30m`。无效时长（如 `1d`）会保留原时间，`mustDateModify` 和 `must_date_modify` 则会终止渲染。`date_in_zone` 依次接收 Go 时间布局、时间或 Unix 秒数、时区；未知时区回退到 UTC。Helm CLI v4.2.2 的对照用例验证实际经过的时间：纽约在 2024 年 3 月 10 日从 01:30 EST 起加一小时，结果是 03:30 EDT。
 
-### 未支持（47）
+### 未支持（46）
 
-`abbrevboth`, `add1`, `add1f`, `addf`, `all`, `any`, `biggest`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `splitn`, `subf`, `toStrings`。
+`abbrevboth`, `add1f`, `addf`, `all`, `any`, `biggest`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `splitn`, `subf`, `toStrings`。
 
 ### Helm 有意排除（2）
 
@@ -117,12 +121,15 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 ## 后续实现分组
 
-未支持名称按以下专注 Issue 分组：
+现有任务 #338–#356 没有明确列出 `getHostByName`、`hello`、`call`、`html`、`js` 和 `urlquery` 的归属。复核 Helm v4 清单时还需确认这些名称的处理方式。[#341](https://github.com/GaTTGeng/HelmSharp/issues/341) 列出的两个函数中，`biggest` 仍未支持，`add1` 已支持。
 
-1. 集合、逻辑、反射和数值 helper。
-2. 字符串、正则表达式、URL 和路径 helper。
-3. 日期/时间和序列化 helper，包括 Helm 的 TOML/YAML 新增函数。
-4. 加密、证书、密码和随机字节。
-5. 对每个现有已支持函数补齐直接 Helm CLI parity 覆盖（#214）。
+其余已有对应任务的待实现函数分为四组：
+
+1. 逻辑、集合、类型转换和算术运算（#338–#342）。
+2. 字符串、正则表达式和平台相关路径（#343、#344、#346）。
+3. TOML 序列化与解析（#350）。
+4. 随机字节、密码、加密与证书（#352–#356）。
+
+已支持函数的逐项 Helm CLI 对照测试由 #214 跟踪。
 
 每个实现 Issue 都必须在 Helm CLI parity 测试中覆盖普通调用、pipeline 和失败语义。任何有意差异都必须更新本矩阵，并保持带模板路径的诊断契约。
