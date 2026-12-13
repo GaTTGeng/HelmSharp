@@ -425,7 +425,7 @@ public sealed class HelmChartRepository : IDisposable
         return index;
     }
 
-    private static HttpMessageHandler CreateConfiguredRepositoryHandler(HelmRepository repository)
+    internal static HttpMessageHandler CreateConfiguredRepositoryHandler(HelmRepository repository)
     {
         var handler = new HttpClientHandler
         {
@@ -436,12 +436,13 @@ public sealed class HelmChartRepository : IDisposable
             handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
         else if (!string.IsNullOrWhiteSpace(repository.CaFile))
         {
-            var trustedRoots = LoadCertificates(repository.CaFile);
+            var trustedRoots = TlsCertificateFiles.Repository.LoadRoots(repository.CaFile);
             handler.ServerCertificateCustomValidationCallback = (_, certificate, serverChain, sslPolicyErrors) =>
                 ValidateCustomCertificate(certificate, serverChain, sslPolicyErrors, trustedRoots);
         }
-        if (!string.IsNullOrWhiteSpace(repository.CertFile))
-            handler.ClientCertificates.Add(LoadClientCertificate(repository.CertFile, repository.KeyFile));
+        var clientCertificate = TlsCertificateFiles.Repository.LoadClient(repository.CertFile, repository.KeyFile);
+        if (clientCertificate is not null)
+            handler.ClientCertificates.Add(clientCertificate);
         return handler;
     }
 
@@ -1600,30 +1601,6 @@ public sealed class HelmChartRepository : IDisposable
            && string.Equals(left.CaFile, right.CaFile, StringComparison.Ordinal)
            && left.InsecureSkipTlsVerify == right.InsecureSkipTlsVerify
            && left.PassCredentialsAll == right.PassCredentialsAll;
-
-    private static X509Certificate2 LoadClientCertificate(string certFile, string? keyFile)
-    {
-        if (!string.IsNullOrWhiteSpace(keyFile))
-            return X509Certificate2.CreateFromPemFile(certFile, keyFile);
-#pragma warning disable SYSLIB0057 // X509CertificateLoader is not available on all target frameworks.
-        return File.ReadAllText(certFile).Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal)
-            ? X509Certificate2.CreateFromPemFile(certFile)
-            : new X509Certificate2(certFile);
-#pragma warning restore SYSLIB0057
-    }
-
-    private static X509Certificate2Collection LoadCertificates(string certFile)
-    {
-        var certificates = new X509Certificate2Collection();
-        var content = File.ReadAllText(certFile);
-        if (content.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
-            certificates.ImportFromPem(content);
-        else
-#pragma warning disable SYSLIB0057 // X509CertificateLoader is not available on all target frameworks.
-            certificates.Import(certFile);
-#pragma warning restore SYSLIB0057
-        return certificates;
-    }
 
     private static void ValidateRepositoryName(string name)
     {
