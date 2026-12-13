@@ -200,7 +200,7 @@ public class HelmClient : IHelmClient
         // Validate kubeVersion compatibility
         if (!string.IsNullOrWhiteSpace(chart.KubeVersion) && !string.IsNullOrWhiteSpace(options.KubeVersion))
         {
-            var (compatible, message) = KubeVersionValidator.Validate(chart.KubeVersion, options.KubeVersion);
+            var (compatible, message) = KubeVersionValidator.ValidateForInstall(chart.KubeVersion, options.KubeVersion);
             if (!compatible)
             {
                 yield return $"[WARNING] {message}";

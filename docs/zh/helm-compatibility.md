@@ -102,6 +102,14 @@ HelmSharp 的 OCI 注册表实现（`OciRegistryClient`、`OciRegistryTransport`
 | 覆盖、幂等与失败行为 | Blob 上传按 SHA-256 摘要去重（`HEAD /v2/{repo}/blobs/{digest}`）。允许替换的注册表会就地覆盖可变标签，而先前解析出的 `@sha256:...` 摘要保持不可变。仅在注册表明确确认清单发布（`201`/`200`）且 `Docker-Content-Digest` 一致时视为推送成功。拉取采用原子暂存、失败或取消时清理半成品，并执行 `HelmChartArchiveLimits` 与路径穿越检查。 | 不可变标签冲突映射为 `OciRegistryErrorKind.Conflict`（`409`）；被拒绝的清单媒体类型映射为 `UnsupportedMediaType`（`415`）；认证失败（`401`/`403`）、限流（`429` 含 `RetryAfter`）、部分上传失败、摘要不匹配及跨主机上传 `Location` 均会明确失败并脱敏诊断信息。`HelmClient.PushAsync` 绝不在仅完成本地打包时报告成功。 | [OCI 推送测试](https://github.com/GaTTGeng/HelmSharp/blob/master/tests/HelmSharp.Tests/OciPushTests.cs)、[OCI 互操作测试](https://github.com/GaTTGeng/HelmSharp/blob/master/tests/HelmSharp.Tests/OciPushPullInteropTests.cs) |
 | 作用域限定的标签列举 | `OciRegistryClient.ListTagsAsync` 请求 `GET /v2/{repo}/tags/list`，逐页校验仓库 `"name"`，按 RFC 8288 跟随同源同仓库 `Link`（`rel="next"`）分页链接，去重后按字典序确定性返回。 | 拒绝格式错误或跨源/跨仓库的 `Link` 头、重复页 URL 或 `last` 游标、非法 OCI 标签以及超出页数（`1,000`）、标签数（`100,000`）或单页字节上限的响应。 | [OCI 标签列举测试](https://github.com/GaTTGeng/HelmSharp/blob/master/tests/HelmSharp.Tests/OciTagListTests.cs) |
 
+### Chart 的 kubeVersion 检查
+
+`KubeVersionValidator.IsCompatible` 和 `Validate` 与 Helm v4.2.2 的 [IsCompatibleRange](https://github.com/helm/helm/blob/v4.2.2/pkg/chart/v2/util/compatible.go) 一样，直接比较传入的版本。空格或逗号连接的条件必须同时满足，`||` 分隔的条件组满足任意一组即可。省略补丁号时，边界适用于整个次版本：`>1.30` 不接受 `1.30.6`，如需接受更高的补丁版本，请写 `>1.30.0`。每组默认排除预发布版本，除非组内显式指定了预发布版本。例如，`>=1.22.0-0 <1.30.0` 接受 `v1.30.0-rc.1`，`>=1.22.0-0 <1.30.0-0` 则不接受。
+
+如果 `Chart.yaml` 和 `HelmExecutionOptions` 都指定了 Kubernetes 版本，升级或安装（包括 dry run）会在**渲染前**检查完整约束。与 [Helm 的 Chart 检查](https://github.com/helm/helm/blob/v4.2.2/pkg/chart/common/capabilities.go) 一样，此处只比较数字部分：`v1.30.0-rc.1` 按 `v1.30.0` 比较，因而不满足上述任一范围。发行商后缀（如 `-gke.123`）不会使原本兼容的集群被拒绝。模板和报错信息仍保留后缀。单独调用 `TemplateAsync` 不执行这项检查。
+
+[测试](https://github.com/GaTTGeng/HelmSharp/blob/master/tests/HelmSharp.Tests/KubeVersionValidatorTests.cs) 覆盖上游用例、省略次版本或补丁号的写法、通配符、组合范围，以及 cert-manager、ingress-nginx 和 podinfo 的 Chart 约束。SDK 不严格复现 Masterminds 的全部语法。没有约束时跳过检查。与 Helm 不同，校验器将无法解析的输入视为兼容，`Validate` 会说明原因。渲染阶段仍可能拒绝格式错误的集群版本号。通配符与预发布后缀组合等少见写法不在本次验证范围内。
+
 ## 已知边界
 
 如果生产流程依赖以下行为，接入前应先验证：
