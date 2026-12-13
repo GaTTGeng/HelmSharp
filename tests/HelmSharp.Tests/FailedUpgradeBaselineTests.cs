@@ -345,7 +345,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
               mode: enabled
             """;
 
-        var applied = HelmClient.GetSuccessfullyAppliedManifest(
+        var applied = ManifestRecovery.GetSuccessfullyAppliedManifest(
             manifest,
             ["Applied ClusterSetting/shared"],
             "test-ns");
@@ -384,13 +384,13 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
               value: first
             """;
 
-        var deletedDuringReverseTraversal = HelmClient.GetSuccessfullyDeletedManifest(
+        var deletedDuringReverseTraversal = ManifestRecovery.GetSuccessfullyDeletedManifest(
             manifest,
             ["Widget/test-ns/shared"],
             "test-ns");
         Assert.Contains("second.example/v1", deletedDuringReverseTraversal, StringComparison.Ordinal);
 
-        var remaining = HelmClient.RemoveCleanedDocuments(manifest, firstDeleted, "test-ns");
+        var remaining = ManifestRecovery.RemoveCleanedDocuments(manifest, firstDeleted, "test-ns");
 
         Assert.DoesNotContain("first.example/v1", remaining, StringComparison.Ordinal);
         Assert.Contains("second.example/v1", remaining, StringComparison.Ordinal);

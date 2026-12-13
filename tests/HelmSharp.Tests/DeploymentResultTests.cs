@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using HelmSharp.Action;
+using HelmSharp.Chart;
 using HelmSharp.Release;
 using k8s.Models;
 
@@ -18,6 +19,192 @@ public sealed class DeploymentResultTests : IDisposable
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public void Dispose() => _chart.Delete(recursive: true);
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 5)]
+    public async Task FreshInstallStreamsOnlyInstallHooksAndCommitsOneTerminalRevision(bool retained, int revision)
+    {
+        var request = Request(Map + "\n---\n" + """
+            apiVersion: v1
+            kind: ConfigMap
+            metadata:
+              name: check
+              annotations:
+                helm.sh/hook: pre-install,post-install
+                helm.sh/hook-delete-policy: hook-failed
+            """);
+        request.DisableHooks = false;
+        request.Labels = new() { ["current"] = "yes" };
+        var history = retained
+            ? new[] { Record(4, "uninstalled") with { Labels = new() { ["previous"] = "no" } } }
+            : Array.Empty<HelmReleaseRecord>();
+        var handler = Cluster(history).RespondAlways(HttpMethod.Post, Maps, HttpStatusCode.Created);
+        var output = await AsyncEnumerableTestExtensions.CollectAsync(Client(handler).UpgradeInstallStreamAsync(request));
+
+        string[] expected =
+        [
+            $"Loading chart {request.Chart}",
+            "Applying hook PreInstall: ConfigMap/check",
+            "  Hook resource applied: ConfigMap/team/check",
+            "Applied ConfigMap/team/sample",
+            "Applying hook PostInstall: ConfigMap/check",
+            "  Hook resource applied: ConfigMap/team/check",
+            $"Release demo revision {revision} deployed (1 resources)"
+        ];
+        Assert.Equal(expected, output);
+        var release = Assert.Single(CreatedReleases(handler));
+        Assert.Equal((revision, "deployed", "Install complete"), (release.Revision, release.Status, release.Description));
+        Assert.Equal("Succeeded", Assert.Single(release.Hooks).LastRunPhase);
+        Assert.Equal("yes", release.Labels!["current"]);
+        Assert.False(release.Labels.ContainsKey("previous"));
+        Assert.Contains(Marker, release.Manifest);
+        Assert.DoesNotContain("helm.sh/hook", release.Manifest);
+        Assert.Equal([Maps, Maps, Maps, Secrets],
+            handler.Requests.Where(r => r.Method != HttpMethod.Get).Select(r => r.PathAndQuery));
+
+        var direct = Cluster(history).RespondAlways(HttpMethod.Post, Maps, HttpStatusCode.Created);
+        var client = KubernetesTestClientBuilder.Create(direct);
+        using var session = new ReleaseSession(client, new HelmReleaseStore(client));
+        var chart = await HelmChartLoader.LoadAsync(request.Chart, default);
+        var deployment = new DeploymentExecution(
+            request, new HelmExecutionOptions(), chart, session, history, revision, "team", 15, null);
+        var directOutput = await AsyncEnumerableTestExtensions.CollectAsync(
+            InstallOperation.ExecuteAsync(deployment, new(), default));
+        Assert.Equal(expected.Skip(1), directOutput);
+        Assert.Equal(release.Manifest, Assert.Single(CreatedReleases(direct)).Manifest);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FreshInstallCleanupStreamsAfterFailedSaveAndPreservesOriginalFailure(bool atomic)
+    {
+        var request = Request();
+        request.Atomic = atomic;
+        request.CleanupOnFail = !atomic;
+        var handler = Cluster()
+            .Respond(HttpMethod.Post, Maps, HttpStatusCode.Created)
+            .Respond(HttpMethod.Post, Secrets, HttpStatusCode.Forbidden, Denied)
+            .Respond(HttpMethod.Delete, Maps + "/sample", HttpStatusCode.OK);
+        var lines = new List<string>();
+        var failure = await Assert.ThrowsAsync<k8s.Autorest.HttpOperationException>(async () =>
+        {
+            await foreach (var line in Client(handler).UpgradeInstallStreamAsync(request))
+                lines.Add(line);
+        });
+
+        Assert.Equal(HttpStatusCode.Forbidden, failure.Response.StatusCode);
+        Assert.Equal("Applied ConfigMap/team/sample", lines[1]);
+        Assert.Equal("Cleaned up ConfigMap/team/sample", lines[^1]);
+        Assert.DoesNotContain(lines, line => line.Contains("deployed", StringComparison.Ordinal));
+        Assert.Equal([Maps, Secrets, Secrets, Maps + "/sample", Secrets],
+            handler.Requests.Where(r => r.Method != HttpMethod.Get).Select(r => r.PathAndQuery));
+        var releases = CreatedReleases(handler).ToArray();
+        Assert.Equal(["deployed", "failed", "failed"], releases.Select(r => r.Status));
+        Assert.All(releases, r => Assert.Equal(1, r.Revision));
+        Assert.StartsWith("Install failed: ", releases[1].Description);
+        Assert.Contains(Marker, releases[1].AppliedManifest);
+        Assert.Equal(string.Empty, releases[2].AppliedManifest);
+        Assert.Null(releases[2].DeletedManifest);
+    }
+
+    [Fact]
+    public async Task FailedPreInstallHookRecordsFailureWithoutDeletingTheMainManifest()
+    {
+        var request = Request(Map + "\n---\n" + """
+            apiVersion: v1
+            kind: ConfigMap
+            metadata:
+              name: check
+              annotations:
+                helm.sh/hook: pre-install
+                helm.sh/hook-delete-policy: hook-succeeded
+            """);
+        request.DisableHooks = false;
+        request.Atomic = true;
+        var handler = Cluster().Respond(HttpMethod.Post, Maps, HttpStatusCode.Forbidden, Denied);
+        var result = await Client(handler).UpgradeInstallResultAsync(request);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HelmOperationPhase.Hook, result.Diagnostics[0].Phase);
+        Assert.Equal(HelmRecoveryState.NotAttempted, result.Evidence!.Recovery);
+        Assert.Equal(1, result.Evidence.PersistedRevision);
+        Assert.Equal([Maps, Secrets],
+            handler.Requests.Where(r => r.Method != HttpMethod.Get).Select(r => r.PathAndQuery));
+        var failed = Assert.Single(CreatedReleases(handler));
+        Assert.Equal("failed", failed.Status);
+        Assert.Equal("Failed", Assert.Single(failed.Hooks).LastRunPhase);
+        Assert.Equal(string.Empty, failed.AppliedManifest);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task CleanupRecordsDeletionEvidenceOnlyForAnUpgradeRetry(bool retry, int revision)
+    {
+        var handler = retry ? Cluster(Record(1, "failed")) : Cluster();
+        handler.Respond(HttpMethod.Post, Maps, HttpStatusCode.Created)
+            .Respond(HttpMethod.Post, Secrets, HttpStatusCode.Forbidden, Denied)
+            .Respond(HttpMethod.Delete, Maps + "/sample", HttpStatusCode.OK);
+        var request = Request();
+        request.CleanupOnFail = true;
+        var result = await Client(handler).UpgradeInstallResultAsync(request);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HelmClusterMutation.Partial, result.ClusterMutation);
+        Assert.Equal(HelmRecoveryState.Succeeded, result.Evidence!.Recovery);
+        Assert.Equal(revision, result.Evidence.PersistedRevision);
+        var failed = CreatedReleases(handler).Last();
+        Assert.Equal("failed", failed.Status);
+        Assert.Equal(string.Empty, failed.AppliedManifest);
+        if (retry)
+            Assert.Contains(Marker, failed.DeletedManifest);
+        else
+            Assert.Null(failed.DeletedManifest);
+    }
+
+    [Fact]
+    public async Task FailedInstallEvidenceSurvivesARejectedRecordAndPreservesAttemptedState()
+    {
+        var handler = Cluster().Respond(HttpMethod.Post, Secrets, HttpStatusCode.Forbidden, Denied);
+        using var client = KubernetesTestClientBuilder.Create(handler);
+        var attempt = new DeploymentAttempt();
+        attempt.Target("demo", "team", 1, isUpgrade: false, preview: false);
+        attempt.Enter(DeploymentStage.Apply);
+        var original = Record(1);
+        var error = new InvalidOperationException("apply failed");
+        var failed = await ReleaseLifecycleCoordinator.RecordFailureAsync(
+            new HelmReleaseStore(client), original, attempt, error, isUpgrade: false, appliedManifest: Map);
+
+        Assert.Equal("deployed", original.Status);
+        Assert.Equal("failed", failed.Status);
+        Assert.Equal("Install failed: apply failed", failed.Description);
+        Assert.Equal(Map, failed.AppliedManifest);
+        Assert.Equal(Map, Assert.Single(CreatedReleases(handler)).AppliedManifest);
+        var result = attempt.Failed(attempt.Classify(error)!);
+        Assert.Equal(["kube.failed", "storage.save"], result.Diagnostics.Select(d => d.Code));
+        Assert.Null(result.Evidence!.PersistedRevision);
+    }
+
+    [Fact]
+    public async Task FreshInstallReuseValuesIsRejectedBeforeMutation()
+    {
+        var request = Request();
+        request.ReuseValues = true;
+        var handler = Cluster();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Client(handler).UpgradeInstallAsync(request));
+        Assert.Equal("ReuseValues requires an existing release.", error.Message);
+        Assert.Equal(HttpMethod.Get, Assert.Single(handler.Requests).Method);
+
+        var typed = Cluster();
+        var result = await Client(typed).UpgradeInstallResultAsync(request);
+        Assert.Equal("release.not_found", Assert.Single(result.Diagnostics).Code);
+        Assert.Equal(HelmClusterMutation.None, result.ClusterMutation);
+        Assert.Equal(1, result.Evidence!.AttemptedRevision);
+        Assert.Null(result.Evidence.PersistedRevision);
+        Assert.Equal(HttpMethod.Get, Assert.Single(typed.Requests).Method);
+    }
 
     [Theory]
     [InlineData(false, 1)]
