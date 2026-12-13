@@ -1,1 +1,1 @@
-value: {{ "https://example.com/%zz" | urlParse }}
+value: {{ "https://example.com/%FF%zz" | urlParse }}

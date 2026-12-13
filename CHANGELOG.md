@@ -19,6 +19,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 ### Fixed
 
 - Preserve leading and trailing whitespace from named templates and apply trim markers to source text, matching Helm CLI v4.2.2. Charts that relied on implicit trimming can use `include "name" . | trim` (#358).
+- Preserve percent-encoded non-UTF-8 bytes through `urlParse`, field quoting and `urlJoin`. Bare fields still render as text with `%HH` escapes for invalid bytes (#390).
 
 ## [2.1.0] - 2026-12-07
 

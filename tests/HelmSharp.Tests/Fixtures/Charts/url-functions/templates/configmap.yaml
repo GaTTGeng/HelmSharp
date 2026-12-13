@@ -1,3 +1,4 @@
+{{- $raw := urlParse "https://u%ff:p%80@exa%FE.test:8443/%FF/%25FF/%E4%B8%AD/%E2%82?n=%FF#%80x" }}
 {{- $url := urlParse "https://user:p%40ss@Example.COM:8443/a%20b/c%2Fd?q=a%2Fb#frag%20ment" }}
 apiVersion: v1
 kind: ConfigMap
@@ -29,3 +30,31 @@ data:
   asterisk: {{ urlJoin (dict "path" "*") | quote }}
   asterisk-roundtrip: {{ "*" | urlParse | urlJoin | quote }}
   fragment-control: {{ "https://example.com/#line\nbreak" | urlParse | urlJoin | quote }}
+  bytes-path: {{ $raw.path | quote }}
+  bytes-path64: {{ $raw.path | b64enc | quote }}
+  bytes-pathLen: {{ len $raw.path | quote }}
+  bytes-host: {{ $raw.host | quote }}
+  bytes-hostname: {{ $raw.hostname | quote }}
+  bytes-fragment: {{ $raw.fragment | quote }}
+  bytes-userinfo: {{ $raw.userinfo | quote }}
+  bytes-query: {{ $raw.query | quote }}
+  bytes-joined: {{ urlJoin $raw | quote }}
+  bytes-pipeline: {{ "http://x/%FF" | urlParse | urlJoin | quote }}
+  bytes-escapedLiteral: {{ "http://x/%25FF" | urlParse | urlJoin | quote }}
+  bytes-mixed: {{ "http://x/中%C3%28🚀%FF%2F%80#%FF%C3%A9" | urlParse | urlJoin | quote }}
+  bytes-parts: {{ urlJoin (dict "path" $raw.path "fragment" $raw.fragment "host" $raw.host "scheme" "https") | quote }}
+  bytes-kind: {{ $raw.path | kindOf | quote }}
+  bytes-controls: {{ (urlParse "/%FF%00%09%22%5C%C2%A0%EF%BF%BD").path | quote }}
+  bytes-distinct: {{ eq (urlParse "/%FF").path (urlParse "/%25FF").path | quote }}
+  bytes-jsonField: {{ (urlParse "http://x/a%FF").path | toJson | lower | quote }}
+  bytes-jsonPath: {{ get ($raw | toJson | fromJson) "path" | quote }}
+  bytes-jsonHost: {{ get ($raw | toPrettyJson | fromJson) "host" | quote }}
+  bytes-jsonFragment: {{ get ($raw | toRawJson | fromJson) "fragment" | quote }}
+  bytes-jsonKind: {{ get ($raw | mustToJson | fromJson) "hostname" | kindOf | quote }}
+  bytes-yamlField: {{ (urlParse "http://x/a%FF").path | toYaml | quote }}
+  bytes-yamlPath: {{ get ($raw | toYaml | fromYaml) "path" | quote }}
+  bytes-yamlKind: {{ get ($raw | toYaml | fromYaml) "fragment" | kindOf | quote }}
+  bytes-yamlNested: {{ get (get (dict "parts" $raw | toYaml | fromYaml) "parts") "hostname" | quote }}
+  bytes-yamlList: {{ list "plain" $raw.path $raw.host | toYaml | quote }}
+  bytes-replaced: {{ urlJoin (set $raw "path" "/%FF") | quote }}
+  bytes-malformedUtf8: {{ "a%F0%9F%92#%ED%A0%80" | urlParse | urlJoin | quote }}

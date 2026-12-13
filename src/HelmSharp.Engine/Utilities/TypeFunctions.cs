@@ -20,7 +20,7 @@ internal static class TypeFunctions
             bool => "bool",
             int or long => "int64",
             double or float => "float64",
-            string => "string",
+            string or UrlByteString => "string",
             IList<object?> => "slice",
             IDictionary<string, object?> => "map",
             IEnumerable<object?> => "slice",
@@ -37,6 +37,7 @@ internal static class TypeFunctions
         if (a is null || b is null) return false;
         if (a.GetType() != b.GetType()) return false;
         if (a is string sa && b is string sb) return sa == sb;
+        if (a is UrlByteString ra && b is UrlByteString rb) return ra.Bytes.SequenceEqual(rb.Bytes);
         if (a is bool ba && b is bool bb) return ba == bb;
         if (a is long la && b is long lb) return la == lb;
         if (a is double da && b is double db) return Math.Abs(da - db) < 1e-10;
@@ -72,7 +73,7 @@ internal static class TypeFunctions
         var val = pipelineValue ?? HelmTemplateRenderer.EvaluateTokenStatic(tokens.ElementAtOrDefault(2), context);
         return typeName switch
         {
-            "string" => val is string,
+            "string" => val is string or UrlByteString,
             "bool" => val is bool,
             "int" => val is int or long,
             "float64" => val is double or float,
@@ -124,6 +125,7 @@ internal static class TypeFunctions
         => value switch
         {
             string s => s.Length,
+            UrlByteString raw => raw.Bytes.Length,
             System.Collections.ICollection c => c.Count,
             IList<object?> l => l.Count,
             IDictionary<string, object?> d => d.Count,
