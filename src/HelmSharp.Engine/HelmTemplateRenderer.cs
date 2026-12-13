@@ -1121,7 +1121,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         {
             value = i == 0
                 ? EvaluateExpression(parts[i], context, null, hasPipelineValue: false)
-                : EvaluateExpression(parts[i], context, value, hasPipelineValue: true);
+                : EvaluateExpression(parts[i], context, value, hasPipelineValue: true, pipelineSource: parts[i - 1]);
         }
 
         return value;
@@ -1136,7 +1136,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         string expression,
         TemplateContext context,
         object? pipelineValue,
-        bool hasPipelineValue)
+        bool hasPipelineValue,
+        string? pipelineSource = null)
     {
         expression = expression.Trim();
         if (expression.Length == 0)
@@ -1244,6 +1245,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "mul" => FoldMathArgs(tokens, context, pipelineValue, "*"),
             "div" => FoldMathArgs(tokens, context, pipelineValue, "/"),
             "mod" => FoldMathArgs(tokens, context, pipelineValue, "%"),
+            "biggest" => Biggest(tokens, context, pipelineValue, pipelineSource),
             "max" => MathFunctions.MathMax(ResolveIntegerMathList(tokens, context, pipelineValue)),
             "min" => MathFunctions.MathMin(ResolveIntegerMathList(tokens, context, pipelineValue)),
             "ceil" => MathFunctions.Ceil(ResolveDoubleArg(tokens, context, pipelineValue, 1)),
@@ -2519,6 +2521,55 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
     // ────────────────────────────────────────────────────────────
     //  MATH HELPERS — resolve args here, compute in MathFunctions
     // ────────────────────────────────────────────────────────────
+    private long Biggest(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, string? pipelineSource)
+    {
+        if (tokens.Count == 1 && pipelineSource is null)
+            throw new InvalidOperationException("wrong number of args for biggest: want at least 1 got 0");
+
+        if (pipelineSource == "nil")
+            throw new InvalidOperationException("nil is not a command");
+
+        // Sprig aliases biggest to its integer max. The managed max has legacy
+        // double semantics; don't round a 64-bit operand through that helper.
+        var largest = long.MinValue;
+        for (var i = 1; i < tokens.Count; i++)
+            largest = Math.Max(largest, Operand(EvaluateToken(tokens[i], context), tokens[i]));
+
+        // A missing key yields null, but still supplies an operand.
+        return pipelineSource is null ? largest : Math.Max(largest, Operand(pipelineValue, pipelineSource));
+
+        static long Operand(object? value, string source)
+        {
+            // EvaluateToken falls back to double for oversized decimal literals.
+            // Go rejects these before conversion, unlike overflowing quoted strings.
+            if (value is long or double)
+            {
+                var literal = source.AsSpan().Trim();
+                while (literal.Length > 1 && literal[0] == '(' && literal[^1] == ')')
+                    literal = literal[1..^1].Trim();
+                var digits = !literal.IsEmpty && (literal[0] is '+' or '-') ? literal[1..] : literal;
+                if (!digits.IsEmpty && digits.IndexOfAnyExceptInRange('0', '9') < 0)
+                {
+                    if (digits.Length > 1 && digits[0] == '0')
+                    {
+                        if (digits.ContainsAny('8', '9'))
+                            throw new InvalidOperationException($"invalid octal literal: {literal}");
+                        return SprigInteger.ToInt64(literal.ToString());
+                    }
+                    if (value is double)
+                        throw new InvalidOperationException($"{literal} overflows int");
+                }
+            }
+
+            // Match the pinned 64-bit Helm CLI even on runtimes that saturate a
+            // floating-point conversion to long.MaxValue.
+            if (value is double d && !(d >= long.MinValue && d < -(double)long.MinValue))
+                return long.MinValue;
+            return SprigInteger.ToInt64(value);
+        }
+    }
+
     private long Add1(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
     {
         var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
