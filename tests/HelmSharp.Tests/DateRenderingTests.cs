@@ -20,6 +20,22 @@ public sealed class DateRenderingTests
         => Assert.Contains("value: " + expected + "\n", Render(expression));
 
     [Theory]
+    [InlineData(7, "EST", 1719853200L, "2024-07-01 13:00:00 -0400 EDT")]
+    [InlineData(1, "EDT", 1704124800L, "2024-01-01 11:00:00 -0500 EST")]
+    [InlineData(7, "EDT", 1719849600L, "2024-07-01 12:00:00 -0400 EDT")]
+    [InlineData(7, "XYZ", 1719835200L, "2024-07-01 12:00:00 +0000 XYZ")]
+    public void NamedZonesUseTheLocalRulesAcrossSeasons(int month, string zone, long seconds, string display)
+    {
+        // Helm v4.2.2 with TZ=America/New_York. Don't change the test process's zone.
+        var eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var noon = new DateTime(2024, month, 1, 12, 0, 0);
+        var parsed = TemplateDate.FromClock(noon, 2024, 0, null, zone, eastern);
+
+        Assert.Equal(seconds, parsed.UnixSeconds);
+        Assert.Equal(display, parsed.ToString());
+    }
+
+    [Theory]
     [InlineData(0, "0s")]
     [InlineData(499, "0s")]
     [InlineData(500, "1s")]

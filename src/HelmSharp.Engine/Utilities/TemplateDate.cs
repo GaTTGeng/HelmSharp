@@ -18,11 +18,31 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
     internal long UnixSeconds => (Clock.Ticks - DateTime.UnixEpoch.Ticks) / TimeSpan.TicksPerSecond
         + (Year - Clock.Year) / 400 * CycleSeconds - (long)Offset.TotalSeconds;
 
-    internal static TemplateDate FromClock(DateTime clock, int year, int nanos, TimeSpan? offset, string? zone)
+    internal static TemplateDate FromClock(DateTime clock, int year, int nanos, TimeSpan? offset, string? zone,
+        TimeZoneInfo? local = null)
     {
-        var local = TimeZoneInfo.Local;
+        local ??= TimeZoneInfo.Local;
         var localOffset = local.GetUtcOffset(clock);
-        var name = ZoneLabel(local, clock, localOffset);
+        var daylight = local.IsDaylightSavingTime(clock);
+        var name = ZoneLabel(local, daylight, localOffset);
+        // Go first tries the active name, then a known local name from another
+        // season. Resolve that instant and display it back in the actual zone.
+        if (offset is null && zone is not null and not "UTC" && zone != name &&
+            local.SupportsDaylightSavingTime && zone == ZoneLabel(local, !daylight, localOffset))
+        {
+            var rule = local.GetAdjustmentRules()
+                .Where(r => r.DaylightDelta != TimeSpan.Zero)
+                .MinBy(r => clock < r.DateStart ? r.DateStart - clock :
+                    clock > r.DateEnd ? clock - r.DateEnd : TimeSpan.Zero);
+            if (rule is not null)
+            {
+                var alternate = local.BaseUtcOffset + rule.BaseUtcOffsetDelta
+                    + (daylight ? TimeSpan.Zero : rule.DaylightDelta);
+                var parsed = new TemplateDate(clock, year, nanos, alternate, zone);
+                return InZone(parsed.UnixSeconds, nanos, local);
+            }
+        }
+
         // ParseInLocation uses the local zone for an unspecified offset, but
         // treats unknown abbreviations as fixed zones with zero offset.
         offset ??= zone is null || zone == name ? localOffset : TimeSpan.Zero;
@@ -30,10 +50,10 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
         return new TemplateDate(clock, year, nanos, offset.Value, zone);
     }
 
-    private static string ZoneLabel(TimeZoneInfo info, DateTime clock, TimeSpan offset)
+    private static string ZoneLabel(TimeZoneInfo info, bool daylight, TimeSpan offset)
     {
         if (info == TimeZoneInfo.Utc || info.Id is "UTC" or "Etc/UTC") return "UTC";
-        var name = info.IsDaylightSavingTime(clock) ? info.DaylightName : info.StandardName;
+        var name = daylight ? info.DaylightName : info.StandardName;
         var initials = string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => w[0]));
         return initials.Length is >= 3 and <= 5 ? initials : NumericOffset(offset, "-0700");
     }
@@ -56,6 +76,11 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
         var zone = id == "Local" ? TimeZoneInfo.Local
             : !string.IsNullOrEmpty(id) && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var found) ? found
             : TimeZoneInfo.Utc;
+        return InZone(seconds, nanos, zone);
+    }
+
+    private static TemplateDate InZone(long seconds, int nanos, TimeZoneInfo zone)
+    {
         // A westward offset can put Go's zero time in year 0000. Shift
         // by whole calendar cycles only at the edges of DateTime's range.
         var cycles = seconds is < -62135510400 or > 253402214399 ? seconds / CycleSeconds : 0;
@@ -63,7 +88,7 @@ internal sealed record TemplateDate(DateTime Clock, long Year, int Nanoseconds, 
         var offset = zone.GetUtcOffset(instant);
         var clock = instant.UtcDateTime.Add(offset);
         return new TemplateDate(clock, clock.Year + cycles * 400, nanos, offset,
-            ZoneLabel(zone, instant.UtcDateTime, offset));
+            ZoneLabel(zone, zone.IsDaylightSavingTime(instant), offset));
     }
 
     internal static string Ago(object? value, DateTimeOffset now)
