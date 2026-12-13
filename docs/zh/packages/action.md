@@ -72,7 +72,7 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 ### 可信插件来源（尚未发布）
 
-**插件以调用进程的系统用户身份运行。** HTTPS 和允许的主机都不能证明发布者身份，也不能保证代码安全。不要通过服务 API 让不可信租户直接安装或运行插件。请确保源目录和安装目录均由可信方管理。
+**插件拥有宿主进程的操作系统权限。** `RunAsync` 不提供沙箱。使用 HTTPS 或固定下载摘要都不能保证代码安全。不要通过服务 API 让不可信租户直接安装或运行插件。若服务必须处理不可信代码，请使用外部沙箱隔离。请确保源目录和插件根目录均由可信方管理。
 
 原构造函数仍允许可信本地目录，远程地址默认要求使用 HTTPS。要固定某个版本，请先从独立的可信来源获取 SHA-256，再为该文件单独创建管理器：
 
@@ -80,11 +80,16 @@ dotnet add package HelmSharp.Action --version 2.1.0
 var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOptions
 {
     AllowedHosts = ["packages.example.org"],
-    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo",
+    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo.zip",
     ExpectedSha256 = trustedReleaseSha256,
     RequireSha256 = true
 });
+await plugins.InstallAsync("demo", "https://packages.example.org/releases/demo.zip", ct);
 ```
+
+安装程序先在插件根目录下新建一个独立的临时目录，写入文件和 `plugin.json`。`List` 不列出临时目录，`RunAsync` 也不能通过名称访问它。文件全部写完后，程序通过一次重命名发布插件，不覆盖已有安装。请使用支持同目录原子重命名的文件系统。重命名成功后安装即生效，此后取消不会撤销安装。
+
+发布前写入失败或取消时，程序仅清理本次安装的临时目录。若进程崩溃或系统拒绝清理，可能会留下未列出的临时目录。请等所有安装结束后再检查残留目录。已有插件名称和元数据无需迁移。
 
 - 管理器在构造时复制主机列表，按 ASCII 主机名精确匹配，不区分大小写，不含端口或通配符。列表为 null 时不限主机，空列表则禁止所有远程来源。额外检查函数可进一步限制初始地址和每一次解析后的重定向地址，最多允许五次重定向。仅使用不含凭据或片段标识的可信地址。
 - 原有 HTTP 地址应迁移到 HTTPS。显式启用 `AllowInsecureHttp` 可接受初始 HTTP 地址，但 HTTP 不提供机密性和完整性保护。HTTPS 请求不能重定向至 HTTP。自定义 `HttpMessageHandler` 由调用方管理生命周期，必须可信、保留 TLS 验证、仅发送单次匿名请求，并禁用自动重定向、Cookie 和凭据。
@@ -92,8 +97,8 @@ var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOption
 - 核对的是最终响应体的完整字节，先校验，再解压或解码。匹配只说明这份内容与可信摘要一致，不能证明发布者身份、归档安全性或代码执行安全性，也不能发现安装后的改动。
 - `VerifyContentAsync` 可对独立的字节副本执行额外检查。若配置了摘要，先核对摘要。函数返回 false、抛出异常或被取消都会阻止安装。通过校验的脚本按原始字节写入；未设置摘要和验证函数时，仍按原有方式将文本转换为 UTF-8。
 - 原始 URL 的扩展名必须与下载内容一致：`.zip` 对应 ZIP，`.tgz` 和 `.tar.gz` 对应单个 gzip 压缩的 tar 包。不要将 ZIP 改名为 `.tgz`。仅支持使用相对路径的普通文件和目录，拒绝链接、特殊条目、路径冲突和顶层 `plugin.json`，该元数据文件由管理器生成。
-- 解压保留子目录，不恢复归档中的权限位，不运行安装命令。下载上限 32 MiB，单文件上限 16 MiB，解压总量上限 64 MiB（包括 tar 头和填充），最多 1,024 个条目（包括 tar 元数据），路径最多 32 层，压缩展开比不超过 200:1。无效归档在创建目标目录前被拒绝；后续磁盘写入失败不保证原子性。
-- 显式传入选项时，需设置 `AllowLocalDirectories` 才能使用本地路径。目录没有单一的响应体可供验证，因此配置摘要或验证函数后不再接受本地目录。可信本地目录请使用独立管理器，确保目录已存在，且不含符号链接或重解析点。
+- 解压保留子目录，不恢复归档中的权限位，不运行安装命令。下载上限 32 MiB，单文件上限 16 MiB，解压总量上限 64 MiB（包括 tar 头和填充），最多 1,024 个条目（包括 tar 元数据），路径最多 32 层，压缩展开比不超过 200:1。无效归档在写入任何条目前被拒绝。
+- 显式传入选项时，需设置 `AllowLocalDirectories` 才能使用本地路径。目录没有单一的响应体可供验证，因此配置摘要或验证函数后不再接受本地目录。可信本地目录请使用独立管理器，确保目录已存在，且不含符号链接或重解析点。Windows 下复制本地文件内容时不继承只读属性，以便在安装失败时清理。
 
 `RegistryLoginAsync` 和 `RegistryLogoutAsync` 会规范化注册表主机，通过 `HelmExecutionOptions.RegistryCredentialStore`（默认 `SecureRegistryCredentialStore`）持久化秘密，并原子更新 `HelmExecutionOptions.RegistryConfigPath` 中的无秘密元数据，默认不写入明文密码或 Base64 `auth`。支持的操作系统提供程序、回退 opt-in 和配置边界请见 [HelmSharp.Registry](registry.md)。
 

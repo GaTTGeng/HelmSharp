@@ -52,7 +52,22 @@ public class HelmPluginManager
     /// ZIP (.zip) and gzip-compressed tar (.tgz, .tar.gz) downloads must match the source extension.
     /// Only ordinary files and directories are extracted, without restoring permissions or running
     /// scripts. Verified scripts are stored byte for byte. A digest does not establish publisher identity.
+    /// The payload and metadata are staged under the trusted plugins root, then published by a
+    /// same-directory rename. Cancellation before publication leaves the final name available
+    /// unless another install wins. Existing installations are not replaced.
     /// </remarks>
+    /// <example>
+    /// Pin the download using a SHA-256 obtained independently from the trusted publisher.
+    /// <code>
+    /// var manager = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOptions
+    /// {
+    ///     AllowedHosts = ["packages.example.org"],
+    ///     ExpectedSha256 = trustedReleaseSha256,
+    ///     RequireSha256 = true
+    /// });
+    /// await manager.InstallAsync("demo", "https://packages.example.org/releases/demo.zip", ct);
+    /// </code>
+    /// </example>
     /// <param name="name">Portable ASCII name using letters, digits, dots, underscores and hyphens,
     /// starting and ending with a letter or digit.</param>
     /// <param name="source">An existing trusted directory path or an absolute URL without credentials.</param>
@@ -64,67 +79,116 @@ public class HelmPluginManager
     public async Task<string> InstallAsync(string name, string source, CancellationToken ct = default)
     {
         var pluginDir = ResolvePluginDirectory(name);
-        void EnsureAvailable()
-        {
-            EnsurePluginDirectoryIsNotLink(pluginDir, name);
-            if (Directory.Exists(pluginDir))
-                throw new InvalidOperationException($"Plugin '{name}' is already installed");
-        }
-
-        void CreateDestination()
-        {
-            ct.ThrowIfCancellationRequested();
-            EnsureAvailable();
-            Directory.CreateDirectory(pluginDir);
-            EnsurePluginDirectoryIsNotLink(pluginDir, name);
-        }
-
-        EnsureAvailable();
+        EnsureAvailable(pluginDir, name);
         ct.ThrowIfCancellationRequested();
+
         var uri = _sources.Resolve(source);
         if (uri is null)
         {
-            var files = GetLocalFiles(new DirectoryInfo(source), ct);
-            CreateDestination();
-            foreach (var file in files)
-            {
-                ct.ThrowIfCancellationRequested();
-                var relative = Path.GetRelativePath(source, file);
-                var dest = Path.Combine(pluginDir, relative);
-                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                File.Copy(file, dest);
-            }
+            var directory = new DirectoryInfo(source);
+            var files = GetLocalFiles(directory, ct);
+            return await PublishAsync(name, stage => CopyLocalFilesAsync(directory.FullName, files, stage, ct), ct);
         }
-        else
+
+        var format = PluginArchive.FormatFor(uri);
+        var bytes = await _sources.DownloadAsync(uri, format, ct);
+        return await PublishAsync(name, async stage =>
         {
-            var format = PluginArchive.FormatFor(uri);
-            var bytes = await _sources.DownloadAsync(uri, format, ct);
             if (format == PluginFormat.Script)
             {
-                CreateDestination();
-                await File.WriteAllBytesAsync(Path.Combine(pluginDir, "plugin.sh"), bytes, ct);
+                await File.WriteAllBytesAsync(Path.Combine(stage, "plugin.sh"), bytes, ct);
+                return;
             }
-            else
+
+            var plan = await PluginArchive.ReadAsync(stage, format, bytes, ct);
+            await plan.WriteAsync(ct);
+        }, ct);
+    }
+
+    // The leading dot makes staging names invalid for run, install and uninstall.
+    private const string StagePrefix = ".helmsharp-install-";
+
+    // One publication boundary for all sources. The writer receives only its own staging path.
+    internal async Task<string> PublishAsync(string name, Func<string, Task> writeContent, CancellationToken ct)
+    {
+        var target = ResolvePluginDirectory(name);
+        ct.ThrowIfCancellationRequested();
+        EnsureAvailable(target, name);
+
+        var stage = new DirectoryInfo(Path.Combine(_pluginsDir, StagePrefix + Guid.NewGuid().ToString("N")));
+        if (stage.Exists || stage.LinkTarget is not null)
+            throw new IOException("The temporary plugin directory is unavailable.");
+
+        stage.Create();
+        try
+        {
+            stage.Refresh();
+            if (!stage.Exists || IsLink(stage))
+                throw new IOException("The temporary plugin directory is unavailable.");
+
+            await writeContent(stage.FullName);
+            ct.ThrowIfCancellationRequested();
+            var metadata = new
             {
-                var plan = await PluginArchive.ReadAsync(pluginDir, format, bytes, ct);
-                CreateDestination();
-                await plan.WriteAsync(ct);
+                name,
+                version = "1.0.0",
+                installedAt = DateTimeOffset.UtcNow.ToString("o")
+            };
+            await File.WriteAllTextAsync(
+                Path.Combine(stage.FullName, "plugin.json"),
+                JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true }),
+                ct);
+
+            // A competing installer may have won while the payload was being written.
+            EnsureAvailable(target, name);
+            ct.ThrowIfCancellationRequested();
+            Directory.Move(stage.FullName, target);
+        }
+        catch
+        {
+            // Never delete a final path, another installation's stage or a redirected directory.
+            try
+            {
+                stage.Refresh();
+                if (stage.Exists && !IsLink(stage))
+                    stage.Delete(recursive: true);
             }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
         }
 
-        // Create plugin metadata
-        var metadata = new
-        {
-            name,
-            version = "1.0.0",
-            installedAt = DateTimeOffset.UtcNow.ToString("o")
-        };
-        await File.WriteAllTextAsync(
-            Path.Combine(pluginDir, "plugin.json"),
-            JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true }),
-            ct);
+        // Once the rename succeeds the plugin is installed, even if cancellation follows.
+        return target;
+    }
 
-        return pluginDir;
+    private static void EnsureAvailable(string target, string name)
+    {
+        EnsurePluginDirectoryIsNotLink(target, name);
+        if (Directory.Exists(target))
+            throw new InvalidOperationException($"Plugin '{name}' is already installed");
+    }
+
+    private static async Task CopyLocalFilesAsync(
+        string source, List<string> files, string stage, CancellationToken ct)
+    {
+        foreach (var file in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            var dest = Path.Combine(stage, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            if (!OperatingSystem.IsWindows())
+            {
+                // Preserve existing Unix file modes for trusted local plugins.
+                File.Copy(file, dest);
+                continue;
+            }
+
+            // Copy bytes rather than inheriting read-only attributes that prevent rollback.
+            await using var input = File.OpenRead(file);
+            await using var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            await input.CopyToAsync(output, ct);
+        }
     }
 
     /// <summary>
@@ -139,10 +203,10 @@ public class HelmPluginManager
 
         foreach (var dir in Directory.GetDirectories(_pluginsDir))
         {
-            if (IsLink(new DirectoryInfo(dir)))
+            var name = Path.GetFileName(dir);
+            if (name.StartsWith(StagePrefix, StringComparison.Ordinal) || IsLink(new DirectoryInfo(dir)))
                 continue;
 
-            var name = Path.GetFileName(dir);
             var metadataFile = Path.Combine(dir, "plugin.json");
             var version = "unknown";
             var description = "";
@@ -195,7 +259,10 @@ public class HelmPluginManager
     /// from well-known names (plugin.sh, run, ...); symlinked candidates are ignored. stdout and
     /// stderr are captured and returned with the process exit code.
     /// </summary>
-    /// <remarks>Executes trusted code with the caller's OS privileges. No sandbox or publisher check is provided.</remarks>
+    /// <remarks>
+    /// Executes trusted code with the caller's OS privileges. No sandbox or publisher check is provided.
+    /// Never expose this operation directly to untrusted tenants. Use an external sandbox for isolation.
+    /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="name"/> is not a portable plugin name.</exception>
     public async Task<CommandResult> RunAsync(string name, string[] args, CancellationToken ct = default)
     {

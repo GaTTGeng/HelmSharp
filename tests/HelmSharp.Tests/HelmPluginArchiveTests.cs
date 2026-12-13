@@ -36,6 +36,7 @@ public sealed class HelmPluginArchiveTests : IDisposable
         Assert.True(File.Exists(Path.Combine(path, "plugin.json")));
         Assert.False(File.Exists(Path.Combine(path, "plugin.sh")));
         Assert.Single(manager.List());
+        Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(_root)));
     }
 
     [Fact]

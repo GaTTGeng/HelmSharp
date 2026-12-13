@@ -37,6 +37,7 @@ public sealed class HelmPluginIntegrityTests : IDisposable
         Assert.Equal(1, calls);
         Assert.Equal("abc"u8.ToArray(), await File.ReadAllBytesAsync(Path.Combine(path, "plugin.sh")));
         Assert.Single(manager.List());
+        Assert.Equal(path, Assert.Single(Directory.EnumerateFileSystemEntries(_root)));
     }
 
     [Theory]

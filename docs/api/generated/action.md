@@ -1606,7 +1606,7 @@ Gets or sets the version written to the packaged chart metadata. The source char
 | --- | --- |
 | Namespace | `HelmSharp.Action` |
 | Kind | `class` |
-| Source | [`src/HelmSharp.Action/HelmPluginManager.cs#L377`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L377) |
+| Source | [`src/HelmSharp.Action/HelmPluginManager.cs#L444`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L444) |
 
 ```csharp
 public class HelmPluginInfo
@@ -1620,7 +1620,7 @@ Metadata describing an installed plugin.
 public string Description { get; set; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L386`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L386)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L453`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L453)
 
 Description from plugin.json; empty when absent.
 
@@ -1628,7 +1628,7 @@ Description from plugin.json; empty when absent.
 public string Name { get; set; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L380`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L380)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L447`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L447)
 
 Plugin directory name; the identifier used with run/uninstall.
 
@@ -1636,7 +1636,7 @@ Plugin directory name; the identifier used with run/uninstall.
 public string Path { get; set; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L389`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L389)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L456`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L456)
 
 Full path of the plugin directory.
 
@@ -1644,7 +1644,7 @@ Full path of the plugin directory.
 public string Version { get; set; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L383`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L383)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L450`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L450)
 
 Version from plugin.json; "unknown" when absent or unreadable.
 
@@ -1777,11 +1777,11 @@ Creates a manager with an explicit source policy for every installation.
 public Task<string> InstallAsync(string name, string source, CancellationToken ct = default)
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L64`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L64)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L79`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L79)
 
 Installs a trusted plugin from a permitted directory or URL. Remote downloads require HTTPS by default. The source policy is checked before each request, including up to five redirects. Never include credentials in a plugin URL.
 
-**Remarks:** Optional integrity checks apply to the final response bytes before creating the plugin directory. ZIP (.zip) and gzip-compressed tar (.tgz, .tar.gz) downloads must match the source extension. Only ordinary files and directories are extracted, without restoring permissions or running scripts. Verified scripts are stored byte for byte. A digest does not establish publisher identity.
+**Remarks:** Optional integrity checks apply to the final response bytes before creating the plugin directory. ZIP (.zip) and gzip-compressed tar (.tgz, .tar.gz) downloads must match the source extension. Only ordinary files and directories are extracted, without restoring permissions or running scripts. Verified scripts are stored byte for byte. A digest does not establish publisher identity. The payload and metadata are staged under the trusted plugins root, then published by a same-directory rename. Cancellation before publication leaves the final name available unless another install wins. Existing installations are not replaced.
 
 **Parameters:**
 
@@ -1801,7 +1801,7 @@ Installs a trusted plugin from a permitted directory or URL. Remote downloads re
 public List<HelmPluginInfo> List()
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L134`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L134)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L198`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L198)
 
 Lists installed plugins with metadata from plugin.json. Symlinked plugin directories are skipped so a planted link cannot surface as a trusted plugin entry.
 
@@ -1809,11 +1809,11 @@ Lists installed plugins with metadata from plugin.json. Symlinked plugin directo
 public Task<CommandResult> RunAsync(string name, string[] args, CancellationToken ct = default)
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L200`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L200)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L267`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L267)
 
 Runs a plugin command. Plugin names must use only ASCII letters, digits, dots, underscores, and hyphens, and must begin and end with a letter or digit. The entry script is resolved from well-known names (plugin.sh, run, ...); symlinked candidates are ignored. stdout and stderr are captured and returned with the process exit code.
 
-**Remarks:** Executes trusted code with the caller's OS privileges. No sandbox or publisher check is provided.
+**Remarks:** Executes trusted code with the caller's OS privileges. No sandbox or publisher check is provided. Never expose this operation directly to untrusted tenants. Use an external sandbox for isolation.
 
 **Exceptions:**
 
@@ -1823,7 +1823,7 @@ Runs a plugin command. Plugin names must use only ASCII letters, digits, dots, u
 public void Uninstall(string name)
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L182`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L182)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L246`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L246)
 
 Uninstalls a plugin by deleting its directory tree. Plugin names must use only ASCII letters, digits, dots, underscores, and hyphens, and must begin and end with a letter or digit.
 
