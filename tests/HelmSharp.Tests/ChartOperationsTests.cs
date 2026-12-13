@@ -16,7 +16,7 @@ namespace HelmSharp.Tests;
 /// Chart scaffolding and filesystem operations (create/init layout, generated templates
 /// and metadata) exercised against real temp directories.
 /// </summary>
-public class ChartOperationsTests : IDisposable
+public partial class ChartOperationsTests : IDisposable
 {
     private readonly string _tempDir;
 
