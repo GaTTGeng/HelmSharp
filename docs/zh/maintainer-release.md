@@ -14,7 +14,7 @@
 - 工作流文件（Workflow File）：`release-nuget.yml`
 - 环境（Environment）：除非后续工作流改为使用 GitHub environment，否则留空。
 
-工作流使用 `NuGet/login@v1`，因此 `.github/workflows/release-nuget.yml` 必须保留 `id-token: write` 权限。
+工作流使用固定到提交的 `NuGet/login`，因此 `.github/workflows/release-nuget.yml` 必须保留 `id-token: write` 权限。
 
 ## GitHub 设置
 
@@ -24,7 +24,24 @@
 
 分支保护应要求 `CI / Build, test, and pack` 状态检查通过后才能合并到 `master`，并要求所有对话已解决。
 
-Actions 加固方面，优先只允许 GitHub 自有和 Marketplace 已验证的 actions。如果需要更严格的供应链控制，将第三方 actions 固定到完整提交 SHA，并在仓库或组织级别启用 SHA 固定。
+## 审查 Action 更新
+
+[Dependabot 配置](https://github.com/GaTTGeng/HelmSharp/blob/master/.github/dependabot.yml)已设置为每周检查 GitHub Actions。自动提出的更新 PR 仍需人工审查，手动更新也应遵循相同步骤。优先选用 GitHub 官方或 Marketplace 已验证发布者提供的 Action，仍需逐个审查新版本。
+
+1. 在 Action 的官方仓库核实所有者和发布版本。对于附注标签，取 `^{}` 行的提交，而不是标签对象。核对提议的 40 位提交 SHA 和旁边的版本注释。例如，可这样核查 checkout 的一个版本：
+   ```bash
+   git ls-remote https://github.com/actions/checkout.git 'refs/tags/v7.0.1' 'refs/tags/v7.0.1^{}'
+   ```
+2. 审查新旧提交之间的上游变更，包括打包后的代码、运行时要求和权限。逐一检查受影响的工作流。只更新提交引用的 PR 不应同时更改输入、触发条件或权限。
+3. 对 `release-nuget.yml`，审查所有影响包内容、构建产物或发布的步骤。确认标签及手动发布条件、`contents: read`、`id-token: write`、可信发布身份和 NuGet 目标均未改变。通过常规 PR 检查验证变更，无需创建标签、申请凭据或发布包。
+
+还原解决方案后，可在本地运行常规 CI 测试套件中的同一项离线检查：
+
+```bash
+dotnet test tests/HelmSharp.Tests --no-restore --filter FullyQualifiedName~WorkflowActionPinTests
+```
+
+该测试检查 `.github/workflows` 中作业级可复用工作流和步骤级 Action 的引用。仓库引用必须使用完整提交 SHA；本地 `./` 引用使用当前检出内容，`docker://` 步骤必须指定镜像摘要（`@sha256:` 后跟 64 位小写十六进制数）。测试只核对格式，来源仍需人工确认。参见 [GitHub 的 Action 固定引用审查指南](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions)。
 
 ## 兼容性审查
 
@@ -55,6 +72,20 @@ python3 -B scripts/release_sbom.py --version 2.2.0-preview.1 --check
 生成时输出目录必须尚不存在，可用 `--output` 指定其他位置。每份 `artifacts/sbom/<id>.<version>.<tfm>.cdx.json` 通过 `metadata.component` 标识打包的库，列出所有可达依赖的包 URL，并为每个节点（含叶节点）记录直接依赖。`--check` 在内存中重新生成清单，逐一比较文件集合和字节，不改写文件。内容不符、输入缺失或依赖图不受支持时，脚本返回非零退出码。
 
 脚本按目标框架核对包清单和还原结果，项目引用使用打包版本，排除仅供构建使用的私有依赖分支。当前支持本仓库的 SDK 目录结构和恰好还原到声明最低版本的普通依赖；遇到其他版本区间、解析结果与最低版本不一致或特定运行时目标时直接报错。清单只反映本次构建，不能代表所有消费项目的还原结果，也不能证明包的完整性或来源。
+
+## 核对已打包产物及校验和
+
+完成依赖清单核对后，继续使用相同版本、还原记录和**原有打包文件**。`artifacts/packages` 中只放本次发布的 `.nupkg` 和 `.snupkg`，`artifacts/sbom` 中只放生成的依赖清单。每个包必须有一份 ID、版本和依赖组一致的符号包，每个目标框架都要有带便携式 PDB 文件头的调试文件和一份依赖清单。检查会拒绝多余、缺失、链接或重复的条目及 ZIP 校验错误，但不能证明 PDB 与某个 DLL 来自同一次构建。
+
+```bash
+python3 -B -m unittest discover -s scripts -p 'test_release_*.py'
+python3 -B scripts/release_checksums.py --version 2.2.0-preview.1
+python3 -B scripts/release_checksums.py --version 2.2.0-preview.1 --check
+```
+
+首次生成会创建 `artifacts/SHA256SUMS`，不覆盖已有文件。清单按相对路径排序，采用 GNU 二进制模式记录 SHA-256 摘要。`--check` 会再次核对整套产物并逐字节比较校验和清单。之后不要重新打包或修改文件。若输入有变，换一个新目录准备完整产物，重新执行所有检查。可用 `--artifacts` 指定另一个含 `packages/` 和 `sbom/` 的根目录。
+
+如果只需对照**可信**清单检查文件字节，在产物目录运行 `sha256sum --strict --check SHA256SUMS`。该命令不会发现额外文件，也不能验证发布者身份。以上本地命令不会发布产物或改动发布工作流。
 
 ## 发布版本
 

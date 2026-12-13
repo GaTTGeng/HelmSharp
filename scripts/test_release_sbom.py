@@ -20,7 +20,7 @@ BASE = "HelmSharp.Core"
 MARKER = "local-placeholder-not-for-inventory"
 
 
-class ReleaseInventoryTests(unittest.TestCase):
+class ReleaseFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.validator = sbom.validator(SCHEMA)
@@ -88,6 +88,8 @@ class ReleaseInventoryTests(unittest.TestCase):
         self.assertNotIn(MARKER, messages.getvalue())
         self.assertEqual(0 if success else 1, status, messages.getvalue())
 
+
+class ReleaseInventoryTests(ReleaseFixture):
     def test_schema_exact_graph_per_target_including_leaves_and_release_override(self):
         self.run_cli()
         self.assertEqual(4, len(list(self.output.iterdir())))

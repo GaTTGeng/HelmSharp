@@ -42,7 +42,7 @@ internal sealed class PluginSourcePolicy
         return null;
     }
 
-    internal async Task<byte[]> DownloadAsync(Uri uri, bool script, CancellationToken ct)
+    internal async Task<byte[]> DownloadAsync(Uri uri, PluginFormat format, CancellationToken ct)
     {
         using var client = new HttpClient(_options.HttpMessageHandler ?? DefaultHandler, disposeHandler: false);
         // Keep the request timeout in force while reading the final response body as well.
@@ -72,13 +72,16 @@ internal sealed class PluginSourcePolicy
 
                 var content = response.Content;
                 var length = content.Headers.ContentLength;
-                var bytes = await FromTransportAsync(() => content.ReadAsByteArrayAsync(token), token);
+                var bytes = format == PluginFormat.Script
+                    ? await FromTransportAsync(() => content.ReadAsByteArrayAsync(token), token)
+                    : await ReadArchiveAsync(content, token);
                 if (length.HasValue && length.Value != bytes.LongLength)
                     throw new InvalidDataException("Plugin download length does not match Content-Length.");
 
                 await _verification.VerifyAsync(bytes, token);
+                PluginArchive.CheckFormat(format, bytes);
                 // Only legacy, unverified scripts are decoded and written as UTF-8.
-                if (script && !_verification.Enabled)
+                if (format == PluginFormat.Script && !_verification.Enabled)
                     return Encoding.UTF8.GetBytes(await FromTransportAsync(() => content.ReadAsStringAsync(token), token));
                 return bytes;
             }
@@ -90,6 +93,26 @@ internal sealed class PluginSourcePolicy
                 throw new InvalidOperationException("A secure plugin download cannot redirect to an insecure source.");
 
             uri = next;
+        }
+    }
+
+    internal static async Task<byte[]> ReadArchiveAsync(
+        HttpContent content, CancellationToken ct, int maxBytes = PluginArchive.MaxDownload)
+    {
+        if (content.Headers.ContentLength > maxBytes)
+            throw new InvalidDataException("Plugin archive exceeds the download limit.");
+
+        using var input = await FromTransportAsync(() => content.ReadAsStreamAsync(ct), ct);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[64 * 1024];
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var read = await FromTransportAsync(() => input.ReadAsync(chunk.AsMemory(), ct).AsTask(), ct);
+            if (read == 0) return buffer.ToArray();
+            if (buffer.Length + read > maxBytes)
+                throw new InvalidDataException("Plugin archive exceeds the download limit.");
+            buffer.Write(chunk, 0, read);
         }
     }
 

@@ -37,6 +37,26 @@ public sealed class OciTagListTests
     }
 
     [Fact]
+    public async Task ListTagsAsync_ConcurrentLocalRegistries_KeepTheirOwnEndpoints()
+    {
+        await using var first = LocalTagListRegistryServer.Start();
+        await using var second = LocalTagListRegistryServer.Start();
+        Assert.NotEqual(first.Authority, second.Authority);
+        first.SetTags("team/chart", ["1.0.0"]);
+        second.SetTags("team/chart", ["2.0.0"]);
+
+        using var client = new OciRegistryClient(
+            new OciRegistryTransportOptions { AllowPlainHttp = true, UseProxy = false },
+            new InMemoryRegistryCredentialStore());
+        var results = await Task.WhenAll(
+            client.ListTagsAsync($"oci://{first.Authority}/team/chart"),
+            client.ListTagsAsync($"oci://{second.Authority}/team/chart"));
+
+        Assert.Equal("1.0.0", Assert.Single(results[0]));
+        Assert.Equal("2.0.0", Assert.Single(results[1]));
+    }
+
+    [Fact]
     public async Task ListTagsAsync_EmptyAndNullTagsPayload_ReturnsEmptyList()
     {
         var payloads = new Queue<string>(
@@ -453,7 +473,7 @@ public sealed class OciTagListTests
 
     private sealed class LocalTagListRegistryServer : IAsyncDisposable
     {
-        private readonly HttpListener _listener;
+        private readonly TcpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loopTask;
         private readonly ConcurrentDictionary<string, string[]> _repoTags = new(StringComparer.Ordinal);
@@ -466,24 +486,21 @@ public sealed class OciTagListTests
         public ConcurrentQueue<string> RequestPaths { get; } = new();
         public int TokenRequests => Volatile.Read(ref _tokenRequests);
 
-        private LocalTagListRegistryServer(HttpListener listener, int port)
+        private LocalTagListRegistryServer(TcpListener listener)
         {
             _listener = listener;
-            Authority = $"127.0.0.1:{port}";
-            _loopTask = Task.Run(ServeLoopAsync);
+            var endpoint = (IPEndPoint)listener.LocalEndpoint;
+            Authority = $"127.0.0.1:{endpoint.Port}";
+            _loopTask = ServeLoopAsync();
         }
 
         public static LocalTagListRegistryServer Start()
         {
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
-
-            var listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            // Keep the same socket bound from allocation to disposal. A probe followed
+            // by a second bind leaves a window for another test process to take the port.
+            var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
-            return new LocalTagListRegistryServer(listener, port);
+            return new LocalTagListRegistryServer(listener);
         }
 
         public void SetTags(string repository, IEnumerable<string> tags)
@@ -497,79 +514,60 @@ public sealed class OciTagListTests
 
         private async Task ServeLoopAsync()
         {
-            while (!_cts.IsCancellationRequested)
+            try
             {
-                HttpListenerContext context;
-                try
+                while (!_cts.IsCancellationRequested)
                 {
-                    context = await _listener.GetContextAsync().ConfigureAwait(false);
-                }
-                catch when (_cts.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch
-                {
-                    break;
-                }
-
-                try
-                {
-                    await HandleAsync(context).ConfigureAwait(false);
-                }
-                catch
-                {
-                    try
-                    {
-                        context.Response.StatusCode = 500;
-                        CloseEmptyResponse(context.Response);
-                    }
-                    catch
-                    {
-                        // Ignore response write errors on teardown.
-                    }
+                    using var client = await _listener.AcceptTcpClientAsync(_cts.Token);
+                    await HandleAsync(client.GetStream(), _cts.Token);
                 }
             }
+            catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+            catch (SocketException) when (_cts.IsCancellationRequested) { }
         }
 
-        private async Task HandleAsync(HttpListenerContext context)
+        // This fixture serves one GET per connection, including token and pagination requests.
+        private async Task HandleAsync(NetworkStream stream, CancellationToken cancellationToken)
         {
-            var request = context.Request;
-            var response = context.Response;
-            var rawUrl = request.RawUrl ?? "/";
-            var path = request.Url?.AbsolutePath ?? "/";
+            using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+            var line = await reader.ReadLineAsync(cancellationToken);
+            if (line is null)
+                return;
+
+            if (line.Split(' ', 3) is not ["GET", var rawUrl, _])
+            {
+                await ReplyAsync("400 Bad Request");
+                return;
+            }
+            var uri = new Uri($"http://{Authority}{rawUrl}");
+            var path = uri.AbsolutePath;
+            const string prefix = "Authorization:";
+            string? authorization = null;
+            while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } header)
+            {
+                if (header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    authorization = header[prefix.Length..].Trim();
+            }
 
             if (string.Equals(path, "/token", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref _tokenRequests);
-                var auth = request.Headers["Authorization"];
-                if (!string.Equals(auth, _expectedBasic, StringComparison.Ordinal))
+                if (!string.Equals(authorization, _expectedBasic, StringComparison.Ordinal))
                 {
-                    response.StatusCode = 401;
-                    CloseEmptyResponse(response);
+                    await ReplyAsync("401 Unauthorized");
                     return;
                 }
 
-                var tokenPayload = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { token = _issuedBearerToken }));
-                response.StatusCode = 200;
-                response.ContentType = "application/json";
-                response.SendChunked = false;
-                response.ContentLength64 = tokenPayload.Length;
-                await response.OutputStream.WriteAsync(tokenPayload, _cts.Token).ConfigureAwait(false);
-                response.Close();
+                await ReplyAsync("200 OK", new { token = _issuedBearerToken });
                 return;
             }
 
-            if (_issuedBearerToken is not null)
+            if (_issuedBearerToken is not null &&
+                !string.Equals(authorization, $"Bearer {_issuedBearerToken}", StringComparison.Ordinal))
             {
-                var auth = request.Headers["Authorization"];
-                if (!string.Equals(auth, $"Bearer {_issuedBearerToken}", StringComparison.Ordinal))
-                {
-                    response.StatusCode = 401;
-                    response.AddHeader("WWW-Authenticate", $"Bearer realm=\"http://{Authority}/token\",service=\"test-registry\",scope=\"repository:team/private-chart:pull\"");
-                    CloseEmptyResponse(response);
-                    return;
-                }
+                await ReplyAsync("401 Unauthorized", extraHeader:
+                    $"WWW-Authenticate: Bearer realm=\"http://{Authority}/token\",service=\"test-registry\",scope=\"repository:team/private-chart:pull\"");
+                return;
             }
 
             RequestPaths.Enqueue(rawUrl);
@@ -580,12 +578,12 @@ public sealed class OciTagListTests
                 var repo = path["/v2/".Length..^"/tags/list".Length];
                 if (!_repoTags.TryGetValue(repo, out var allTags))
                 {
-                    response.StatusCode = 404;
-                    CloseEmptyResponse(response);
+                    await ReplyAsync("404 Not Found");
                     return;
                 }
 
-                var last = request.QueryString["last"];
+                var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+                var last = query["last"];
                 var startIndex = 0;
                 if (!string.IsNullOrEmpty(last))
                 {
@@ -595,45 +593,43 @@ public sealed class OciTagListTests
                 }
 
                 var pageSize = PageSize;
-                if (int.TryParse(request.QueryString["n"], out var requestedN) && requestedN > 0)
+                if (int.TryParse(query["n"], out var requestedN) && requestedN > 0)
                     pageSize = Math.Min(pageSize, requestedN);
 
                 var page = allTags.Skip(startIndex).Take(pageSize).ToArray();
                 var hasMore = startIndex + page.Length < allTags.Length;
+                string? link = null;
                 if (hasMore && page.Length > 0)
                 {
                     var nextLast = Uri.EscapeDataString(page[^1]);
-                    response.AddHeader("Link", $"</v2/{repo}/tags/list?n={pageSize}&last={nextLast}>; rel=\"next\"");
+                    link = $"Link: </v2/{repo}/tags/list?n={pageSize}&last={nextLast}>; rel=\"next\"";
                 }
 
-                var body = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { name = repo, tags = page }));
-                response.StatusCode = 200;
-                response.ContentType = "application/json";
-                response.SendChunked = false;
-                response.ContentLength64 = body.Length;
-                await response.OutputStream.WriteAsync(body, _cts.Token).ConfigureAwait(false);
-                response.Close();
+                await ReplyAsync("200 OK", new { name = repo, tags = page }, link);
                 return;
             }
 
-            response.StatusCode = 404;
-            CloseEmptyResponse(response);
-        }
+            await ReplyAsync("404 Not Found");
 
-        private static void CloseEmptyResponse(HttpListenerResponse response)
-        {
-            response.SendChunked = false;
-            response.ContentLength64 = 0;
-            response.Close();
+            async Task ReplyAsync(string status, object? payload = null, string? extraHeader = null)
+            {
+                byte[] body = payload is null ? [] : JsonSerializer.SerializeToUtf8Bytes(payload);
+                var headers = Encoding.ASCII.GetBytes(
+                    $"HTTP/1.1 {status}\r\n" +
+                    (extraHeader is null ? "" : $"{extraHeader}\r\n") +
+                    (payload is null ? "" : "Content-Type: application/json\r\n") +
+                    $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n");
+                await stream.WriteAsync(headers, cancellationToken);
+                await stream.WriteAsync(body, cancellationToken);
+            }
         }
 
         public async ValueTask DisposeAsync()
         {
-            await _cts.CancelAsync().ConfigureAwait(false);
-            try { _listener.Stop(); } catch { /* Best-effort stop. */ }
-            try { _listener.Close(); } catch { /* Best-effort close. */ }
-            try { await _loopTask.ConfigureAwait(false); } catch { /* Ignore teardown cancellation. */ }
-            _cts.Dispose();
+            await _cts.CancelAsync();
+            _listener.Stop();
+            try { await _loopTask; }
+            finally { _cts.Dispose(); }
         }
     }
 }

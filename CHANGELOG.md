@@ -14,6 +14,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Added
 
+- Support `toYamlPretty` in direct and pipeline calls, with two-space list indentation and an empty result on encoding failure. Existing `toYaml` output is unchanged (#351).
 - Compare 60 text, regex, path, URL, JSON, encoding and digest helpers with Helm CLI v4.2.2 in both direct and pipeline calls. Keep 34 observed differences separate from matching cases (#359).
 - Exercise 34 numeric, semantic version and Go template helpers against Helm CLI v4.2.2. Record differing results and rejected calls separately from matching cases (#361).
 - Compare 51 collection, default, reflection and merge helpers with Helm CLI v4.2.2. Track ten observed differences separately from matching cases without changing the renderer (#360).
@@ -25,10 +26,12 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add typed operation results, catalog-based diagnostics and structured evidence of cluster writes to `HelmSharp.Action`. Existing command methods and output are unchanged (#294).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 - Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).
+- Support elapsed time adjustments with `dateModify`, `date_modify`, `mustDateModify` and `must_date_modify`, plus the `date_in_zone` alias for formatting in a time zone (#347).
 - Pin remote plugins with `HelmPluginInstallOptions.ExpectedSha256`. Set `RequireSha256` to reject missing pins or supply `VerifyContentAsync` for an additional host check. Verification runs before installation and preserves the exact downloaded script bytes. [Plugin integrity](docs/packages/action.md#trusted-plugin-sources-unreleased) (#328).
 
 ### Fixed
 
+- Extract remote plugin `.zip` files as ZIP and `.tgz` / `.tar.gz` files as gzip-compressed tar. Use the actual archive extension: mismatches no longer fall back to scripts. [Extraction limits and entry rules](docs/packages/action.md#trusted-plugin-sources-unreleased) apply before writing files (#329).
 - Preserve leading and trailing whitespace from named templates and apply trim markers to source text, matching Helm CLI v4.2.2. Charts that relied on implicit trimming can use `include "name" . | trim` (#358).
 - Preserve percent-encoded non-UTF-8 bytes through `urlParse`, field quoting and `urlJoin`. Bare fields still render as text with `%HH` escapes for invalid bytes (#390).
 

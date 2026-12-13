@@ -1229,7 +1229,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
 
             // Date/time functions
             "now" => DateTimeOffset.UtcNow,
-            "toDate" or "mustToDate" or "htmlDate" or "htmlDateInZone" or "ago" =>
+            "toDate" or "mustToDate" or "htmlDate" or "htmlDateInZone" or "ago" or
+            "dateModify" or "date_modify" or "mustDateModify" or "must_date_modify" or "date_in_zone" =>
                 EvaluateDate(tokens, context, pipelineValue, hasPipelineValue),
             "date" => DateTimeFunctions.Format(
                 TypeConverters.ToTemplateString(EvaluateToken(tokens.ElementAtOrDefault(1), context)),
@@ -1379,6 +1380,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "fromJson" => SerializationFunctions.FromJson(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "toPrettyJson" => SerializationFunctions.ToPrettyJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "toYaml" => HelmYaml.Serialize(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)).TrimEnd(),
+            "toYamlPretty" => ToYamlPretty(tokens, context, pipelineValue, hasPipelineValue),
             "fromYaml" => HelmYaml.DeserializeDictionary(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
 
             // Lookup
@@ -1400,7 +1402,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
     private object EvaluateDate(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
     {
         var function = tokens[0];
-        var expected = function is "ago" or "htmlDate" ? 1 : 2;
+        var expected = function switch { "ago" or "htmlDate" => 1, "date_in_zone" => 3, _ => 2 };
         var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
         if (count != expected)
             throw new InvalidOperationException($"wrong number of args for {function}: want {expected} got {count}");
@@ -1416,6 +1418,9 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "htmlDate" => TemplateDate.HtmlDate(first, "Local"),
             "htmlDateInZone" => TemplateDate.HtmlDate(first, Text(Argument(2))),
             "ago" => TemplateDate.Ago(first, DateTimeOffset.UtcNow),
+            "date_in_zone" => TemplateDate.FormatInZone(Text(first), Argument(2), Text(Argument(3))),
+            "dateModify" or "date_modify" or "mustDateModify" or "must_date_modify" =>
+                TemplateDate.Modify(function, Text(first), Argument(2)),
             _ => GoDateLayout.Parse(Text(first), Text(Argument(2)), function == "mustToDate")
         };
     }
@@ -1425,6 +1430,15 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (tokens.Count - 1 + (hasPipelineValue ? 1 : 0) != 1)
             throw new InvalidOperationException($"wrong number of args for {tokens[0]}: want 1");
         return hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
+    }
+
+    private string ToYamlPretty(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
+    {
+        var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
+        if (count != 1)
+            throw new InvalidOperationException($"wrong number of args for toYamlPretty: want 1 got {count}");
+        return PrettyYaml.Serialize(hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context));
     }
 
     private List<object?> EvaluateFunctionArguments(

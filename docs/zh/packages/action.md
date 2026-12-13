@@ -109,6 +109,8 @@ var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOption
 - 摘要格式为 64 位十六进制数，可带 `sha256:` 前缀。只要提供了摘要就会核对。启用 `RequireSha256` 后，若缺少摘要，即使已设置自定义验证函数，构造管理器时也会报错。两项都未设置时不要求摘要。
 - 核对的是最终响应体的完整字节，先校验，再解压或解码。匹配只说明这份内容与可信摘要一致，不能证明发布者身份、归档安全性或代码执行安全性，也不能发现安装后的改动。
 - `VerifyContentAsync` 可对独立的字节副本执行额外检查。若配置了摘要，先核对摘要。函数返回 false、抛出异常或被取消都会阻止安装。通过校验的脚本按原始字节写入；未设置摘要和验证函数时，仍按原有方式将文本转换为 UTF-8。
+- 原始 URL 的扩展名必须与下载内容一致：`.zip` 对应 ZIP，`.tgz` 和 `.tar.gz` 对应单个 gzip 压缩的 tar 包。不要将 ZIP 改名为 `.tgz`。仅支持使用相对路径的普通文件和目录，拒绝链接、特殊条目、路径冲突和顶层 `plugin.json`，该元数据文件由管理器生成。
+- 解压保留子目录，不恢复归档中的权限位，不运行安装命令。下载上限 32 MiB，单文件上限 16 MiB，解压总量上限 64 MiB（包括 tar 头和填充），最多 1,024 个条目（包括 tar 元数据），路径最多 32 层，压缩展开比不超过 200:1。无效归档在创建目标目录前被拒绝；后续磁盘写入失败不保证原子性。
 - 显式传入选项时，需设置 `AllowLocalDirectories` 才能使用本地路径。目录没有单一的响应体可供验证，因此配置摘要或验证函数后不再接受本地目录。可信本地目录请使用独立管理器，确保目录已存在，且不含符号链接或重解析点。
 
 `RegistryLoginAsync` 和 `RegistryLogoutAsync` 会规范化注册表主机，通过 `HelmExecutionOptions.RegistryCredentialStore`（默认 `SecureRegistryCredentialStore`）持久化秘密，并原子更新 `HelmExecutionOptions.RegistryConfigPath` 中的无秘密元数据，默认不写入明文密码或 Base64 `auth`。支持的操作系统提供程序、回退 opt-in 和配置边界请见 [HelmSharp.Registry](registry.md)。
