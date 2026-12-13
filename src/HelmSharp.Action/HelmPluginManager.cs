@@ -49,8 +49,9 @@ public class HelmPluginManager
     /// </summary>
     /// <remarks>
     /// Optional integrity checks apply to the final response bytes before creating the plugin directory.
-    /// Verified scripts are stored byte for byte. An approved digest does not establish publisher
-    /// identity. Running a plugin executes code as the calling user.
+    /// ZIP (.zip) and gzip-compressed tar (.tgz, .tar.gz) downloads must match the source extension.
+    /// Only ordinary files and directories are extracted, without restoring permissions or running
+    /// scripts. Verified scripts are stored byte for byte. A digest does not establish publisher identity.
     /// </remarks>
     /// <param name="name">Portable ASCII name using letters, digits, dots, underscores and hyphens,
     /// starting and ending with a letter or digit.</param>
@@ -94,22 +95,21 @@ public class HelmPluginManager
                 File.Copy(file, dest);
             }
         }
-        else if (uri.AbsolutePath.EndsWith(".tgz") || uri.AbsolutePath.EndsWith(".tar.gz"))
-        {
-            var archive = await _sources.DownloadAsync(uri, script: false, ct);
-            CreateDestination();
-            var tempFile = Path.GetTempFileName();
-            await File.WriteAllBytesAsync(tempFile, archive, ct);
-            // The supported target frameworks do not provide an async ZIP extraction API.
-            // ReSharper disable once MethodHasAsyncOverloadWithCancellation
-            System.IO.Compression.ZipFile.ExtractToDirectory(tempFile, pluginDir, overwriteFiles: true);
-            File.Delete(tempFile);
-        }
         else
         {
-            var script = await _sources.DownloadAsync(uri, script: true, ct);
-            CreateDestination();
-            await File.WriteAllBytesAsync(Path.Combine(pluginDir, "plugin.sh"), script, ct);
+            var format = PluginArchive.FormatFor(uri);
+            var bytes = await _sources.DownloadAsync(uri, format, ct);
+            if (format == PluginFormat.Script)
+            {
+                CreateDestination();
+                await File.WriteAllBytesAsync(Path.Combine(pluginDir, "plugin.sh"), bytes, ct);
+            }
+            else
+            {
+                var plan = await PluginArchive.ReadAsync(pluginDir, format, bytes, ct);
+                CreateDestination();
+                await plan.WriteAsync(ct);
+            }
         }
 
         // Create plugin metadata
@@ -338,7 +338,7 @@ public class HelmPluginManager
 
     // Windows reserves CON/PRN/AUX/NUL and COM1-9/LPT1-9 regardless of extension; a plugin
     // named after one of these cannot be materialized as a file on Windows.
-    private static bool IsWindowsDeviceName(string name)
+    internal static bool IsWindowsDeviceName(string name)
     {
         var dotIndex = name.IndexOf('.');
         var stem = dotIndex >= 0 ? name[..dotIndex] : name;
