@@ -1787,7 +1787,7 @@ Constructs a diagnostic from a stable code and validated context. Unknown identi
 public string Category { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L96`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L96)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L104`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L104)
 
 Broad error or notification category.
 
@@ -1795,7 +1795,7 @@ Broad error or notification category.
 public string Code { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L90`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L90)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L98`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L98)
 
 Stable, case-sensitive code. Branch on this rather than the message.
 
@@ -1803,7 +1803,7 @@ Stable, case-sensitive code. Branch on this rather than the message.
 public string? Field { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L111`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L111)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L119`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L119)
 
 Allowlisted request field identifier, if known.
 
@@ -1811,7 +1811,7 @@ Allowlisted request field identifier, if known.
 public int? HttpStatus { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L108`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L108)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L116`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L116)
 
 HTTP status without response data, if known.
 
@@ -1819,7 +1819,7 @@ HTTP status without response data, if known.
 public string Message { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L99`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L99)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L107`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L107)
 
 Safe display text supplied by the catalog, never copied from an exception.
 
@@ -1827,7 +1827,7 @@ Safe display text supplied by the catalog, never copied from an exception.
 public string Operation { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L87`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L87)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L95`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L95)
 
 Known operation name, not a command line.
 
@@ -1835,7 +1835,7 @@ Known operation name, not a command line.
 public HelmOperationPhase Phase { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L102`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L102)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L110`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L110)
 
 Phase of the operation, when known.
 
@@ -1843,7 +1843,7 @@ Phase of the operation, when known.
 public int? Revision { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L105`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L105)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L113`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L113)
 
 Resolved positive revision, if known.
 
@@ -1851,7 +1851,7 @@ Resolved positive revision, if known.
 public HelmDiagnosticSeverity Severity { get; }
 ```
 
-Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L93`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L93)
+Source: [`src/HelmSharp.Action/HelmDiagnostic.cs#L101`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmDiagnostic.cs#L101)
 
 Severity assigned by the catalog.
 
@@ -2254,6 +2254,46 @@ Test = 8
 ```
 
 Source: [`src/HelmSharp.Action/HelmHookExecutor.cs#L23`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmHookExecutor.cs#L23)
+
+## `HelmHubMatch`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRepositoryResults.cs#L37`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L37) |
+
+```csharp
+public sealed class HelmHubMatch
+```
+
+One Artifact Hub package identity, without a response body, links or descriptions.
+
+### Properties
+
+```csharp
+public string Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L47`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L47)
+
+Package name.
+
+```csharp
+public string? Repository { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L51`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L51)
+
+Publishing repository name when supplied.
+
+```csharp
+public string Version { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L49`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L49)
+
+Package version.
 
 ## `HelmLintReport`
 
@@ -3000,6 +3040,30 @@ Uninstalls a plugin by deleting its directory tree. Plugin names must use only A
 
 - `System.ArgumentException`: name is not a portable plugin name.
 - `System.InvalidOperationException`: The plugin is not installed, or its directory is a symlink.
+
+## `HelmProductVersion`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRepositoryResults.cs#L55`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L55) |
+
+```csharp
+public sealed class HelmProductVersion
+```
+
+The HelmSharp product version, not a Helm CLI or chart version.
+
+### Properties
+
+```csharp
+public string Version { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L60`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L60)
+
+Three-part HelmSharp assembly version.
 
 ## `HelmProvenance`
 
@@ -3996,6 +4060,136 @@ public string? Notes { get; }
 Source: [`src/HelmSharp.Action/HelmRenderResults.cs#L19`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRenderResults.cs#L19)
 
 Rendered NOTES text, or null when absent or empty.
+
+## `HelmRepositoryMatch`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRepositoryResults.cs#L19`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L19) |
+
+```csharp
+public sealed class HelmRepositoryMatch
+```
+
+A cached search match. The repository and chart names are separate fields.
+
+### Properties
+
+```csharp
+public string Chart { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L31`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L31)
+
+Chart key from the index.
+
+```csharp
+public string Repository { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L29`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L29)
+
+Configured repository name.
+
+```csharp
+public string Version { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L33`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L33)
+
+Latest stable chart version selected from this index.
+
+## `HelmRepositoryQueries`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRepositoryQueries.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryQueries.cs#L12) |
+
+```csharp
+public sealed class HelmRepositoryQueries
+```
+
+Read-only repository, package and version queries. Only Artifact Hub search contacts a service. Authorize callers before returning identities. Caller cancellation throws; no operation writes to Kubernetes.
+
+### Constructors
+
+```csharp
+public HelmRepositoryQueries(string? repositoryConfigPath = null, string? cacheDirectory = null)
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryQueries.cs#L18`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryQueries.cs#L18)
+
+Uses the specified locations or Helm's configured defaults. Missing directories are not created.
+
+### Methods
+
+```csharp
+public Task<HelmOperationResult<IReadOnlyList<HelmRepositorySummary>>> RepoListResultAsync(CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryQueries.cs#L33`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryQueries.cs#L33)
+
+Returns configured names and HTTP(S) origins. No URL paths or repository settings are returned.
+
+```csharp
+public Task<HelmOperationResult<IReadOnlyList<HelmHubMatch>>> SearchHubResultAsync(string keyword, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryQueries.cs#L105`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryQueries.cs#L105)
+
+Searches Artifact Hub once, returning at most twenty package identities in response order.
+
+```csharp
+public Task<HelmOperationResult<IReadOnlyList<HelmRepositoryMatch>>> SearchRepoResultAsync(string keyword, string? repoUrl = null, CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryQueries.cs#L44`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryQueries.cs#L44)
+
+Searches local indexes by name or description. Direct URLs require the cache-writing command API.
+
+```csharp
+public Task<HelmOperationResult<HelmProductVersion>> VersionResultAsync(CancellationToken cancellationToken = default)
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryQueries.cs#L143`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryQueries.cs#L143)
+
+Returns the product version without reading environment settings or executing the CLI.
+
+## `HelmRepositorySummary`
+
+| Field | Value |
+| --- | --- |
+| Namespace | `HelmSharp.Action` |
+| Kind | `class` |
+| Source | [`src/HelmSharp.Action/HelmRepositoryResults.cs#L4`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L4) |
+
+```csharp
+public sealed class HelmRepositorySummary
+```
+
+A configured repository, without configuration or transport settings.
+
+### Properties
+
+```csharp
+public string Name { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L13`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L13)
+
+Configured short name.
+
+```csharp
+public string? Origin { get; }
+```
+
+Source: [`src/HelmSharp.Action/HelmRepositoryResults.cs#L15`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmRepositoryResults.cs#L15)
+
+HTTP(S) scheme, host and non-default port only. Null if unavailable. Not a fetch URL.
 
 ## `HelmRevisionSummary`
 

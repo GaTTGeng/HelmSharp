@@ -100,6 +100,22 @@ static async Task<string?> PreviewAsync(
 - 依赖列表区分实际状态和告警。`IncludeDiagnostics = false` 可关闭 `dependency.attention`。未声明依赖时，列表、更新和构建都成功并返回 `dependency.none`，不提交归档或锁文件。构建前先校验 `Chart.lock`，不重写它。更新与构建都区分实际版本和锁定约束，以最终路径报告归档的安装、复用和删除。更新还报告是否改写了锁文件。
 - 仅向授权调用方返回载荷。不要记录含路径的完整结果。`ClusterMutation.None` 只表示没有向 Kubernetes 写入数据，不能排除本地或仓库变化。调用方取消会抛出异常；失败或取消后，重试前先核实目标状态。
 
+## 只读仓库查询 {#typed-repository-queries}
+
+开发分支提供 `HelmRepositoryQueries`，尚未包含在 `2.1.0` 中。使用 `new HelmRepositoryQueries()` 读取 Helm 默认位置，也可传入应用控制的配置文件路径和索引缓存目录。文件不存在时可读取缓存目录内的旧版 `repositories.json`；若只传入配置文件路径，则不会回退到环境中的旧目录。不要使用 HTTP 请求中的路径。
+
+**HTTP 接口。** 先验证调用方对目录的访问权限。用 `RepoListResultAsync` 读取名称和 HTTP(S) 来源，仅返回接口需要的字段。来源只含协议、主机和非默认端口，不可当作下载地址。无法确认来源时返回 null。名称或来源被省略时，检查 `repository.omitted`。
+
+<<< @/snippets/HelmSharp.DocsSnippets/RepositoryQueryExamples.cs#http{csharp}
+
+**发布服务。** `SearchRepoResultAsync` 只查本地索引，按名称或描述匹配，选取稳定版本。缺少部分缓存会返回 `repository.cache_skipped`；无可读索引或无可用仓库会失败。示例要求精确匹配且无告警，未确认版本时停止后续发布。
+
+<<< @/snippets/HelmSharp.DocsSnippets/RepositoryQueryExamples.cs#release{csharp}
+
+只有 `SearchHubResultAsync` 会联网。它按服务顺序最多返回 20 个包的名称、版本和可用的仓库名。HTTP 401 或 403 对应 `hub.denied`，明确的 HTTP 超时对应 `operation.timeout`。查询结果中的标识符限字母、数字及 `._-+`。`VersionResultAsync` 返回 HelmSharp 产品版本。调用方取消会抛出异常。
+
+直接按仓库 URL 搜索会写入缓存，类型化查询因此拒绝显式的 `repoUrl`。直接 URL 搜索、仓库增删、生成索引、刷新缓存、Registry 登录和退出、环境显示仍使用命令接口。
+
 ## 只依赖需要的操作
 
 以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。

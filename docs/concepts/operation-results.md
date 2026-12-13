@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution) and [typed installation and upgrade](../packages/action.md#typed-deployment). Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution) and [typed installation and upgrade](../packages/action.md#typed-deployment). Four [read-only repository queries](../packages/action.md#typed-repository-queries) are also available. Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 Use the exact `IHelmClient` method name and a catalog code. Severity, category and message come from the code, not from caller-supplied text. The current catalog is:
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `repository.omitted`, `repository.cache_skipped`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `repository.unconfigured`, `repository.invalid`, `repository.cache_unavailable`, `hub.denied`, `hub.unavailable`, `hub.invalid_response`, `test.failed`, `operation.io`, `operation.timeout`
 
-Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Deployments can also identify these option names, never their values: `DryRunRevision`, `Force`, `Devel`, `GenerateName`, `NameTemplate`, `TakeOwnership`, `RollbackOnFailure`, `RenderSubchartNotes`, `HideSecret`, `CaFile`, `CertFile`, `KeyFile`, `InsecureSkipTlsVerify`, `Username`, `Password`, `RepoUrl`, `PassCredentials`, `PlainHttp`, `Keyring`, `Verify`, `DisableOpenApiValidation`, `EnableDns`, `DependencyUpdate`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `Keyword`, `RepoUrl`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Deployments can also identify these option names, never their values: `DryRunRevision`, `Force`, `Devel`, `GenerateName`, `NameTemplate`, `TakeOwnership`, `RollbackOnFailure`, `RenderSubchartNotes`, `HideSecret`, `CaFile`, `CertFile`, `KeyFile`, `InsecureSkipTlsVerify`, `Username`, `Password`, `PassCredentials`, `PlainHttp`, `Keyring`, `Verify`, `DisableOpenApiValidation`, `EnableDns`, `DependencyUpdate`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -116,19 +116,21 @@ On the development branch, [`HelmDistributionOperations`](../packages/action.md#
 
 ### Repositories, search and metadata
 
-| # | Member | Now | Proposed | Meaning |
+[`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) implements rows 29, 35 (cached indexes only), 34 and 51 on the development branch. The other rows are outside this read-only subset.
+
+| # | Member | Command | Typed or proposed payload | Meaning |
 | ---: | --- | --- | --- | --- |
 | 26 | `RepoAddAsync` | C | `RepositoryChange` | Repository name and add outcome, without credentials. |
 | 30 | `RepoRemoveAsync` | C | `RepositoryChange` | Repository name and removal outcome. |
-| 29 | `RepoListAsync` | C | `RepositorySummary[]` | Configured names and sanitized endpoints. |
+| 29 | `RepoListAsync` | C | `IReadOnlyList<HelmRepositorySummary>` | Configured names and sanitized endpoints. |
 | 27 | `RepoIndexAsync(HelmRepoIndexRequest)` | C | `RepositoryIndex` | Written index path and whether a merge was requested. |
 | 28 | `RepoIndexAsync(string)` | C | `RepositoryIndex` | Same index output for a directory and optional URL. |
 | 31 | `RepoUpdateAsync` | C | `RepositoryRefresh` | Per-repository outcomes and counts, not just a batch exit code. |
-| 35 | `SearchRepoAsync` | C | `RepositoryMatch[]` | Repository and matching chart identities with versions. |
-| 34 | `SearchHubAsync` | C | `HubMatch[]` | Package summaries from the service response, not CLI JSON. |
+| 35 | `SearchRepoAsync` | C | `IReadOnlyList<HelmRepositoryMatch>` | Repository and matching chart identities with versions. |
+| 34 | `SearchHubAsync` | C | `IReadOnlyList<HelmHubMatch>` | Package summaries from the service response, not CLI JSON. |
 | 24 | `RegistryLoginAsync` | C | `CredentialChange` | Normalized host and storage outcome; no credential material. |
 | 25 | `RegistryLogoutAsync` | C | `CredentialChange` | Normalized host and removal outcome, including an absent entry. |
-| 51 | `VersionAsync` | C | `ProductVersion` | HelmSharp product version, not a Helm CLI version. |
+| 51 | `VersionAsync` | C | `HelmProductVersion` | HelmSharp product version, not a Helm CLI version. |
 | 9 | `EnvAsync` | C | Command adapter | Environment display only; do not copy paths into diagnostics. |
 
 For inspection, revision zero means the highest stored revision, not necessarily a deployed release. Rollback zero selects the previous non-uninstalled revision. Missing requested releases or revisions are errors; missing notes or an empty hook list are not. Computed values may be reconstructed for older records. Keep release name, namespace and resolved revision together in release projections.

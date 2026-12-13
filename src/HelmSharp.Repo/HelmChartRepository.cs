@@ -332,7 +332,7 @@ public sealed class HelmChartRepository : IDisposable
         return results;
     }
 
-    private static IEnumerable<HelmChartSearchResult> SearchIndex(
+    internal static IEnumerable<HelmChartSearchResult> SearchIndex(
         HelmRepoIndex index,
         string keyword,
         string? repositoryName)
@@ -1624,7 +1624,7 @@ public sealed class HelmChartRepository : IDisposable
         return uri.AbsoluteUri.TrimEnd('/');
     }
 
-    private static string ResolveCacheDirectory(HelmRepositoryOptions options)
+    internal static string ResolveCacheDirectory(HelmRepositoryOptions options)
         => ResolveCacheDirectory(
             options,
             Environment.GetEnvironmentVariable("HELM_REPOSITORY_CACHE"),
@@ -1681,7 +1681,7 @@ public sealed class HelmChartRepository : IDisposable
         return Path.Combine(userProfile, ".cache", "helm", "repository");
     }
 
-    private static string ResolveRepositoryConfigPath(HelmRepositoryOptions options)
+    internal static string ResolveRepositoryConfigPath(HelmRepositoryOptions options)
         => ResolveRepositoryConfigPath(options, Environment.GetEnvironmentVariable("HELM_REPOSITORY_CONFIG"));
 
     internal static string ResolveRepositoryConfigPath(HelmRepositoryOptions options, string? environmentRepositoryConfigPath)

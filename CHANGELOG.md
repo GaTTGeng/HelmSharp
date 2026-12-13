@@ -35,6 +35,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add [typed release tests](docs/packages/action.md#typed-release-tests) through `HelmReleaseTestOperations`. Inspect each test outcome and metadata save separately without parsing command output or collecting pod logs (#366).
 - Add [typed install and upgrade results](docs/packages/action.md#typed-deployment) to the built-in `HelmClient`. Inspect the selected revision, confirmed writes and recovery separately without replaying a deployment (#364).
 - Add [typed chart distribution and dependency results](docs/packages/action.md#typed-distribution) through `HelmDistributionOperations`. Get package paths, download selectors, acknowledged OCI digests and dependency outcomes without parsing command text (#367).
+- Add [read-only repository queries](docs/packages/action.md#typed-repository-queries) through `HelmRepositoryQueries`. Read repository names and origins, cached chart matches, Artifact Hub package identities and the HelmSharp version without parsing command output (#368).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 - Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).
 - Support elapsed time adjustments with `dateModify`, `date_modify`, `mustDateModify` and `must_date_modify`, plus the `date_in_zone` alias for formatting in a time zone (#347).
