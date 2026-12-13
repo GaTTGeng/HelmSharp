@@ -30,4 +30,4 @@ Contributors can nominate themselves or a willing peer in a governance PR. State
 
 Maintainers may step down or request narrower duties. Report prolonged inactivity, unfulfilled duties or breaches of trust to the primary maintainer, privately when sensitive. Give the affected person an opportunity to respond when safe. The primary maintainer records the decision, effective date and handoff or vacancy without exposing private details. An authorized administrator handles any access changes separately. A change of primary maintainer requires an explicit handoff, not self-appointment.
 
-See [the continuity tracker](https://github.com/GaTTGeng/HelmSharp/issues/242) for the outstanding ownership inventory and backup arrangements.
+See [Release and security continuity](./maintainer-continuity.md) for the ownership inventory, backup gaps and recovery paths. The [continuity tracker](https://github.com/GaTTGeng/HelmSharp/issues/242) records outstanding work.
