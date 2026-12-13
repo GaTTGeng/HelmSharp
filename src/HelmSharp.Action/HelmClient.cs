@@ -22,8 +22,8 @@ public class HelmClient : IHelmClient
     private static readonly string ProductVersion =
         typeof(HelmClient).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
-    private readonly IHelmOptionsProvider _optionsProvider;
-    private readonly Func<HelmExecutionOptions, string?, string?, CancellationToken, Task<Kubernetes>> _createKubernetesClientAsync;
+    private readonly OperationContextFactory _contexts;
+    private readonly ReleaseSessionFactory _sessions;
     private readonly Func<HelmRepositoryOptions?, HelmChartRepository> _createChartRepository;
 
     /// <summary>
@@ -31,9 +31,7 @@ public class HelmClient : IHelmClient
     /// </summary>
     /// <param name="optionsProvider">Provides per-operation <see cref="HelmExecutionOptions"/> (timeouts, namespace, kubeconfig).</param>
     public HelmClient(IHelmOptionsProvider optionsProvider)
-        : this(optionsProvider, CreateKubernetesClientAsync, static options => options is null
-            ? new HelmChartRepository()
-            : new HelmChartRepository(options))
+        : this(optionsProvider, KubernetesClientFactory.CreateAsync)
     {
     }
 
@@ -54,8 +52,8 @@ public class HelmClient : IHelmClient
         ArgumentNullException.ThrowIfNull(optionsProvider);
         ArgumentNullException.ThrowIfNull(createKubernetesClientAsync);
         ArgumentNullException.ThrowIfNull(createChartRepository);
-        _optionsProvider = optionsProvider;
-        _createKubernetesClientAsync = createKubernetesClientAsync;
+        _contexts = new OperationContextFactory(optionsProvider);
+        _sessions = new ReleaseSessionFactory(createKubernetesClientAsync);
         _createChartRepository = createChartRepository;
     }
 
@@ -80,10 +78,9 @@ public class HelmClient : IHelmClient
         int? limit = null,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
-        var releases = await store.ListAsync(@namespace ?? options.DefaultNamespace, allNamespaces, cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
+        using var session = await _sessions.OpenAsync(options, null, null, cancellationToken);
+        var releases = await session.Store.ListAsync(@namespace ?? options.DefaultNamespace, allNamespaces, cancellationToken);
 
         // Filter by label selector
         if (!string.IsNullOrWhiteSpace(selector))
@@ -187,13 +184,13 @@ public class HelmClient : IHelmClient
         // A single timeout covers hooks, apply, and readiness wait, matching Helm's
         // --timeout semantics for the whole lifecycle operation.
         ValidateUpgradeRequest(request);
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var options = context.Options;
         ValidateServerSideApplyOption(options);
-        var timeout = request.TimeoutSeconds ?? options.TimeoutSeconds;
-        using var timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
-        using var operationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        var operationToken = operationSource.Token;
-        var ns = request.Namespace ?? options.DefaultNamespace ?? "default";
+        var timeout = context.ResolveTimeout(request.TimeoutSeconds);
+        using var operation = OperationTimeout.Start(cancellationToken, timeout);
+        var operationToken = operation.Token;
+        var ns = context.ResolveNamespace(request.Namespace);
 
         // --- 2. Load chart and collect the user-supplied values overrides ---
         yield return $"Loading chart {request.Chart}";
@@ -239,8 +236,9 @@ public class HelmClient : IHelmClient
         }
 
         // --- 4. Load release history and guard against concurrent operations ---
-        using var client = await _createKubernetesClientAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
-        var store = new HelmReleaseStore(client);
+        using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
+        var client = session.Client;
+        var store = session.Store;
         var existingHistory = await LoadReleaseHistoryForUpgradeInstallAsync(
             store,
             request.ReleaseName,
@@ -1376,7 +1374,7 @@ public class HelmClient : IHelmClient
         string? @namespace = null,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
         return await UninstallAsync(new HelmUninstallRequest
         {
             ReleaseName = releaseName,
@@ -1403,19 +1401,16 @@ public class HelmClient : IHelmClient
         if (!Enum.IsDefined(request.DeletionPropagation))
             return Fail($"unsupported Kubernetes deletion propagation value: {(int)request.DeletionPropagation}");
 
-        using var timeoutSource = request.TimeoutSeconds is > 0
-            ? new CancellationTokenSource(TimeSpan.FromSeconds(request.TimeoutSeconds.Value))
-            : null;
-        using var operationSource = timeoutSource is null
-            ? null
-            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        var operationToken = operationSource?.Token ?? cancellationToken;
+        using var operation = OperationTimeout.StartIfPositive(cancellationToken, request.TimeoutSeconds);
+        var operationToken = operation.Token;
 
-        var options = await _optionsProvider.GetHelmAsync(operationToken);
+        var context = await _contexts.CreateAsync(operationToken);
+        var options = context.Options;
         ValidateServerSideApplyOption(options);
-        var ns = request.Namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
-        var store = new HelmReleaseStore(client);
+        var ns = context.ResolveNamespace(request.Namespace);
+        using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
+        var client = session.Client;
+        var store = session.Store;
 
         // --- 2. Load release history and guard against concurrent operations ---
         var latest = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
@@ -1439,7 +1434,7 @@ public class HelmClient : IHelmClient
             return Fail($"release: not found: {request.ReleaseName}");
 
         var (mainManifest, hooks) = ResolveStoredManifest(latest, ns);
-        var hookTimeout = request.TimeoutSeconds is > 0 ? request.TimeoutSeconds.Value : options.TimeoutSeconds;
+        var hookTimeout = context.ResolveUninstallHookTimeout(request.TimeoutSeconds);
         var hookExecutor = new HelmHookExecutor(client, options.FieldManager, hookTimeout);
 
         // --- 4. Pre-delete hooks: run before any resource is removed ---
@@ -1504,7 +1499,7 @@ public class HelmClient : IHelmClient
         // --- 6. Optionally wait until deletions are observed gone ---
         if (request.Wait)
         {
-            var timeout = request.TimeoutSeconds ?? options.TimeoutSeconds;
+            var timeout = context.ResolveTimeout(request.TimeoutSeconds);
             var waiter = new KubernetesResourceWaiter(client, timeout);
             await foreach (var line in waiter.WaitForDeletedAsync(deletedManifests.ToString(), ns, operationToken))
                 output.AppendLine(line);
@@ -1563,11 +1558,10 @@ public class HelmClient : IHelmClient
         string? @namespace = null,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = @namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
-        var lookup = await FindReleaseRecordAsync(store, releaseName, ns, revision, cancellationToken);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(@namespace);
+        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
+        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
         if (lookup.Error is not null)
             return Fail(lookup.Error);
 
@@ -1612,19 +1606,16 @@ public class HelmClient : IHelmClient
     {
         // --- 1. Validate request and pin down the operation scope ---
         ValidateRollbackRequest(request);
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var options = context.Options;
         ValidateServerSideApplyOption(options);
-        var timeout = request.TimeoutSeconds ?? options.TimeoutSeconds;
-        using var timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
-        using var operationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        var operationToken = operationSource.Token;
-        var ns = request.Namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(
-            options,
-            request.KubeConfigPath,
-            request.KubeConfigContent,
-            operationToken);
-        var store = new HelmReleaseStore(client);
+        var timeout = context.ResolveTimeout(request.TimeoutSeconds);
+        using var operation = OperationTimeout.Start(cancellationToken, timeout);
+        var operationToken = operation.Token;
+        var ns = context.ResolveNamespace(request.Namespace);
+        using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
+        var client = session.Client;
+        var store = session.Store;
 
         // --- 2. Load release history and guard against concurrent operations ---
         var current = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
@@ -1825,8 +1816,9 @@ public class HelmClient : IHelmClient
         CancellationToken cancellationToken = default)
     {
         // Load chart, merge values, render — no cluster access and no release-store writes.
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = request.Namespace ?? options.DefaultNamespace ?? "default";
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var options = context.Options;
+        var ns = context.ResolveNamespace(request.Namespace);
         var chartPath = await ResolveChartPathAsync(request.Chart, null, options, cancellationToken);
         var chart = await LoadChartAsync(chartPath, cancellationToken);
         var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
@@ -1879,8 +1871,8 @@ public class HelmClient : IHelmClient
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = request.Namespace ?? options.DefaultNamespace ?? "default";
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(request.Namespace);
         var chart = await LoadChartAsync(request.Chart, cancellationToken);
         var valuesFiles = CombineValuesFiles(request.ValuesFile, request.ValuesFiles);
         var values = await HelmValues.BuildAsync(chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, cancellationToken);
@@ -1905,10 +1897,9 @@ public class HelmClient : IHelmClient
         string? @namespace = null,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
-        var history = await store.HistoryAsync(releaseName, @namespace ?? options.DefaultNamespace ?? "default", cancellationToken);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
+        var history = await session.Store.HistoryAsync(releaseName, context.ResolveNamespace(@namespace), cancellationToken);
         return history.Count == 0
             ? Fail($"release: not found: {releaseName}")
             : Ok(JsonSerializer.Serialize(history, JsonDefaults));
@@ -1934,11 +1925,10 @@ public class HelmClient : IHelmClient
         bool allValues = false,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = @namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
-        var lookup = await FindReleaseRecordAsync(store, releaseName, ns, revision, cancellationToken);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(@namespace);
+        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
+        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
         return lookup.Error is not null
             ? Fail(lookup.Error)
             : Ok(GetStoredValuesYaml(lookup.Record!, allValues));
@@ -1954,12 +1944,11 @@ public class HelmClient : IHelmClient
         int revision = 0,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = @namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(@namespace);
+        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
 
-        var lookup = await FindReleaseRecordAsync(store, releaseName, ns, revision, cancellationToken);
+        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
         return lookup.Error is not null
             ? Fail(lookup.Error)
             : Ok(lookup.Record!.Manifest);
@@ -1975,12 +1964,11 @@ public class HelmClient : IHelmClient
         int revision = 0,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = @namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(@namespace);
+        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
 
-        var lookup = await FindReleaseRecordAsync(store, releaseName, ns, revision, cancellationToken);
+        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
         return lookup.Error is not null
             ? Fail(lookup.Error)
             : Ok(GetStoredNotes(lookup.Record!));
@@ -2057,12 +2045,11 @@ public class HelmClient : IHelmClient
         int revision = 0,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = @namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(@namespace);
+        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
 
-        var lookup = await FindReleaseRecordAsync(store, releaseName, ns, revision, cancellationToken);
+        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
         if (lookup.Error is not null)
             return Fail(lookup.Error);
 
@@ -2099,12 +2086,11 @@ public class HelmClient : IHelmClient
         int revision = 0,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = @namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, null, null, cancellationToken);
-        var store = new HelmReleaseStore(client);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(@namespace);
+        using var session = await _sessions.OpenAsync(context.Options, null, null, cancellationToken);
 
-        var lookup = await FindReleaseRecordAsync(store, releaseName, ns, revision, cancellationToken);
+        var lookup = await FindReleaseRecordAsync(session.Store, releaseName, ns, revision, cancellationToken);
         if (lookup.Error is not null)
             return Fail(lookup.Error);
 
@@ -2143,19 +2129,16 @@ public class HelmClient : IHelmClient
         bool showLogs = false,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var options = context.Options;
         ValidateServerSideApplyOption(options);
-        var ns = @namespace ?? options.DefaultNamespace ?? "default";
-        var timeout = timeoutSeconds ?? options.TimeoutSeconds;
-        using var timeoutSource = timeout > 0
-            ? new CancellationTokenSource(TimeSpan.FromSeconds(timeout))
-            : null;
-        using var operationSource = timeoutSource is null
-            ? null
-            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
-        var operationToken = operationSource?.Token ?? cancellationToken;
-        using var client = await _createKubernetesClientAsync(options, null, null, operationToken);
-        var store = new HelmReleaseStore(client);
+        var ns = context.ResolveNamespace(@namespace);
+        var timeout = context.ResolveTimeout(timeoutSeconds);
+        using var operation = OperationTimeout.StartIfPositive(cancellationToken, timeout);
+        var operationToken = operation.Token;
+        using var session = await _sessions.OpenAsync(options, null, null, operationToken);
+        var client = session.Client;
+        var store = session.Store;
 
         var latest = await store.GetLatestAsync(releaseName, ns, operationToken);
         if (latest is null)
@@ -2202,7 +2185,7 @@ public class HelmClient : IHelmClient
                     // Caller cancellation propagates as-is; it is not a test failure.
                     throw;
                 }
-                catch (OperationCanceledException ex) when (timeoutSource?.IsCancellationRequested == true)
+                catch (OperationCanceledException ex) when (operation.HasTimedOut)
                 {
                     // Operation timeout is reported as a failed hook and stops the run.
                     failed++;
@@ -2238,10 +2221,11 @@ public class HelmClient : IHelmClient
         HelmUpgradeInstallRequest request,
         CancellationToken cancellationToken = default)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
-        var ns = request.Namespace ?? options.DefaultNamespace ?? "default";
-        using var client = await _createKubernetesClientAsync(options, request.KubeConfigPath, request.KubeConfigContent, cancellationToken);
-        var store = new HelmReleaseStore(client);
+        var context = await _contexts.CreateAsync(cancellationToken);
+        var options = context.Options;
+        var ns = context.ResolveNamespace(request.Namespace);
+        using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, cancellationToken);
+        var store = session.Store;
 
         // --- 1. Current side: the latest deployed revision's stored manifest ---
         // Only "deployed" records count; a failed/pending latest must not be shown as current.
@@ -2376,7 +2360,7 @@ public class HelmClient : IHelmClient
         CancellationToken cancellationToken = default)
     {
         var chartPathResolved = await ResolveChartPathAsync(chartPath, version,
-            await _optionsProvider.GetHelmAsync(cancellationToken), cancellationToken);
+            await _contexts.GetOptionsAsync(cancellationToken), cancellationToken);
         var chart = await LoadChartAsync(chartPathResolved, cancellationToken);
         var values = await HelmValues.BuildAsync(chart, (IEnumerable<string>?)null, valuesContent, setValues, null, null, null, cancellationToken);
         var renderer = new HelmTemplateRenderer(chart, "show", "default", values);
@@ -2440,7 +2424,7 @@ public class HelmClient : IHelmClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
         using var repo = _createChartRepository(CreateRepositoryOptions(options));
         var path = await repo.PullChartAsync(request, cancellationToken);
         return Ok($"Chart pulled to: {path}");
@@ -2532,7 +2516,7 @@ public class HelmClient : IHelmClient
     {
         ArgumentNullException.ThrowIfNull(request);
         var chartPath = Path.GetFullPath(request.ChartPath);
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
         var chart = await LoadChartAsync(chartPath, cancellationToken);
         if (chart.Dependencies.Count == 0)
             return Ok("No dependencies found in Chart.yaml");
@@ -2757,7 +2741,7 @@ public class HelmClient : IHelmClient
         if (!isArchive && !isDirectory)
             return Fail($"Chart not found: {chartRef}");
 
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken).ConfigureAwait(false);
+        var options = await _contexts.GetOptionsAsync(cancellationToken).ConfigureAwait(false);
         string? tempDir = null;
         try
         {
@@ -2980,7 +2964,7 @@ public class HelmClient : IHelmClient
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken).ConfigureAwait(false);
+        var options = await _contexts.GetOptionsAsync(cancellationToken).ConfigureAwait(false);
         string configPath;
         try
         {
@@ -3006,7 +2990,7 @@ public class HelmClient : IHelmClient
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken).ConfigureAwait(false);
+        var options = await _contexts.GetOptionsAsync(cancellationToken).ConfigureAwait(false);
         string configPath;
         try
         {
@@ -3098,7 +3082,7 @@ public class HelmClient : IHelmClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
         var effectiveRequest = new HelmRepoIndexRequest
         {
             DirectoryPath = request.DirectoryPath,
@@ -3258,7 +3242,7 @@ public class HelmClient : IHelmClient
     {
         ArgumentNullException.ThrowIfNull(request);
         var chartPath = Path.GetFullPath(request.ChartPath);
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
 
         // --- Stage: validate Chart.lock exists and matches Chart.yaml ---
         // Build never re-resolves constraints; an out-of-sync lock must be fixed by
@@ -3506,7 +3490,7 @@ public class HelmClient : IHelmClient
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
         var chart = await LoadChartAsync(request.ChartPath, cancellationToken);
         if (chart.Dependencies.Count == 0)
             return Ok($"WARNING: no dependencies at {Path.Combine(request.ChartPath, "charts")}{Environment.NewLine}");
@@ -3536,7 +3520,7 @@ public class HelmClient : IHelmClient
     /// </summary>
     private async Task<HelmChart> LoadChartAsync(string chartPath, CancellationToken cancellationToken)
     {
-        var options = await _optionsProvider.GetHelmAsync(cancellationToken);
+        var options = await _contexts.GetOptionsAsync(cancellationToken);
         return await HelmChartLoader.LoadAsync(chartPath, options.ArchiveLimits, cancellationToken);
     }
 
@@ -3796,40 +3780,6 @@ public class HelmClient : IHelmClient
             _ => default
         };
         return value is "before-hook-creation" or "hook-succeeded" or "hook-failed";
-    }
-
-    // Builds a Kubernetes client: request-supplied kubeconfig content/path wins over options,
-    // falling back to the default kubeconfig chain (~/.kube/config, in-cluster, etc.).
-    private static async Task<Kubernetes> CreateKubernetesClientAsync(
-        HelmExecutionOptions options,
-        string? requestKubeConfigPath,
-        string? requestKubeConfigContent,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var kubeConfigContent = requestKubeConfigContent ?? options.KubeConfigContent;
-        if (!string.IsNullOrWhiteSpace(kubeConfigContent))
-        {
-            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(kubeConfigContent));
-            var configuration = await KubernetesClientConfiguration
-                .BuildConfigFromConfigFileAsync(stream)
-                .ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            return new Kubernetes(configuration);
-        }
-
-        var kubeConfigPath = requestKubeConfigPath ?? options.KubeConfigPath;
-        if (!string.IsNullOrWhiteSpace(kubeConfigPath))
-        {
-            var configuration = await KubernetesClientConfiguration
-                .BuildConfigFromConfigFileAsync(new FileInfo(kubeConfigPath))
-                .ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            return new Kubernetes(configuration);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        return new Kubernetes(KubernetesClientConfiguration.BuildDefaultConfig());
     }
 
     /// <summary>
