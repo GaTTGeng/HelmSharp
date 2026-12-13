@@ -614,7 +614,7 @@ Exact resolved chart version, not a constraint range.
 | --- | --- |
 | 命名空间 | `HelmSharp.Chart` |
 | 类型类别 | `class` |
-| 源文件 | [`src/HelmSharp.Chart/HelmValues.cs#L9`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L9) |
+| 源文件 | [`src/HelmSharp.Chart/HelmValues.cs#L10`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L10) |
 
 ```csharp
 public static class HelmValues
@@ -625,10 +625,30 @@ Builds the effective values tree for a chart using Helm's coalesce algorithm: ch
 ### 方法
 
 ```csharp
+public static Task<Dictionary<string, object?>> BuildAsync(HelmChart chart, HelmValuesOptions options, CancellationToken cancellationToken = default)
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L55`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L55)
+
+Builds effective chart values from a snapshot of the supplied options. Pass empty options to use chart defaults. Only file reads observe cancellation.
+
+**参数：**
+
+- `chart`：Root chart to coalesce.
+- `options`：Ordered file, inline YAML and path override inputs.
+- `cancellationToken`：Cancels values file reads.
+
+**返回值：**A new values map suitable for rendering.
+
+**异常：**
+
+- `System.ArgumentException`：An override key is invalid or its value is null.
+
+```csharp
 public static Task<Dictionary<string, object?>> BuildAsync(HelmChart chart, IEnumerable<string>? valuesFiles, string? valuesContent, Dictionary<string, string>? setValues, Dictionary<string, string>? setFileValues, Dictionary<string, string>? setStringValues, Dictionary<string, string>? setJsonValues, CancellationToken cancellationToken)
 ```
 
-源文件：[`src/HelmSharp.Chart/HelmValues.cs#L24`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L24)
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L25`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L25)
 
 Builds merged values following Helm's precedence order (lowest to highest): chart defaults → subchart defaults → values files (in order) → values content → --set-file → --set-string → --set → --set-json.
 
@@ -649,7 +669,7 @@ Builds merged values following Helm's precedence order (lowest to highest): char
 public static Task<Dictionary<string, object?>> BuildAsync(HelmChart chart, string? valuesFile, string? valuesContent, Dictionary<string, string>? setValues, Dictionary<string, string>? setFileValues, Dictionary<string, string>? setStringValues, Dictionary<string, string>? setJsonValues, CancellationToken cancellationToken)
 ```
 
-源文件：[`src/HelmSharp.Chart/HelmValues.cs#L332`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L332)
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L413`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L413)
 
 Builds merged values. Convenience overload that accepts a single values file. Equivalent to calling HelmSharp.Chart.HelmValues.BuildAsync(HelmSharp.Chart.HelmChart,System.Collections.Generic.IEnumerable{System.String},System.String,System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},System.Collections.Generic.Dictionary{System.String,System.String},System.Threading.CancellationToken) with a single-element enumerable when valuesFile is non-null.
 
@@ -657,7 +677,7 @@ Builds merged values. Convenience overload that accepts a single values file. Eq
 public static Dictionary<string, object?> BuildSubchartValues(HelmChart subchart, Dictionary<string, object?> parentValues, string subchartName)
 ```
 
-源文件：[`src/HelmSharp.Chart/HelmValues.cs#L357`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L357)
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L438`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L438)
 
 Builds scoped values for a subchart. Extracts the subchart's portion from parent values and merges with the subchart's own defaults.
 
@@ -671,9 +691,81 @@ Builds scoped values for a subchart. Extracts the subchart's portion from parent
 public static string ToYaml(Dictionary<string, object?> values)
 ```
 
-源文件：[`src/HelmSharp.Chart/HelmValues.cs#L386`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L386)
+源文件：[`src/HelmSharp.Chart/HelmValues.cs#L467`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValues.cs#L467)
 
 Serializes a values map to YAML using Helm-compatible key ordering and quoting.
+
+## `HelmValuesOptions`
+
+| 字段 | 值 |
+| --- | --- |
+| 命名空间 | `HelmSharp.Chart` |
+| 类型类别 | `class` |
+| 源文件 | [`src/HelmSharp.Chart/HelmValuesOptions.cs#L9`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L9) |
+
+```csharp
+public sealed class HelmValuesOptions
+```
+
+Mutable inputs for building chart values. Each build takes a snapshot before reading files. Reuse between calls is supported; do not mutate the inputs while they are being copied.
+
+### 属性
+
+```csharp
+public Dictionary<string, string>? SetFileValues { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValuesOptions.cs#L21`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L21)
+
+Raw file contents by values path. These strings are not file names.
+
+```csharp
+public Dictionary<string, string>? SetJsonValues { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValuesOptions.cs#L30`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L30)
+
+Highest-precedence JSON overrides by values path. Unparseable input remains text.
+
+```csharp
+public Dictionary<string, string>? SetStringValues { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValuesOptions.cs#L24`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L24)
+
+Literal strings by values path, overriding SetFileValues without coercion.
+
+```csharp
+public Dictionary<string, string>? SetValues { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValuesOptions.cs#L27`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L27)
+
+YAML-coerced overrides by values path, applied after SetStringValues.
+
+```csharp
+public string? ValuesContent { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValuesOptions.cs#L18`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L18)
+
+Inline YAML applied after the files and before individual overrides.
+
+```csharp
+public string? ValuesFile { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValuesOptions.cs#L12`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L12)
+
+First YAML file to read. Blank paths are ignored.
+
+```csharp
+public List<string>? ValuesFiles { get; set; }
+```
+
+源文件：[`src/HelmSharp.Chart/HelmValuesOptions.cs#L15`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Chart/HelmValuesOptions.cs#L15)
+
+Additional YAML files in precedence order. Exact repeats of ValuesFile are skipped.
 
 ## `HelmYaml`
 

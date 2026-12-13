@@ -53,4 +53,4 @@ var values = await HelmValues.BuildAsync(
 
 如需让条件分支匹配真实集群版本，请看[按目标集群渲染](template-rendering.md)。如需提交到集群，请使用[安装和升级 Release](release-workflows.md)。
 
-拟议的配置对象重载及兼容性约束见 [Values 配置契约](../concepts/values-options.md)。
+开发分支的 [HelmValuesOptions 重载](../concepts/values-options.md)允许只指定需要的输入来源。原有重载继续受支持。
