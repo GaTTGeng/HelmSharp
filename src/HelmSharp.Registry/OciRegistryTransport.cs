@@ -203,12 +203,13 @@ public sealed class OciRegistryTransport : IDisposable
         }
         else if (!string.IsNullOrWhiteSpace(options.CaFilePath) || options.CustomTrustedRoots is { Count: > 0 })
         {
-            var trustedRoots = LoadTrustedRoots(options);
+            var trustedRoots = TlsCertificateFiles.Registry.LoadRoots(options.CaFilePath, options.CustomTrustedRoots);
             handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, serverChain, sslPolicyErrors) =>
                 ValidateCustomCertificate(certificate, serverChain, sslPolicyErrors, trustedRoots);
         }
 
-        var clientCertificate = LoadClientCertificate(options);
+        var clientCertificate = options.ClientCertificate
+            ?? TlsCertificateFiles.Registry.LoadClient(options.ClientCertificateFilePath, options.ClientKeyFilePath);
         if (clientCertificate is not null)
         {
             handler.SslOptions.ClientCertificates ??= new X509CertificateCollection();
@@ -718,56 +719,6 @@ public sealed class OciRegistryTransport : IDisposable
     {
         options.Validate();
         return options;
-    }
-
-    private static X509Certificate2Collection LoadTrustedRoots(OciRegistryTransportOptions options)
-    {
-        var roots = new X509Certificate2Collection();
-        if (options.CustomTrustedRoots is not null)
-        {
-            foreach (var cert in options.CustomTrustedRoots)
-                roots.Add(cert);
-        }
-
-        if (!string.IsNullOrWhiteSpace(options.CaFilePath))
-        {
-            if (IsPemFile(options.CaFilePath))
-            {
-                roots.ImportFromPemFile(options.CaFilePath);
-            }
-            else
-            {
-#pragma warning disable SYSLIB0057 // X509CertificateLoader is not available on all target frameworks.
-                roots.Add(new X509Certificate2(options.CaFilePath));
-#pragma warning restore SYSLIB0057
-            }
-        }
-
-        return roots;
-    }
-
-    private static X509Certificate2? LoadClientCertificate(OciRegistryTransportOptions options)
-    {
-        if (options.ClientCertificate is not null)
-            return options.ClientCertificate;
-
-        if (string.IsNullOrWhiteSpace(options.ClientCertificateFilePath))
-            return null;
-
-        if (!string.IsNullOrWhiteSpace(options.ClientKeyFilePath))
-            return X509Certificate2.CreateFromPemFile(options.ClientCertificateFilePath, options.ClientKeyFilePath);
-
-#pragma warning disable SYSLIB0057 // X509CertificateLoader is not available on all target frameworks.
-        return IsPemFile(options.ClientCertificateFilePath)
-            ? X509Certificate2.CreateFromPemFile(options.ClientCertificateFilePath)
-            : new X509Certificate2(options.ClientCertificateFilePath);
-#pragma warning restore SYSLIB0057
-    }
-
-    private static bool IsPemFile(string path)
-    {
-        var content = File.ReadAllText(path);
-        return content.Contains("-----BEGIN ", StringComparison.Ordinal);
     }
 
     private static void ValidateInjectedHandler(HttpMessageHandler httpMessageHandler)
