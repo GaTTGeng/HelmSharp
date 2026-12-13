@@ -57,6 +57,10 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 `fromYaml`, `include`, `lookup`, `required`, `toYaml`, `tpl`。
 
+`HelmHelperCases` 用 23 个用例将这 6 个函数与 Helm CLI v4.2.2 对照，覆盖 YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
+
+`include` 保留命名模板渲染结果的首尾空白。裁剪标记只作用于相邻的模板文本，不裁剪动作生成的值。用例逐字对照输出，并检查显式裁剪和模板缺失错误。依赖原有隐式裁剪的 Chart 可将结果显式传给 `trim`。
+
 ### 未支持（5）
 
 `fromJsonArray`, `fromToml`, `fromYamlArray`, `toToml`, `toYamlPretty`。

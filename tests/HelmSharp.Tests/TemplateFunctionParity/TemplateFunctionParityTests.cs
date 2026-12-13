@@ -32,8 +32,10 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
         var directory = Directory.CreateTempSubdirectory("helmsharp-function-");
         try
         {
-            var path = directory.FullName;
-            directory.CreateSubdirectory("templates");
+            var path = directory.CreateSubdirectory("chart").FullName;
+            Directory.CreateDirectory(Path.Combine(path, "templates"));
+            if (test.Helpers is not null)
+                await File.WriteAllTextAsync(Path.Combine(path, "templates", "_helpers.tpl"), test.Helpers);
             await File.WriteAllTextAsync(Path.Combine(path, "Chart.yaml"),
                 "apiVersion: v2\nname: function-probe\nversion: 1.0.0\n");
             // Encode the value before YAML parsing so string whitespace and embedded
@@ -42,9 +44,13 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
                 "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: probe\ndata:\n" +
                 ResultPrefix + "{{ " + test.Invocation + " | toJson }}\n");
 
-            var oracle = await HelmCliRunner.TemplateAsync(path, Release, Namespace, CancellationToken.None);
+            // Even on a workstation with a live context, these are client-only probes.
+            var kubeConfig = Path.Combine(directory.FullName, "empty-kubeconfig");
+            await File.WriteAllTextAsync(kubeConfig, "apiVersion: v1\nkind: Config\nclusters: []\ncontexts: []\nusers: []\n");
+            var oracle = await HelmCliRunner.TemplateAsync(path, Release, Namespace, null, CancellationToken.None, kubeConfig);
             var chart = await HelmChartLoader.LoadAsync(path, CancellationToken.None);
-            var renderer = new HelmTemplateRenderer(chart, Release, Namespace, new Dictionary<string, object?>());
+            var renderer = new HelmTemplateRenderer(chart, Release, Namespace, new Dictionary<string, object?>(),
+                HelmCliRunner.TemplateKubeVersion, apiVersions: [], isUpgrade: false);
 
             if (test.Error is { } error)
             {

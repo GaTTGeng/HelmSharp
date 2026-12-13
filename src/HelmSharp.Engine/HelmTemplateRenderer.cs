@@ -15,6 +15,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
     private static readonly string HelmSharpVersion =
         typeof(HelmTemplateRenderer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
+    private static readonly char[] TemplateWhitespace = [' ', '\t', '\r', '\n'];
+
     private static readonly Regex TokenRegex = new(
         "{{-?\\s*(?<expr>.*?)\\s*-?}}",
         RegexOptions.Compiled | RegexOptions.Singleline);
@@ -542,16 +544,12 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                     {
                         var body = content[bodyStart..token.Index];
 
-                        // Apply whitespace trimming from define tag markers
-                        // {{- define "name" }} trims leading whitespace from body
-                        // {{ define "name" -}} trims trailing whitespace from body
-                        var defineTag = openMatch.Value;
-                        if (defineTag.Contains("{{-", StringComparison.Ordinal))
-                            body = body.TrimStart();
-                        // Check the end tag for right-trim
-                        var endTag = token.Value;
-                        if (endTag.EndsWith("-}}", StringComparison.Ordinal))
-                            body = body.TrimEnd();
+                        // Only the markers facing into the definition touch its source.
+                        // Go trim markers consume ASCII space, tab, CR and LF, not NBSP.
+                        if (openMatch.Value.EndsWith("-}}", StringComparison.Ordinal))
+                            body = body.TrimStart(TemplateWhitespace);
+                        if (token.Value.StartsWith("{{-", StringComparison.Ordinal))
+                            body = body.TrimEnd(TemplateWhitespace);
 
                         _definedTemplates[name] = body;
                         break;
@@ -877,8 +875,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
     {
         // AST-based rendering: parse template into AST, then walk and evaluate.
         // Block boundaries are determined by parser structure rather than regex depth counting.
-        // Callers pass define-stripped text; this is also the re-entry point for
-        // include bodies and each range/with iteration.
+        // Named templates handle their source trim markers in ParseIncludedTemplate.
         var doc = ParseTemplate(template);
         return RenderDocument(doc, context);
     }
@@ -1438,9 +1435,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
 
     /// <summary>
     /// Renders a named template via <c>include</c>/<c>template</c>. The optional
-    /// second argument becomes the nested render's dot context. The rendered body is
-    /// trimmed — Go's <c>include</c> returns the template output with surrounding
-    /// whitespace removed, which is what lets charts embed includes mid-line.
+    /// second argument becomes the nested render's dot context. Return the rendered
+    /// buffer verbatim: trim markers affect source text, not generated output.
     /// </summary>
     private object IncludeTemplate(IReadOnlyList<string> tokens, TemplateContext context)
     {
@@ -1450,9 +1446,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
 
         try
         {
-            var rendered = RenderSection(body, CreateTemplateInvocationContext(tokens, context));
-            // In Go templates, include returns the trimmed result
-            return rendered.Trim();
+            var child = CreateTemplateInvocationContext(tokens, context);
+            return RenderDocument(ParseIncludedTemplate(body), child);
         }
         catch (TemplateParseException)
         {
@@ -1472,6 +1467,26 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             throw new InvalidOperationException(
                 $"Error rendering included template '{name}': {ex.Message}", ex);
         }
+    }
+
+    private static TemplateDocumentNode ParseIncludedTemplate(string body)
+    {
+        // A helper may contain indented control flow. Apply each marker once to the
+        // adjacent literal before evaluating branches, never to another action's result.
+        var tokens = new TemplateTokenizer(body).TokenizeFlat().ToArray();
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            var token = tokens[i];
+            if (token.Kind == TokenKind.LeftDelim && token.LeftTrim &&
+                i > 0 && tokens[i - 1] is { Kind: TokenKind.Text } before)
+                before.Value = before.Value.TrimEnd(TemplateWhitespace);
+            if (token.Kind == TokenKind.RightDelim && token.RightTrim &&
+                i + 1 < tokens.Length && tokens[i + 1] is { Kind: TokenKind.Text } after)
+                after.Value = after.Value.TrimStart(TemplateWhitespace);
+            token.LeftTrim = token.RightTrim = false;
+        }
+
+        return new TemplateParser(tokens).Parse();
     }
 
     private TemplateContext CreateTemplateInvocationContext(IReadOnlyList<string> tokens, TemplateContext context)
