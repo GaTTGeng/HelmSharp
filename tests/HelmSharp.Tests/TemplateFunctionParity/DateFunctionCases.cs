@@ -10,6 +10,13 @@ internal static class DateFunctionCases
     private const string Leap = "\"2024-02-29T23:58:01-08:00\"";
     private const string Parsed = "(mustToDate " + Iso + " " + Leap + ")";
 
+    private const string Epoch = "(mustToDate " + Iso + " \"1970-01-01T00:00:00Z\")";
+    private const string Spring = "(mustToDate " + Iso + " \"2024-03-10T06:30:00Z\")";
+    private const string Autumn = "(mustToDate " + Iso + " \"2024-11-03T05:30:00Z\")";
+    private const string LocalSpring = "(mustToDate \"2006-01-02 15:04\" \"2024-03-10 01:30\")";
+    private const string Eastern = "\"America/New_York\"";
+    private const string Wall = "\"2006-01-02 15:04 -0700 MST\"";
+
     public static readonly FunctionCase[] All =
     [
         new("toDate", "local-calendar", "\"2006-01-02\" \"2024-02-29\"", PipelineOutput: "htmlDate"),
@@ -48,6 +55,44 @@ internal static class DateFunctionCases
         new("ago", "pipeline", PipelineInput: "(toDate \"2006 MST\" \"1970 UTC\")", ValidShape: EpochAge),
         new("ago", "unsupported-string", "\"123\""),
         new("ago", "wrong-arity", Error: new("wrong number of args for ago")),
+
+        new("dateModify", "compound", "\"+1h2m3.004005006s\" " + Epoch),
+        new("dateModify", "negative-fraction", "\"-.5h\"", PipelineInput: Parsed),
+        new("dateModify", "invalid-keeps-original", "\"2d\"", PipelineInput: Parsed),
+        new("dateModify", "local-spring", "\"1h\" " + LocalSpring),
+        new("dateModify", "local-gap", "\"1h\" (mustToDate \"2006-01-02 15:04\" \"2024-03-10 02:30\")"),
+        new("date_modify", "local-overlap", "\"1h\"", PipelineInput: "(mustToDate \"2006-01-02 15:04\" \"2024-11-03 01:30\")"),
+        new("dateModify", "matched-spring-offset", "\"1h\" (mustToDate " + Iso + " \"2024-03-10T01:30:00-05:00\")"),
+        new("dateModify", "matched-autumn-offset", "\"1h\" (mustToDate " + Iso + " \"2024-11-03T01:30:00-04:00\")"),
+        new("dateModify", "fixed-offset", "\"1h\" (mustToDate " + Iso + " \"2024-11-03T01:30:00-03:00\")"),
+        new("dateModify", "non-time", "\"1h\" 0", Error: new("type time.Time", "expected time.Time")),
+        new("dateModify", "bad-duration-type", "1 " + Epoch, Error: new("expected string")),
+        new("date_modify", "nanosecond-borrow", "\"-1ns\" " + Epoch),
+        new("date_modify", "microseconds", "\"1us2µs3μs\"", PipelineInput: Epoch),
+        new("date_modify", "overflow-keeps-original", "\"9223372036854775808ns\"", PipelineInput: Epoch),
+        new("date_modify", "wrong-arity", "\"1m\"", Error: new("wrong number of args for date_modify")),
+        new("mustDateModify", "positive-limit", "\"9223372036854775807ns\" " + Epoch),
+        new("mustDateModify", "negative-limit", "\"-9223372036854775808ns\"", PipelineInput: Epoch),
+        new("mustDateModify", "carry", "\"1ns\" (mustToDate " + Iso + " \"2024-12-31T23:59:59.999999999Z\")"),
+        new("mustDateModify", "truncate-components", "\".9ns.9ns\"", PipelineInput: Epoch),
+        new("mustDateModify", "zero", "\"0\"", PipelineInput: Parsed),
+        new("mustDateModify", "bad-duration", "\"bad\" " + Epoch, Error: new("error calling mustDateModify: time: invalid duration")),
+        new("mustDateModify", "missing-unit", "\"5\"", PipelineInput: Epoch,
+            Error: new("error calling mustDateModify: time: missing unit in duration")),
+        new("must_date_modify", "unsigned-components", "\".5h30m1.s\" " + Epoch),
+        new("must_date_modify", "pipeline", "\"-30m\"", PipelineInput: Parsed),
+        new("must_date_modify", "unknown-unit", "\"1d\"", PipelineInput: Parsed,
+            Error: new("error calling must_date_modify: time: unknown unit")),
+        new("must_date_modify", "interior-sign", "\"1h-30m\"", PipelineInput: Epoch,
+            Error: new("error calling must_date_modify: time: unknown unit")),
+        new("must_date_modify", "overflow", "\"9223372036854775807ns1ns\" " + Epoch,
+            Error: new("error calling must_date_modify: time: invalid duration")),
+        new("date_in_zone", "spring-forward", Wall + " (dateModify \"1h\" " + Spring + ") " + Eastern),
+        new("date_in_zone", "fall-back", Wall + " (must_date_modify \"1h\" " + Autumn + ")", PipelineInput: Eastern),
+        new("date_in_zone", "epoch", Wall + " 0 \"Asia/Shanghai\""),
+        new("date_in_zone", "missing-zone", Wall + " -1 \"Missing/Zone\""),
+        new("date_in_zone", "zone-last", Wall + " \"UTC\"", PipelineInput: Parsed, Error: new("expected string")),
+        new("date_in_zone", "wrong-arity", Wall + " 0", Error: new("wrong number of args for date_in_zone")),
     ];
 
     private static bool EpochAge(JsonNode? node)

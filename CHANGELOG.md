@@ -25,6 +25,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add typed operation results, catalog-based diagnostics and structured evidence of cluster writes to `HelmSharp.Action`. Existing command methods and output are unchanged (#294).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 - Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).
+- Support elapsed time adjustments with `dateModify`, `date_modify`, `mustDateModify` and `must_date_modify`, plus the `date_in_zone` alias for formatting in a time zone (#347).
 - Pin remote plugins with `HelmPluginInstallOptions.ExpectedSha256`. Set `RequireSha256` to reject missing pins or supply `VerifyContentAsync` for an additional host check. Verification runs before installation and preserves the exact downloaded script bytes. [Plugin integrity](docs/packages/action.md#trusted-plugin-sources-unreleased) (#328).
 
 ### Fixed
