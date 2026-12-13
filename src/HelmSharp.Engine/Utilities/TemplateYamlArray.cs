@@ -113,21 +113,36 @@ internal sealed class TemplateYamlArray
         }
         if (text[0] is not (>= '0' and <= '9' or '-' or '+' or '.')) return text;
         var digits = text.Replace("_", "");
-        if (digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
-            ulong.TryParse(digits.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var hex))
-            return (double)hex;
-        if (digits.StartsWith("0b", StringComparison.OrdinalIgnoreCase) &&
-            ulong.TryParse(digits.AsSpan(2), NumberStyles.BinaryNumber, CultureInfo.InvariantCulture, out var binary))
-            return (double)binary;
-        var octal = digits.StartsWith("0o", StringComparison.OrdinalIgnoreCase) ? digits[2..] : digits;
-        if (digits.Length > 1 && digits[0] == '0' && octal.Length > 0 && octal.All(c => c is >= '0' and <= '7'))
+        var magnitude = digits[0] is '+' or '-' ? digits.AsSpan(1) : digits.AsSpan();
+        if (TryBasedInteger(magnitude, out var integer))
         {
-            double result = 0;
-            foreach (var c in octal) result = result * 8 + (c - '0');
-            if (double.IsFinite(result)) return result;
+            // An explicit sign selects the signed range, including the magnitude of Int64.MinValue.
+            if ((digits[0] == '+' && integer > long.MaxValue) || (digits[0] == '-' && integer > (1UL << 63)))
+                return text;
+            return digits[0] == '-' && integer != 0 ? -(double)integer : (double)integer;
         }
+        // Keep the sign for decimal values, including non-octal spellings such as -09.
         if (double.TryParse(digits, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number))
             return number;
         return text;
+    }
+
+    private static bool TryBasedInteger(ReadOnlySpan<char> digits, out ulong value)
+    {
+        value = 0;
+        if (digits.IsEmpty || digits[0] != '0') return false;
+        if (digits.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            return ulong.TryParse(digits[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
+        if (digits.StartsWith("0b", StringComparison.OrdinalIgnoreCase))
+            return ulong.TryParse(digits[2..], NumberStyles.BinaryNumber, CultureInfo.InvariantCulture, out value);
+
+        // Both 0o644 and 0644 are octal. Reject an empty prefix and avoid overflow.
+        if (digits.StartsWith("0o", StringComparison.OrdinalIgnoreCase)) digits = digits[2..];
+        foreach (var c in digits)
+        {
+            if (c is < '0' or > '7' || value > ulong.MaxValue / 8) return false;
+            value = value * 8 + (uint)(c - '0');
+        }
+        return !digits.IsEmpty;
     }
 }

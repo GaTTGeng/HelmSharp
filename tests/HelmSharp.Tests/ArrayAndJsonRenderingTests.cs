@@ -11,7 +11,7 @@ public class ArrayAndJsonRenderingTests
     [InlineData("fromJsonArray \"null\"", "null")]
     [InlineData("\"null\" | fromYamlArray", "[]")]
     [InlineData("fromJsonArray \"[]\"", "[]")]
-    [InlineData("fromYamlArray \"- blue\\n- 3\\n- null\"", "[\"blue\",3,null]")]
+    [InlineData("fromYamlArray \"- blue\\n- 3\\n- null\\n- [+0644, -010, -0x10]\"", "[\"blue\",3,null,[420,-8,-16]]")]
     [InlineData("mustFromJson \"true\"", "true")]
     [InlineData("\"[1,2]\" | mustFromJson | last", "2")]
     [InlineData("mustFromJson \"null\"", "null")]

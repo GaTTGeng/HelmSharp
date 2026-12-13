@@ -40,7 +40,9 @@ internal static class HelmHelperCases
         new("fromYamlArray", "nil", "nil", Error: new("cannot assign nil to string")),
         new("fromYamlArray", "extra-argument", "\"a\"", PipelineInput: "\"b\"",
             Error: new("wrong number of args for fromYamlArray: want 1 got 2")),
-        new("fromYamlArray", "scalar-types", "`[0x10, 0o17, 0b11, 1_000, 10.50, \"0x10\", true]`"),
+        new("fromYamlArray", "scalar-types",
+            "`[0x10, 0o17, 0b11, 1_000, 10.50, \"0x10\", true, +0644, -010, -0x10, " +
+            "-0b11, +0o22, -0XFF, +0xA_F, -0B10, -0o17, +08, -09, \"-010\", +0xzz, -0b2, +0o8]`"),
         new("fromYamlArray", "non-finite", "`[.NaN]`"),
         new("fromYamlArray", "merge", "\"- &meta {color: red, count: 2}\\n- <<: *meta\\n  count: 3\""),
         new("fromYamlArray", "first-document", PipelineInput: "\"- name: one\\n- name: two\\n---\\n- ignored\""),
