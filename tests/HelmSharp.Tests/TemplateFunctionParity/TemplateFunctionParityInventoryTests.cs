@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Xunit.Abstractions;
 
@@ -18,6 +19,13 @@ public sealed class TemplateFunctionParityInventoryTests(ITestOutputHelper outpu
         foreach (var test in FunctionParityManifest.Cases)
         {
             Assert.False(string.IsNullOrWhiteSpace(test.Scenario));
+            if (test.Difference is { } difference)
+            {
+                Assert.Null(test.Error);
+                Assert.Null(test.ValidShape);
+                Assert.False(JsonNode.DeepEquals(JsonNode.Parse(difference.HelmJson), JsonNode.Parse(difference.ManagedJson)),
+                    $"Expected distinct results for {test.Function}/{test.Scenario}.");
+            }
             if (test.Error is { } error)
             {
                 Assert.Null(test.ValidShape);
@@ -41,8 +49,9 @@ public sealed class TemplateFunctionParityInventoryTests(ITestOutputHelper outpu
         Assert.Equal(FunctionParityManifest.RendererOnly, extensions);
         foreach (var family in families)
         {
-            output.WriteLine("#{0}: {1} owned; pending named cases: {2}", family.Issue, family.OwnedNames.Count(),
-                string.Join(", ", family.Pending));
+            output.WriteLine("#{0}: {1} owned; {2} parity cases; {3} known differences; pending named cases: {4}",
+                family.Issue, family.OwnedNames.Count(), family.Cases.Count(c => c.Difference is null),
+                family.Cases.Count(c => c.Difference is not null), string.Join(", ", family.Pending));
         }
     }
 
