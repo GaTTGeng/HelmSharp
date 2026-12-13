@@ -14,7 +14,7 @@
 - 工作流文件（Workflow File）：`release-nuget.yml`
 - 环境（Environment）：除非后续工作流改为使用 GitHub environment，否则留空。
 
-工作流使用 `NuGet/login@v1`，因此 `.github/workflows/release-nuget.yml` 必须保留 `id-token: write` 权限。
+工作流使用固定到提交的 `NuGet/login`，因此 `.github/workflows/release-nuget.yml` 必须保留 `id-token: write` 权限。
 
 ## GitHub 设置
 
@@ -24,7 +24,24 @@
 
 分支保护应要求 `CI / Build, test, and pack` 状态检查通过后才能合并到 `master`，并要求所有对话已解决。
 
-Actions 加固方面，优先只允许 GitHub 自有和 Marketplace 已验证的 actions。如果需要更严格的供应链控制，将第三方 actions 固定到完整提交 SHA，并在仓库或组织级别启用 SHA 固定。
+## 审查 Action 更新
+
+[Dependabot 配置](https://github.com/GaTTGeng/HelmSharp/blob/master/.github/dependabot.yml)已设置为每周检查 GitHub Actions。自动提出的更新 PR 仍需人工审查，手动更新也应遵循相同步骤。优先选用 GitHub 官方或 Marketplace 已验证发布者提供的 Action，仍需逐个审查新版本。
+
+1. 在 Action 的官方仓库核实所有者和发布版本。对于附注标签，取 `^{}` 行的提交，而不是标签对象。核对提议的 40 位提交 SHA 和旁边的版本注释。例如，可这样核查 checkout 的一个版本：
+   ```bash
+   git ls-remote https://github.com/actions/checkout.git 'refs/tags/v7.0.1' 'refs/tags/v7.0.1^{}'
+   ```
+2. 审查新旧提交之间的上游变更，包括打包后的代码、运行时要求和权限。逐一检查受影响的工作流。只更新提交引用的 PR 不应同时更改输入、触发条件或权限。
+3. 对 `release-nuget.yml`，审查所有影响包内容、构建产物或发布的步骤。确认标签及手动发布条件、`contents: read`、`id-token: write`、可信发布身份和 NuGet 目标均未改变。通过常规 PR 检查验证变更，无需创建标签、申请凭据或发布包。
+
+还原解决方案后，可在本地运行常规 CI 测试套件中的同一项离线检查：
+
+```bash
+dotnet test tests/HelmSharp.Tests --no-restore --filter FullyQualifiedName~WorkflowActionPinTests
+```
+
+该测试检查 `.github/workflows` 中作业级可复用工作流和步骤级 Action 的引用。仓库引用必须使用完整提交 SHA；本地 `./` 引用使用当前检出内容，`docker://` 步骤必须指定镜像摘要（`@sha256:` 后跟 64 位小写十六进制数）。测试只核对格式，来源仍需人工确认。参见 [GitHub 的 Action 固定引用审查指南](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions)。
 
 ## 兼容性审查
 
