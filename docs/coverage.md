@@ -15,9 +15,15 @@ Do not run another test process against the same checkout or shared ports. The c
 
 On success, read `artifacts/coverage/summary.md` or open `artifacts/coverage/coverage.cobertura.xml` in a Cobertura viewer. Paths are relative to the repository. Inspect a class's lines with `hits="0"` and its partial `condition-coverage` values to locate gaps. Only these two files are report outputs; do not attach the test output directory or logs. A failed command does not refresh earlier results. Run `python3 -B scripts/test_collect_coverage.py` to check the report logic with small fixtures.
 
+## Pull request artifact
+
+On pull requests, the normal CI job runs the report fixtures and then `python3 -B scripts/collect_coverage.py --ci` after the existing tests and packaging. This separate, serialized measurement reuses the Release build and measures only `HelmSharp.Tests` on `net10.0`. It does not combine results from multiple frameworks. Use the command above for local work; `--ci` requires a prebuilt checkout and a fresh output directory.
+
+Open **Actions → CI → the pull request run → Artifacts → product-coverage** within three days. The artifact contains only `coverage.cobertura.xml` and `summary.md`. The collector checks the source paths and expected Cobertura fields before upload. It does not include Coverlet JSON, test logs or fixture files. If collection fails, inspect the coverage step for a test failure, missing report pair, unexpected metadata or inconsistent totals. No minimum coverage percentage is enforced.
+
 ## Measured baseline
 
-Snapshot of [8b35aeb](https://github.com/GaTTGeng/HelmSharp/commit/8b35aebfa7056b59e87ce27e6c94c3772e22c533) on Linux x64, .NET SDK 10.0.405, runtime 10.0.16, Coverlet collector 10.1.1. The serialized run passed 2196 tests. These are observations, not thresholds. CI artifact publishing and enforcement are separate work.
+Snapshot of [8b35aeb](https://github.com/GaTTGeng/HelmSharp/commit/8b35aebfa7056b59e87ce27e6c94c3772e22c533) on Linux x64, .NET SDK 10.0.405, runtime 10.0.16, Coverlet collector 10.1.1. The serialized run passed 2196 tests. These are observations, not thresholds. Thresholds are tracked separately in [#311](https://github.com/GaTTGeng/HelmSharp/issues/311).
 
 | Product assembly | Lines | Branches |
 | --- | ---: | ---: |

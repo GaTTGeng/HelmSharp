@@ -100,6 +100,7 @@ class CoverageTests(unittest.TestCase):
     def test_report_command_uses_fresh_results_and_never_exports_json(self):
         def run(args, *, check, cwd, env):
             self.assertTrue(check)
+            self.assertNotIn("--no-build", args)
             self.assertEqual(self.root, cwd)
             self.assertIn("Category!=Kind", args)
             self.assertIn("-m:1", args)
@@ -118,6 +119,64 @@ class CoverageTests(unittest.TestCase):
         output = self.root / "artifacts/coverage"
         self.assertEqual({coverage.REPORT, "summary.md"}, {p.name for p in output.iterdir()})
         self.assertNotIn("local-checkout", (output / coverage.REPORT).read_text())
+
+    def test_unexpected_xml_payloads_are_not_report_metadata(self):
+        for before, after in [
+            ('<method>', '<method signature="(/local/private/file)">'),
+            ('<method>', '<method name="C:\\local\\file">'),
+            ('<line hits="1"', '<line note="fixture-value" hits="1"'),
+            ('</lines>', 'fixture-value</lines>'),
+            ('</coverage>', '<output>fixture-value</output></coverage>'),
+            ('</coverage>', '<sources><source>/local/private</source></sources></coverage>'),
+        ]:
+            with self.subTest(after=after):
+                self.report.write_text(self.xml.replace(before, after))
+                with self.assertRaises(ValueError):
+                    coverage.summary(self.root, self.root)
+
+    def test_ci_reuses_existing_build_and_requires_fresh_output(self):
+        def run(args, *, check, cwd, env):
+            self.assertIn("--no-build", args)
+            self.assertIn("-p:TestTfmsInParallel=false", args)
+            self.assertEqual("net10.0", args[args.index("-f") + 1])
+            reports = Path(args[args.index("--results-directory") + 1])
+            reports.mkdir()
+            (reports / coverage.REPORT).write_text(self.xml)
+            (reports / "coverage.json").write_bytes(self.details.read_bytes())
+            (reports / "tests.trx").write_text("fixture-value")
+
+        with (patch.object(coverage, "ROOT", self.root),
+              patch("subprocess.check_output", return_value="v4.2.2+test"),
+              patch("subprocess.run", side_effect=run),
+              patch("builtins.print")):
+            self.assertEqual(0, coverage.main(ci=True))
+            output = self.root / "artifacts/coverage"
+            self.assertEqual({coverage.REPORT, "summary.md"}, {p.name for p in output.iterdir()})
+            for path in output.iterdir():
+                self.assertTrue(path.is_file() and not path.is_symlink())
+                self.assertNotIn("local-checkout", path.read_text())
+                self.assertNotIn("fixture-value", path.read_text())
+            (output / "summary.md").write_text("previous")
+            self.assertEqual(1, coverage.main(ci=True))
+            self.assertEqual("previous", (output / "summary.md").read_text())
+
+    def test_ci_rejects_redirected_report_roots_and_source_files(self):
+        other = self.root / "other"
+        other.mkdir()
+        try:
+            (self.root / "artifacts").symlink_to(other, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"Cannot create fixture symlinks: {error}")
+        pair = coverage.summary(self.root, self.root)
+        with (patch.object(coverage, "ROOT", self.root),
+              patch.object(coverage, "collect", return_value=pair), patch("builtins.print")):
+            self.assertEqual(1, coverage.main(ci=True))
+        self.assertFalse((other / "coverage").exists())
+        link = self.root / "src/HelmSharp.Chart/Linked.cs"
+        link.symlink_to(self.root / "src/HelmSharp.Chart/Example.cs")
+        self.report.write_text(self.xml.replace("HelmSharp.Chart\\Example.cs", "HelmSharp.Chart\\Linked.cs"))
+        with self.assertRaises(ValueError):
+            coverage.summary(self.root, self.root)
 
     def test_wrong_helm_version_cannot_silently_reduce_golden_coverage(self):
         with patch("subprocess.check_output", return_value="v3.0.0"), patch("subprocess.run") as run:
