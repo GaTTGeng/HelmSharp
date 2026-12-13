@@ -50,6 +50,16 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 仅当确认旧版客户端支持某个接口的**全部操作**时，才在启动时显式绑定。例如，`HelmChartAdapters.ForInspection(legacy)` 只提供检查和查看功能。其余工厂方法为 `ForCreation`、`ForDistribution`、`ForPublication` 和 `ForDependencies`。适配器只转发调用，不探测能力，也不接管客户端的生命周期。请只注册已确认支持的接口，并保留客户端原有的生命周期。
 
+### 仓库、registry 与搜索
+
+使用 `IHelmRepositoryClient` 管理仓库、生成索引和搜索仓库中的 Chart。搜索 Artifact Hub 需要单独访问网络，请先判断客户端是否实现了 `IHelmHubSearch`。以下示例中的 `null` 表示客户端没有声明 Hub 搜索能力；返回失败的 `CommandResult` 则表示已调用搜索，但操作失败。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#repository-hub{csharp}
+
+通过 `IHelmMetadataClient` 获取版本和环境信息。`IHelmRegistryClient` 用于管理存储的凭据。登录成功不代表已验证 registry 访问权限。仓库和 registry 接口都不保证支持 OCI 传输，拉取和推送时应分别检查 `IHelmChartDistributionClient` 和 `IHelmChartPublisher`。
+
+如果已知旧版客户端实现了某个接口的**全部操作**，可以使用 `HelmServiceAdapters` 中对应的工厂方法：`ForRepositories`、`ForRegistry`、`ForMetadata` 或 `ForHubSearch`。适配器只暴露所选接口，不接管客户端的生命周期，不探测能力，也不改变原有客户端的类型。
+
 ## 重要的生命周期约束
 
 评审时使用试运行。安装、升级、回滚和保留历史的卸载会留下供后续检查的 Secret 生命周期记录；默认卸载会清除历史。成功升级和回滚会 supersede 之前的已部署 revision。只有在构造生命周期记录并启动持久化处理后发生的失败才会保留失败 revision；验证、Chart 加载或渲染、客户端或历史初始化以及命名空间创建可能更早失败，因而不会留下 revision。未实现的选项会在变更集群前失败，不会被悄悄忽略。

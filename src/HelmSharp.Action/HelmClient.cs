@@ -29,7 +29,11 @@ public class HelmClient : IHelmClient,
     IHelmChartCreator,
     IHelmChartDistributionClient,
     IHelmChartPublisher,
-    IHelmDependencyClient
+    IHelmDependencyClient,
+    IHelmRepositoryClient,
+    IHelmRegistryClient,
+    IHelmMetadataClient,
+    IHelmHubSearch
 {
     private static readonly HttpClient SharedHttpClient = new();
     private static readonly string ProductVersion =
