@@ -64,6 +64,7 @@ public sealed class HelmDiagnostic
             "storage.read" => (HelmDiagnosticSeverity.Error, "Storage", "Stored release data could not be read."),
             "storage.save" => (HelmDiagnosticSeverity.Error, "Storage", "The release write was not confirmed."),
             "registry.unavailable" => (HelmDiagnosticSeverity.Error, "Registry", "The registry was unavailable."),
+            "test.logs_unavailable" => (HelmDiagnosticSeverity.Warning, "Test", "Pod logs are not collected for release tests."),
             "test.failed" => (HelmDiagnosticSeverity.Error, "Test", "A release test failed."),
             "operation.io" => (HelmDiagnosticSeverity.Error, "IO", "An input or output operation failed."),
             "operation.timeout" => (HelmDiagnosticSeverity.Error, "Timeout", "The operation deadline expired."),
@@ -108,6 +109,7 @@ public sealed class HelmDiagnostic
     private static readonly HashSet<string> Fields = new(StringComparer.Ordinal)
     {
         nameof(HelmTemplateRequest.OutputDir),
+        nameof(HelmExecutionOptions.ServerSideApply),
         "Selector", nameof(HelmUpgradeInstallRequest.Chart), nameof(HelmUpgradeInstallRequest.ReleaseName),
         nameof(HelmUpgradeInstallRequest.Namespace), nameof(HelmRollbackRequest.Revision),
         nameof(HelmUpgradeInstallRequest.MaxHistory), nameof(HelmUpgradeInstallRequest.TimeoutSeconds),

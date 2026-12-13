@@ -69,6 +69,16 @@ static async Task<string?> PreviewAsync(
 - Lint 只有警告时仍成功，出现错误时不返回结果值。Chart 检查保留默认值原文、按顺序排列的 CRD 文档和按路径索引的模板。缺少 README 时返回 null，不返回命令占位语；类型化接口也能读取归档根目录的 README。
 - `CreateAsync` 的脚手架创建确认和 `EnvAsync` 的环境展示仍只提供命令输出，不属于类型化查询。元数据也可能包含私有引用，不要记录完整结果。
 
+## 类型化发布测试 {#typed-release-tests}
+
+开发分支新增 `HelmReleaseTestOperations`，尚未包含在 `2.1.0` 中。只对已获授权的可信发布运行测试。hook 可能创建或删除资源，并更新发布存储。用一次 `TestResultAsync` **替代** `TestAsync`，不要为了获取输出重复执行。超时时间必须为正数。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ReleaseTestExample.cs#test{csharp}
+
+- 选择最新的已部署修订。找不到时返回 `release.not_found`。没有测试时，操作成功，`Value.Tests` 为空，不写入集群。全部通过且记录保存成功时，按执行顺序返回 hook 名称、种类和起止时间。不要把这些名称写入公共日志。
+- `Evidence.Steps` 中的 `Test` 步骤按权重、名称、种类、路径排序，从零开始编号。单项失败后继续执行；操作超时记为 `TimedOut`，余下测试记为 `NotRun`。失败时 `Value` 为空，仍可查看步骤。只有确认保存了 hook 元数据，才会设置 `PersistedRevision`。调用方取消时仍会尝试保存，随后抛出异常。重试前先核对历史记录和集群状态。
+- 两种入口都不读取 Pod 日志。类型化入口请求 `showLogs: true` 会收到 `test.logs_unavailable` 警告。执行记录不包含 hook 名称、原始日志或异常消息。旧版 `TestAsync` 的文本输出和 `showLogs` 行为不变。
+
 ## 只依赖需要的操作
 
 以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。

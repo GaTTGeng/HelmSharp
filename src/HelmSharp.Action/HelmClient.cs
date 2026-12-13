@@ -9,6 +9,7 @@ using HelmSharp.Repo;
 using k8s;
 using k8s.Autorest;
 using static HelmSharp.Action.CommandFormatter;
+using static HelmSharp.Action.HookExecutionWriter;
 
 namespace HelmSharp.Action;
 
@@ -1840,75 +1841,30 @@ public class HelmClient : IHelmClient,
         using var operation = OperationTimeout.StartIfPositive(cancellationToken, timeout);
         var operationToken = operation.Token;
         using var session = await _sessions.OpenAsync(options, null, null, operationToken);
-        var client = session.Client;
-        var store = session.Store;
-
-        var latest = await store.GetLatestAsync(releaseName, ns, operationToken);
+        var latest = await session.Store.GetLatestAsync(releaseName, ns, operationToken);
         if (latest is null)
             return Fail(ReleaseNotFound(releaseName));
 
-        // Test hooks are ordered by weight first (Helm semantics), then name/kind/path so
-        // equal-weight hooks still run in a deterministic order across invocations.
-        var (_, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
-        var testHooks = hooks
-            .Where(h => h.Events.Contains(HelmHookEvent.Test))
-            .OrderBy(h => h.Weight)
-            .ThenBy(h => h.Name, StringComparer.Ordinal)
-            .ThenBy(h => h.Kind, StringComparer.Ordinal)
-            .ThenBy(h => h.Path, StringComparer.Ordinal)
-            .ToList();
-
-        if (testHooks.Count == 0)
+        var run = new ReleaseTestExecution(latest, ns);
+        if (run.Tests.Count == 0)
             return Ok($"No test hooks found for release {releaseName}");
 
-        // Run hooks one at a time: a failing hook is recorded but does not stop the rest,
-        // except that an operation timeout ends the run immediately (nothing left to wait for).
         var output = new StringBuilder();
         output.AppendLine($"TESTING: {releaseName}");
-        var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
-        var passed = 0;
-        var failed = 0;
-
         try
         {
-            foreach (var hook in testHooks)
-            {
-                try
-                {
-                    await foreach (var line in hookExecutor.ExecuteHooksAsync(
-                        [hook], HelmHookEvent.Test, ns, operationToken))
-                    {
-                        output.AppendLine(line);
-                    }
-                    passed++;
-                    output.AppendLine($"PASSED: {hook.Name}");
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    // Caller cancellation propagates as-is; it is not a test failure.
-                    throw;
-                }
-                catch (OperationCanceledException ex) when (operation.HasTimedOut)
-                {
-                    // Operation timeout is reported as a failed hook and stops the run.
-                    failed++;
-                    output.AppendLine($"FAILED: {hook.Name}: {ex.Message}");
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    failed++;
-                    output.AppendLine($"FAILED: {hook.Name}: {ex.Message}");
-                }
-            }
+            var executor = new HelmHookExecutor(session.Client, options.FieldManager, timeout);
+            await run.ExecuteAsync(executor, operation, cancellationToken, line => output.AppendLine(line));
         }
         finally
         {
-            await PersistHookExecutionAsync(store, latest, hooks);
+            await run.PersistAsync(session.Store);
         }
 
+        var passed = run.Outcomes.Count(o => o == HelmStepOutcome.Succeeded);
+        var failed = run.Outcomes.Count(o => o is HelmStepOutcome.Failed or HelmStepOutcome.TimedOut);
         output.AppendLine();
-        output.AppendLine($"TEST RESULTS: {passed} passed, {failed} failed, {testHooks.Count} total");
+        output.AppendLine($"TEST RESULTS: {passed} passed, {failed} failed, {run.Tests.Count} total");
 
         return failed > 0
             ? Fail(output.ToString())
@@ -2195,68 +2151,6 @@ public class HelmClient : IHelmClient,
         HelmDependencyListRequest request,
         CancellationToken cancellationToken = default)
         => _dependencies.ListAsync(request, cancellationToken);
-
-    private static HelmReleaseHookRecord ToReleaseHook(HelmHook hook)
-        => new()
-        {
-            Name = hook.Name,
-            Kind = hook.Kind,
-            Path = hook.Path,
-            Manifest = hook.Manifest,
-            Events = hook.Events.Select(ToReleaseHookEvent).ToList(),
-            LastRunStartedAt = hook.LastRunStartedAt,
-            LastRunCompletedAt = hook.LastRunCompletedAt,
-            LastRunPhase = hook.LastRunPhase ?? "Unknown",
-            Weight = hook.Weight,
-            DeletePolicies = hook.DeletePolicies.Select(ToReleaseHookDeletePolicy).ToList(),
-            OutputLogPolicies = hook.OutputLogPolicies.ToList()
-        };
-
-    private static HelmReleaseRecord WithHookExecution(
-        HelmReleaseRecord releaseRecord,
-        IEnumerable<HelmHook> hooks)
-        => releaseRecord with { Hooks = hooks.Select(ToReleaseHook).ToList() };
-
-    // Persists hook run metadata (phase, timestamps) onto the still-current revision record.
-    // Uses CancellationToken.None so cancellation of the hook run itself does not lose the
-    // last-run evidence. Reloads the record first to avoid clobbering concurrent status changes.
-    private static async Task PersistHookExecutionAsync(
-        HelmReleaseStore store,
-        HelmReleaseRecord originalRecord,
-        IEnumerable<HelmHook> hooks)
-    {
-        var current = (await store.HistoryAsync(
-                originalRecord.Name,
-                originalRecord.Namespace,
-                CancellationToken.None))
-            .FirstOrDefault(record => record.Revision == originalRecord.Revision);
-        if (current is not null)
-            await store.SaveAsync(WithHookExecution(current, hooks), CancellationToken.None);
-    }
-
-    private static string ToReleaseHookEvent(HelmHookEvent value)
-        => value switch
-        {
-            HelmHookEvent.PreInstall => "pre-install",
-            HelmHookEvent.PostInstall => "post-install",
-            HelmHookEvent.PreUpgrade => "pre-upgrade",
-            HelmHookEvent.PostUpgrade => "post-upgrade",
-            HelmHookEvent.PreDelete => "pre-delete",
-            HelmHookEvent.PostDelete => "post-delete",
-            HelmHookEvent.PreRollback => "pre-rollback",
-            HelmHookEvent.PostRollback => "post-rollback",
-            HelmHookEvent.Test => "test",
-            _ => throw new ArgumentOutOfRangeException(nameof(value), value, null)
-        };
-
-    private static string ToReleaseHookDeletePolicy(HelmHookDeletePolicy value)
-        => value switch
-        {
-            HelmHookDeletePolicy.BeforeHookCreation => "before-hook-creation",
-            HelmHookDeletePolicy.HookSucceeded => "hook-succeeded",
-            HelmHookDeletePolicy.HookFailed => "hook-failed",
-            _ => throw new ArgumentOutOfRangeException(nameof(value), value, null)
-        };
 
     /// <summary>
     /// Deletes old release records beyond the max history limit.
