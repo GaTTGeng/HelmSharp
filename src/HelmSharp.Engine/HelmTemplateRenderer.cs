@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -148,6 +149,27 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
     /// The message lists each failing template and its exception type.
     /// </exception>
     public string Render()
+    {
+        using var activity = EngineActivities.StartRender();
+        if (activity is not { IsAllDataRequested: true })
+            return RenderManifests();
+
+        try
+        {
+            var result = RenderManifests();
+            activity.SetStatus(ActivityStatusCode.Ok);
+            return result;
+        }
+        catch
+        {
+            // A render exception can contain chart paths, values or arbitrary fail text.
+            // Preserve it for the caller, never for the trace.
+            activity.SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
+    }
+
+    private string RenderManifests()
     {
         // Stage 1 — registration: record every template path under its
         // chart-qualified name and harvest define bodies into _definedTemplates.
