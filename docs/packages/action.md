@@ -24,6 +24,24 @@ Set `PostRenderer` on `HelmTemplateRequest` or `HelmUpgradeInstallRequest` to tr
 
 Inspection reads stored revisions; it does not re-render today's version of a chart. Revision `0` selects the latest stored record, including a retained uninstall. `ListReleasesAsync` lists deployed revisions and supports comma-separated exact `key=value` label selectors.
 
+## Request only the operations you use
+
+The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements all seven alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.
+
+A renderer needs no release history. Pass an `IHelmRenderer` for templates with or without notes. Ask for `IHelmReleaseDiff` separately when comparing a chart with a deployed release: diff reads cluster history.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#render-only{csharp}
+
+Use `IHelmReleaseClient` for install, upgrade, uninstall, non-waiting rollback and test hooks. This example requests a dry run. Use `IHelmReleaseReader` for read-only inspection.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#release-only{csharp}
+
+For a custom provider, check revision status, revision values and rollback with options independently. An `IHelmClient` alone does not guarantee those operations. In this example, null means the provider does not advertise revision status. A failed lookup still returns its own result or throws.
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#optional-status{csharp}
+
+Use the same check for `IHelmRevisionValuesReader` and `IHelmRollbackRequestClient`. Do not substitute the latest values or silently drop rollback options. The [capability map](../concepts/helm-client-capabilities.md) lists the exact overloads.
+
 ## Important lifecycle constraints
 
 Use dry run for review. Install, upgrade, rollback, and retained uninstalls leave Secret-backed lifecycle evidence for later inspection; a default uninstall purges its history. Successful upgrades and rollbacks supersede the prior deployed revision. Once a lifecycle record has been constructed and persistence handling is active, a failure retains a failed revision; validation, chart loading or rendering, client/history initialization, and namespace-creation failures can occur earlier and leave no revision. Unsupported options fail before cluster mutation rather than being silently ignored.

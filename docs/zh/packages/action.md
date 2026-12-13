@@ -22,6 +22,24 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 检查读取的是已存储 revision，不会重新渲染今天版本的 Chart。revision `0` 选择最新存储记录，包括保留卸载记录。`ListReleasesAsync` 列出已部署 revision，并支持逗号分隔、完全匹配的 `key=value` 标签选择器。
 
+## 只依赖需要的操作
+
+以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这七个接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。
+
+只渲染模板或附带说明的模板时，传入 `IHelmRenderer` 即可。若要与已部署的 release 对比，请单独使用 `IHelmReleaseDiff`，因为对比需要读取集群中的发布历史。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#render-only{csharp}
+
+安装、升级、卸载、不等待就绪的回滚和测试 hook 由 `IHelmReleaseClient` 提供。下面的示例只做试运行。只读查询使用 `IHelmReleaseReader`。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#release-only{csharp}
+
+使用第三方实现时，应分别检查它是否支持按修订版本查询状态、查询 values，以及带选项的回滚。仅实现 `IHelmClient` 并不保证支持这些操作。下例中，返回 null 表示客户端未声明支持按版本查询状态；实际查询失败时仍返回原始结果或抛出异常。
+
+<<< @/snippets/HelmSharp.DocsSnippets/ClientCapabilities.cs#optional-status{csharp}
+
+对 `IHelmRevisionValuesReader` 和 `IHelmRollbackRequestClient` 也应先做同样的判断。不要用最新版本的 values 代替指定版本，也不要静默丢弃回滚选项。各重载的归属见[能力划分表（英文）](../../concepts/helm-client-capabilities.md)。
+
 ## 重要的生命周期约束
 
 评审时使用试运行。安装、升级、回滚和保留历史的卸载会留下供后续检查的 Secret 生命周期记录；默认卸载会清除历史。成功升级和回滚会 supersede 之前的已部署 revision。只有在构造生命周期记录并启动持久化处理后发生的失败才会保留失败 revision；验证、Chart 加载或渲染、客户端或历史初始化以及命名空间创建可能更早失败，因而不会留下 revision。未实现的选项会在变更集群前失败，不会被悄悄忽略。
