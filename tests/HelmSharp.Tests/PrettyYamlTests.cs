@@ -25,6 +25,31 @@ public class PrettyYamlTests
         => Assert.Equal(expected, Render(expression));
 
     [Fact]
+    public void Render_NativeTimestampsKeepTheirOffsetAndSiblingFields()
+    {
+        var instant = new DateTimeOffset(2024, 2, 29, 23, 58, 1, TimeSpan.FromHours(-8));
+        var input = new Dictionary<string, object?>
+        {
+            ["name"] = "blue",
+            ["meta"] = new Dictionary<string, object?> { ["created"] = instant.AddMilliseconds(120) }
+        };
+        Assert.Equal("meta:\n  created: 2024-02-29T23:58:01.12-08:00\nname: blue",
+            Render("toYamlPretty .Values.input", input));
+        Assert.Equal("2024-03-01T07:58:01Z", Render(".Values.input | toYamlPretty", instant.ToUniversalTime()));
+        Assert.Matches(@"^created: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?Z\nname: blue$",
+            Render("toYamlPretty (dict \"created\" (now) \"name\" \"blue\")"));
+    }
+
+    [Fact]
+    public void Render_NonFiniteNumbersRemainNumbersAndLookalikeStringsStayQuoted()
+    {
+        object[] input = [float.NaN, float.PositiveInfinity, float.NegativeInfinity,
+            double.NaN, double.PositiveInfinity, double.NegativeInfinity, ".nan", ".inf", "-.inf"];
+        Assert.Equal("- .nan\n- .inf\n- -.inf\n- .nan\n- .inf\n- -.inf\n- \".nan\"\n- \".inf\"\n- \"-.inf\"",
+            Render(".Values.input | toYamlPretty", input));
+    }
+
+    [Fact]
     public void Render_DoesNotReindentBlockScalarContent()
     {
         var value = new Dictionary<string, object?>

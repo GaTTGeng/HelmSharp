@@ -116,6 +116,25 @@ internal static class PrettyYaml
                     Write(emitter, item, depth + 1);
                 emitter.Emit(new SequenceEnd());
                 break;
+            case DateTimeOffset instant:
+                var format = instant.Offset == TimeSpan.Zero
+                    ? "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"
+                    : "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz";
+                emitter.Emit(new Scalar(instant.ToString(format, CultureInfo.InvariantCulture)));
+                break;
+            case TemplateDate date:
+                // Pretty YAML uses a timestamp, unlike the quoted string in regular toYaml.
+                emitter.Emit(new Scalar(date.Format("2006-01-02T15:04:05.999999999Z07:00")));
+                break;
+            case float.NaN or double.NaN:
+                emitter.Emit(new Scalar(".nan"));
+                break;
+            case float.PositiveInfinity or double.PositiveInfinity:
+                emitter.Emit(new Scalar(".inf"));
+                break;
+            case float.NegativeInfinity or double.NegativeInfinity:
+                emitter.Emit(new Scalar("-.inf"));
+                break;
             case IYamlConvertible convertible:
                 convertible.Write(emitter, (item, _) => Write(emitter, item, depth + 1));
                 break;

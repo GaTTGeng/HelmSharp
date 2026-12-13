@@ -89,9 +89,11 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 `fromYaml`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`。
 
-`HelmHelperCases` 用 37 个用例将这 7 个函数与 Helm CLI v4.2.2 对照，覆盖 YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
+`HelmHelperCases` 用 41 个用例将这 7 个函数与 Helm CLI v4.2.2 对照，覆盖 YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
 
 `toYamlPretty` 将映射键下的列表缩进两个空格，只去掉编码器在末尾添加的一个换行符，保留文本块内部的换行。参数为空值时输出 `null`，编码失败时返回空字符串。参数数量不正确或参数求值出错仍会导致渲染失败。要保留原有的列表排版，请继续使用 `toYaml`。
+
+`toYamlPretty` 将时间戳和非有限数值写为 YAML 标量。现有的 `float64` 转换接受 `"NaN"`、`"+Infinity"` 和 `"-Infinity"`；缩写 `"+Inf"` 和 `"-Inf"` 在编码前就会被转换为零。
 
 `include` 保留命名模板渲染结果的首尾空白。裁剪标记只作用于相邻的模板文本，不裁剪动作生成的值。用例逐字对照输出，并检查显式裁剪和模板缺失错误。依赖原有隐式裁剪的 Chart 可将结果显式传给 `trim`。
 
