@@ -34,6 +34,28 @@ Actions 加固方面，优先只允许 GitHub 自有和 Marketplace 已验证的
 - [ ] 审查默认值、错误、副作用和 Helm 兼容性变化。调整 Helm 兼容行为时，记录验证所用的 Helm 版本与测试用例。更改持久化的发布记录时，分别用新旧读取器读取两种格式，并说明降级限制。
 - [ ] 按策略确认拟发布的版本属于补丁、次版本还是主版本。在[更新日志](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md)和发布说明中逐项记录可观察的行为变化，即使 API 签名未变也要记录。说明变更前后的行为、受影响的用户、迁移步骤及适用的安全例外。
 
+## 本地核对发布依赖清单
+
+使用**同一次还原、构建和打包**生成的 `artifacts/packages` 下的 `.nupkg` 和 `src/*/obj/project.assets.json`。这一步只在本地核对，不接入发布工作流。先在仓库根目录使用独立的 Python 3.12 环境准备校验器：
+
+```bash
+mkdir -p artifacts
+python3 -m pip --isolated install --index-url https://pypi.org/simple jsonschema==4.26.0 referencing==0.37.0
+curl -fsSL https://raw.githubusercontent.com/CycloneDX/specification/e833d732337dd33aceb45ff1991f896796f1e5e7/schema/bom-1.6.schema.json -o artifacts/bom-1.6.schema.json
+```
+
+将示例版本替换为打包时的规范化 `PackageVersion`。以下命令离线运行。脚本先核对固定的 schema 摘要，再逐份校验 [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/) 文档。
+
+```bash
+python3 -B scripts/test_release_sbom.py
+python3 -B scripts/release_sbom.py --version 2.2.0-preview.1
+python3 -B scripts/release_sbom.py --version 2.2.0-preview.1 --check
+```
+
+生成时输出目录必须尚不存在，可用 `--output` 指定其他位置。每份 `artifacts/sbom/<id>.<version>.<tfm>.cdx.json` 通过 `metadata.component` 标识打包的库，列出所有可达依赖的包 URL，并为每个节点（含叶节点）记录直接依赖。`--check` 在内存中重新生成清单，逐一比较文件集合和字节，不改写文件。内容不符、输入缺失或依赖图不受支持时，脚本返回非零退出码。
+
+脚本按目标框架核对包清单和还原结果，项目引用使用打包版本，排除仅供构建使用的私有依赖分支。当前支持本仓库的 SDK 目录结构和恰好还原到声明最低版本的普通依赖；遇到其他版本区间、解析结果与最低版本不一致或特定运行时目标时直接报错。清单只反映本次构建，不能代表所有消费项目的还原结果，也不能证明包的完整性或来源。
+
 ## 发布版本
 
 使用不带前缀 `v` 的 NuGet SemVer tag：
