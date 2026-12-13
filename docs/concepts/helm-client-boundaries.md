@@ -56,6 +56,14 @@ The existing three-argument constructor composes two internal factories. They re
 
 `ChartResolverTests` uses local fixtures and in-memory HTTP and OCI responses to check these boundaries without an external registry.
 
+### Read-only inspection in [#278](https://github.com/GaTTGeng/HelmSharp/issues/278)
+
+`ReleaseInspector` owns list, history, status and the stored values, manifest, notes, hooks and all-output views. It receives the options factory and a delegate that opens an `IReleaseReader`. The reader can list and read history, not save, delete or apply anything. The private adapter in `ReleaseSessionFactory` owns the underlying session. The inspector disposes a reader for every call, including validation errors and cancellation.
+
+List filters exact labels before applying a positive limit. History keeps store order. A revision lookup opens its reader before rejecting a negative revision, then reads history once for a nonnegative revision. Zero selects the highest revision regardless of status. This is not the deployment selection used by diff or rollback.
+
+`StoredHookCodec` decodes hook records or falls back to extracting legacy hooks from the manifest. It does not execute hooks. Inspection and lifecycle callers share this decoder. The existing `Ok`, `Fail` and `JsonDefaults` moved unchanged into `CommandFormatter` so neither operation needs a reference back to the façade. Request validation and release naming remain separate work.
+
 ## Observable behavior and regression evidence
 
 The names below identify tests or test classes in `tests/HelmSharp.Tests` unless otherwise noted. They are representative checks, not a claim that every failure boundary is covered.

@@ -27,12 +27,12 @@ public class HelmClientReleaseTests
                 """
         };
 
-        var valuesYaml = HelmClient.GetStoredValuesYaml(record, allValues: true);
+        var valuesYaml = ReleaseInspector.GetStoredValuesYaml(record, allValues: true);
 
         Assert.Contains("replicaCount: 2", valuesYaml);
         Assert.Contains("repository: nginx", valuesYaml);
         Assert.Contains("tag: 1.2.3", valuesYaml);
-        Assert.Equal(record.ValuesYaml, HelmClient.GetStoredValuesYaml(record, allValues: false));
+        Assert.Equal(record.ValuesYaml, ReleaseInspector.GetStoredValuesYaml(record, allValues: false));
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public class HelmClientReleaseTests
                 """
         };
 
-        var valuesYaml = HelmClient.GetStoredValuesYaml(record, allValues: true);
+        var valuesYaml = ReleaseInspector.GetStoredValuesYaml(record, allValues: true);
 
         Assert.Contains("imported: true", valuesYaml);
         Assert.Contains("global: propagated", valuesYaml);
@@ -61,7 +61,7 @@ public class HelmClientReleaseTests
     {
         var record = new HelmReleaseRecord { Notes = "Installed successfully.\n" };
 
-        Assert.Equal("Installed successfully.\n", HelmClient.GetStoredNotes(record));
+        Assert.Equal("Installed successfully.\n", ReleaseInspector.GetStoredNotes(record));
     }
 
     [Fact]
