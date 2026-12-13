@@ -2,15 +2,15 @@
 
 The roadmap is organized around what users need to trust HelmSharp in a .NET application: render the same chart, explain the same values, and mutate Kubernetes only when the application intentionally asks for it.
 
-GitHub milestones remain the source of truth for issue-level scope.
+[GitHub milestones](https://github.com/GaTTGeng/HelmSharp/milestones) track the scope of each phase.
 
 ## Current focus
 
-**M1: Helm Template Parity** is complete in 1.1.0, **M2: Chart Packaging and Repository Parity** is complete in 1.2.0, **M3: Release Lifecycle Parity** is complete in 1.3.0, and **M4: Kubernetes Apply and Wait Semantics** runtime behavior shipped in 2.0.0 with its compatibility contract, compiled SDK example, and [kind lifecycle test lane](testing-kind-lifecycle.md) verified on `master`. Active work focuses on OCI/provenance, public SDK hardening, and template/Sprig compatibility expansion from real user charts.
+The three open milestones cover **public SDK hardening (M6)**, **compatibility research (M7)**, and **Helm renderer and Sprig compatibility (M8)**. M7 evaluates possible changes; it does not commit HelmSharp to supporting additional target frameworks.
 
-The latest published version is 2.1.0. M2 chart-distribution, M3 release-lifecycle, and M4 Kubernetes apply/wait/cleanup runtime capabilities are available from the 2.1.0 NuGet packages.
+M1–M5 are complete. [2.0.0](https://github.com/GaTTGeng/HelmSharp/releases/tag/2.0.0) shipped Kubernetes apply and wait behavior and OpenPGP provenance support. [2.1.0](https://github.com/GaTTGeng/HelmSharp/releases/tag/2.1.0) added registry credentials and [OCI chart operations](helm-compatibility.md#oci-registry-push-pull-tag-listing-and-interoperability-contract).
 
-Review the [compatibility page](helm-compatibility.md) for current rendering and [Kubernetes apply/wait/cleanup contracts](helm-compatibility.md#kubernetes-apply-and-cleanup-contract), the [wait, Job, and cleanup example](examples/kubernetes-wait-and-cleanup.md) for M4 configuration, the [chart distribution guide](guide/chart-distribution.md) for M2 workflows, or follow the remaining milestones on GitHub for OCI, public SDK hardening, and renderer parity.
+For current behavior, see the [compatibility guide](helm-compatibility.md), the [wait, Job, and cleanup example](examples/kubernetes-wait-and-cleanup.md), and the [chart distribution guide](guide/chart-distribution.md).
 
 ## Delivery principles
 
@@ -27,10 +27,11 @@ Review the [compatibility page](helm-compatibility.md) for current rendering and
 | [M1: Helm Template Parity](https://github.com/GaTTGeng/HelmSharp/milestone/1) | Complete in 1.1.0 | Render common charts from .NET with predictable Helm-compatible output. |
 | [M2: Chart Packaging and Repository Parity](https://github.com/GaTTGeng/HelmSharp/milestone/2) | Complete in 1.2.0 | Package, index, pull, and resolve chart dependencies without CLI handoffs. |
 | [M3: Release Lifecycle Parity](https://github.com/GaTTGeng/HelmSharp/milestone/6) | Complete in 1.3.0 | Install, upgrade, rollback, uninstall, status, history, and hook behavior with durable revision transitions. |
-| [M4: Kubernetes Apply and Wait Semantics](https://github.com/GaTTGeng/HelmSharp/milestone/4) | Complete (contract verified on `master`) | Verified [apply/cleanup](helm-compatibility.md#kubernetes-apply-and-cleanup-contract) and [readiness/wait/timeout/cancellation](helm-compatibility.md#kubernetes-readiness-wait-timeout-and-cancellation-contract) contracts, [working SDK example](examples/kubernetes-wait-and-cleanup.md), API tests, and [kind lifecycle evidence](testing-kind-lifecycle.md). |
-| [M5: OCI and Provenance](https://github.com/GaTTGeng/HelmSharp/milestone/5) | Planned | Registry authentication, chart pull/push, signing, and verification. |
-| [M6: Public SDK Hardening](https://github.com/GaTTGeng/HelmSharp/milestone/3) | Ongoing | Better docs, examples, nullable correctness, package quality, and API polish. |
-| [M7: Compatibility Expansion Research](https://github.com/GaTTGeng/HelmSharp/milestone/7) | Research | Evidence-based decision on `netstandard`, .NET Framework, and longer target support. |
+| [M4: Kubernetes Apply and Wait Semantics](https://github.com/GaTTGeng/HelmSharp/milestone/4) | Complete in 2.0.0 | Verified [apply/cleanup](helm-compatibility.md#kubernetes-apply-and-cleanup-contract) and [readiness/wait/timeout/cancellation](helm-compatibility.md#kubernetes-readiness-wait-timeout-and-cancellation-contract) contracts, [working SDK example](examples/kubernetes-wait-and-cleanup.md), API tests, and [kind lifecycle evidence](testing-kind-lifecycle.md). |
+| [M5: OCI Registry and Provenance](https://github.com/GaTTGeng/HelmSharp/milestone/5) | Complete in 2.1.0 | Sign and verify chart provenance with OpenPGP (2.0.0). Manage registry credentials, pull and push OCI charts, and list repository tags (2.1.0). |
+| [M6: Public SDK Hardening](https://github.com/GaTTGeng/HelmSharp/milestone/3) | In progress | Split the client into focused capabilities, add typed results, simplify values construction, and strengthen API documentation, CI and release checks. |
+| [M7: Compatibility Expansion Research](https://github.com/GaTTGeng/HelmSharp/milestone/7) | Research | Check how HelmSharp handles [`.Capabilities` API versions](https://github.com/GaTTGeng/HelmSharp/issues/149) and [`kubeVersion` semver constraints](https://github.com/GaTTGeng/HelmSharp/issues/150) against Helm. Assess dependencies, consumer needs and CI costs before [deciding which target frameworks to support](https://github.com/GaTTGeng/HelmSharp/issues/395). |
+| [M8: Helm Renderer and Sprig Compatibility](https://github.com/GaTTGeng/HelmSharp/milestone/8) | In progress | Expand collection, numeric, string, date, serialization and cryptographic helpers. Check individual functions against the Helm CLI and keep the [function matrix](template-function-compatibility.md) current. |
 
 ## How work graduates
 
