@@ -655,7 +655,7 @@ public partial class ChartOperationsTests : IDisposable
               name: introduced
             """;
 
-        var attemptedOnly = HelmClient.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
+        var attemptedOnly = ManifestRecovery.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
 
         Assert.DoesNotContain("name: retained", attemptedOnly);
         Assert.Contains("name: introduced", attemptedOnly);
@@ -677,7 +677,7 @@ public partial class ChartOperationsTests : IDisposable
               name: same-name
             """;
 
-        var attemptedOnly = HelmClient.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
+        var attemptedOnly = ManifestRecovery.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
 
         Assert.Contains("apiVersion: example.com/v1", attemptedOnly);
         Assert.Contains("kind: Deployment", attemptedOnly);
@@ -700,7 +700,7 @@ public partial class ChartOperationsTests : IDisposable
               name: scaler
             """;
 
-        var attemptedOnly = HelmClient.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
+        var attemptedOnly = ManifestRecovery.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
 
         Assert.True(string.IsNullOrWhiteSpace(attemptedOnly));
     }
@@ -735,7 +735,7 @@ public partial class ChartOperationsTests : IDisposable
               namespace: second-ignored
             """;
 
-        var attemptedOnly = await HelmClient.GetAttemptedOnlyManifestAsync(
+        var attemptedOnly = await ManifestRecovery.GetAttemptedOnlyManifestAsync(
             applier,
             previous,
             attempted,
@@ -778,7 +778,7 @@ public partial class ChartOperationsTests : IDisposable
               namespace: current-version-ignored
             """;
 
-        var attemptedOnly = await HelmClient.GetAttemptedOnlyManifestAsync(
+        var attemptedOnly = await ManifestRecovery.GetAttemptedOnlyManifestAsync(
             applier,
             previous,
             attempted,

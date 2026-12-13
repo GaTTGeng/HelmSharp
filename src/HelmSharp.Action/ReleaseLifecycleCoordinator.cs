@@ -33,7 +33,20 @@ internal static class ReleaseLifecycleCoordinator
         return failedRecord;
     }
 
-    internal static async Task SaveFailureEvidenceAsync(
+    internal static Task SaveFailureEvidenceAsync(
+        HelmReleaseStore store, HelmReleaseRecord failedRecord, DeploymentAttempt? attempt)
+        => TrySaveFailureEvidenceAsync(store, failedRecord, attempt);
+
+    internal static async Task SaveRestorationEvidenceAsync(
+        HelmReleaseStore store, HelmReleaseRecord failedRecord, DeploymentAttempt? attempt)
+    {
+        // Only restoration evidence gets the existing second attempt. A transient write
+        // failure must not leave the pre-restoration baseline durable after a live change.
+        if (!await TrySaveFailureEvidenceAsync(store, failedRecord, attempt))
+            await SaveFailureEvidenceAsync(store, failedRecord, attempt);
+    }
+
+    private static async Task<bool> TrySaveFailureEvidenceAsync(
         HelmReleaseStore store, HelmReleaseRecord failedRecord, DeploymentAttempt? attempt)
     {
         try
@@ -42,11 +55,13 @@ internal static class ReleaseLifecycleCoordinator
             // lifecycle evidence that must remain inspectable.
             await store.SaveAsync(failedRecord, CancellationToken.None);
             attempt?.Saved();
+            return true;
         }
         catch (Exception saveFailure)
         {
             attempt?.SaveFailed(saveFailure);
             // Preserve the operation error; storage failures cannot safely replace it.
+            return false;
         }
     }
 

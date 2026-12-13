@@ -21,6 +21,201 @@ public sealed class DeploymentResultTests : IDisposable
     public void Dispose() => _chart.Delete(recursive: true);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpgradeDispatchPreservesValuesLabelsAndTerminalWriteOrder(bool reuse)
+    {
+        var request = Request();
+        request.ResetValues = !reuse;
+        request.ReuseValues = reuse;
+        request.ValuesContent = "current: supplied";
+        request.Labels = new() { ["team"] = "blue" };
+        request.MaxHistory = 1;
+        var previous = Record(2) with
+        {
+            ValuesYaml = "original: retained",
+            Labels = new() { ["owner-id"] = "fixture", ["team"] = "red" }
+        };
+        var history = new[] { Record(1, "superseded"), previous };
+        KubernetesApiHandler Scenario()
+        {
+            static string Items(IEnumerable<HelmReleaseRecord> records)
+                => JsonSerializer.Serialize(new
+                {
+                    items = records.Select(record => HelmReleaseStore.BuildSecret(record, null, record.UpdatedAt))
+                }, Json);
+
+            return Cluster(history)
+                .Respond(HttpMethod.Get, Secrets, HttpStatusCode.OK, Items(history))
+                .Respond(HttpMethod.Get, Secrets, HttpStatusCode.OK,
+                    Items([history[0], previous with { Status = "superseded" }, Record(3)]))
+                .Respond(HttpMethod.Post, Maps, HttpStatusCode.Created)
+                .Respond(HttpMethod.Delete, Secrets + "/sh.helm.release.v1.demo.v2", HttpStatusCode.OK)
+                .Respond(HttpMethod.Delete, Secrets + "/sh.helm.release.v1.demo.v1", HttpStatusCode.OK);
+        }
+
+        var handler = Scenario();
+        var stream = Client(handler).UpgradeInstallStreamAsync(request);
+        Assert.Empty(handler.Requests);
+        var lines = await AsyncEnumerableTestExtensions.CollectAsync(stream);
+        Assert.Equal([$"Loading chart {request.Chart}", "Applied ConfigMap/team/sample",
+            "Release demo revision 3 deployed (1 resources)"], lines);
+        var release = Assert.Single(CreatedReleases(handler));
+        Assert.Equal((3, "deployed", "Upgrade complete"), (release.Revision, release.Status, release.Description));
+        Assert.Equal("fixture", release.Labels!["owner-id"]);
+        Assert.Equal("blue", release.Labels["team"]);
+        var values = HelmYaml.DeserializeDictionary(release.ValuesYaml);
+        Assert.Equal("supplied", values["current"]);
+        Assert.Equal(reuse, values.ContainsKey("original"));
+        if (reuse)
+            Assert.Equal("retained", values["original"]);
+
+        static string[] Writes(KubernetesApiHandler h) => h.Requests
+            .Where(r => r.Method != HttpMethod.Get)
+            .Select(r => r.Method + " " + r.PathAndQuery.Split('?')[0]).ToArray();
+        var v2 = Secrets + "/sh.helm.release.v1.demo.v2";
+        Assert.Equal(["POST " + Maps, "POST " + Secrets, "PUT " + v2, "DELETE " + v2,
+            "DELETE " + Secrets + "/sh.helm.release.v1.demo.v1"], Writes(handler));
+
+        var buffered = Scenario();
+        var command = await Client(buffered).UpgradeInstallAsync(request);
+        Assert.Equal(0, command.ExitCode);
+        Assert.Empty(command.StandardError);
+        Assert.Equal(string.Concat(lines.Select(line => line + Environment.NewLine)), command.StandardOutput);
+        Assert.Equal(Writes(handler), Writes(buffered));
+
+        var typed = Scenario();
+        var result = await Client(typed).UpgradeInstallResultAsync(request);
+        Assert.True(result.Succeeded);
+        Assert.True(result.Value!.IsUpgrade);
+        Assert.Equal(3, result.Evidence!.PersistedRevision);
+        Assert.Equal(Writes(handler), Writes(typed));
+    }
+
+    [Fact]
+    public async Task DispatcherAndDirectUpgradeShareTheSameHistoryAndEffects()
+    {
+        var request = Request();
+        request.ReuseValues = true;
+        var previous = Record(1) with { ValuesYaml = "stored: value" };
+        KubernetesApiHandler Scenario() => Cluster(previous)
+            .Respond(HttpMethod.Post, Maps, HttpStatusCode.Created);
+
+        var dispatched = Scenario();
+        var contexts = new OperationContextFactory(new Options());
+        var charts = new ChartResolver(contexts, _ => throw new Xunit.Sdk.XunitException("Unexpected repository."));
+        var sessions = new ReleaseSessionFactory((_, _, _, _) =>
+            Task.FromResult(KubernetesTestClientBuilder.Create(dispatched)));
+        var dispatcher = new UpgradeInstallOperation(contexts, charts, sessions);
+        var output = await AsyncEnumerableTestExtensions.CollectAsync(dispatcher.ExecuteStreamAsync(request, default));
+
+        var direct = Scenario();
+        var client = KubernetesTestClientBuilder.Create(direct);
+        using var session = new ReleaseSession(client, new HelmReleaseStore(client));
+        var history = await session.Store.HistoryAsync("demo", "team", default);
+        var chart = await HelmChartLoader.LoadAsync(request.Chart, default);
+        var deployment = new DeploymentExecution(
+            request, new HelmExecutionOptions(), chart, session, history, 2, "team", 15, null);
+        var lines = await AsyncEnumerableTestExtensions.CollectAsync(
+            UpgradeOperation.ExecuteAsync(deployment, new(), default));
+
+        Assert.Equal(output.Skip(1), lines);
+        Assert.Equal(dispatched.Requests.Select(r => (r.Method, r.PathAndQuery)),
+            direct.Requests.Select(r => (r.Method, r.PathAndQuery)));
+        var saved = Assert.Single(CreatedReleases(direct));
+        Assert.Equal(Assert.Single(CreatedReleases(dispatched)).ValuesYaml, saved.ValuesYaml);
+        Assert.Equal("value", HelmYaml.DeserializeDictionary(saved.ValuesYaml)["stored"]);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task OnlyRestorationMetadataGetsASecondWrite(bool restoration, int expectedWrites)
+    {
+        var handler = Cluster().Respond(HttpMethod.Post, Secrets, HttpStatusCode.Forbidden, Denied);
+        using var client = KubernetesTestClientBuilder.Create(handler);
+        var store = new HelmReleaseStore(client);
+        var record = Record(2, "failed") with { AppliedManifest = Map };
+        if (restoration)
+            await ReleaseLifecycleCoordinator.SaveRestorationEvidenceAsync(store, record, null);
+        else
+            await ReleaseLifecycleCoordinator.SaveFailureEvidenceAsync(store, record, null);
+
+        var records = CreatedReleases(handler).ToArray();
+        Assert.Equal(expectedWrites, records.Length);
+        Assert.All(records, r => Assert.Equal((2, "failed", Map), (r.Revision, r.Status, r.AppliedManifest)));
+    }
+
+    [Fact]
+    public async Task UpgradeStreamDisposalAfterApplyDoesNotCommitOrRecover()
+    {
+        var handler = Cluster(Record(1)).Respond(HttpMethod.Post, Maps, HttpStatusCode.Created);
+        var request = Request();
+        request.Atomic = true;
+        await using (var iterator = Client(handler).UpgradeInstallStreamAsync(request).GetAsyncEnumerator())
+        {
+            Assert.True(await iterator.MoveNextAsync());
+            Assert.Equal($"Loading chart {request.Chart}", iterator.Current);
+            Assert.Empty(handler.Requests);
+            Assert.True(await iterator.MoveNextAsync());
+            Assert.Equal("Applied ConfigMap/team/sample", iterator.Current);
+        }
+
+        Assert.Equal(Maps, Assert.Single(handler.Requests, r => r.Method != HttpMethod.Get).PathAndQuery);
+    }
+
+    [Fact]
+    public async Task UpgradeWaitFailureRecordsOnlyTheAttemptedRevision()
+    {
+        const string job = "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: probe";
+        var handler = Cluster(Record(1) with { Manifest = job })
+            .Respond(HttpMethod.Get, Jobs + "/probe", HttpStatusCode.NotFound, """{"code":404}""")
+            .Respond(HttpMethod.Post, Jobs, HttpStatusCode.Created)
+            .Respond(HttpMethod.Get, Jobs + "/probe", HttpStatusCode.OK, """
+                {"metadata":{"name":"probe"},"status":{"conditions":[{"type":"Failed","status":"True","reason":"fixture"}]}}
+                """);
+        var request = Request(job);
+        request.Wait = request.WaitForJobs = true;
+        var result = await Client(handler).UpgradeInstallResultAsync(request);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(HelmOperationPhase.Wait, Assert.Single(result.Diagnostics).Phase);
+        Assert.Equal(2, result.Evidence!.PersistedRevision);
+        var failed = Assert.Single(CreatedReleases(handler));
+        Assert.Equal((2, "failed"), (failed.Revision, failed.Status));
+        Assert.StartsWith("Upgrade failed: ", failed.Description);
+        Assert.DoesNotContain(handler.Requests, r => r.Method == HttpMethod.Put || r.Method == HttpMethod.Delete);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Created, 3, 0)]
+    [InlineData(HttpStatusCode.Forbidden, 4, 2)]
+    public async Task AtomicUpgradeRetriesOnlyTheRestorationRecordOnce(
+        HttpStatusCode finalStatus, int writes, int saveErrors)
+    {
+        var handler = Cluster(Record(1))
+            .Respond(HttpMethod.Post, Maps, HttpStatusCode.Forbidden, Denied)
+            .Respond(HttpMethod.Post, Maps, HttpStatusCode.Created)
+            .Respond(HttpMethod.Post, Secrets, HttpStatusCode.Created)
+            .Respond(HttpMethod.Post, Secrets, HttpStatusCode.Created)
+            .Respond(HttpMethod.Post, Secrets, finalStatus, Denied)
+            .Respond(HttpMethod.Post, Secrets, finalStatus, Denied);
+        var request = Request();
+        request.Atomic = true;
+        var result = await Client(handler).UpgradeInstallResultAsync(request);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("kube.forbidden", result.Diagnostics[0].Code);
+        Assert.Equal(saveErrors, result.Diagnostics.Count(d => d.Code == "storage.save"));
+        Assert.Equal(HelmRecoveryState.Succeeded, result.Evidence!.Recovery);
+        var records = CreatedReleases(handler).ToArray();
+        Assert.Equal(writes, records.Length);
+        Assert.All(records, r => Assert.Equal((2, "failed"), (r.Revision, r.Status)));
+        Assert.Contains(Marker, records[^1].AppliedManifest);
+        Assert.Equal(2, handler.Requests.Count(r => r.Method == HttpMethod.Post && r.PathAndQuery == Maps));
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 5)]
     public async Task FreshInstallStreamsOnlyInstallHooksAndCommitsOneTerminalRevision(bool retained, int revision)
