@@ -64,19 +64,24 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 **插件以调用进程的系统用户身份运行。** HTTPS 和允许的主机都不能证明发布者身份，也不能保证代码安全。不要通过服务 API 让不可信租户直接安装或运行插件。请确保源目录和安装目录均由可信方管理。
 
-原构造函数仍允许可信本地目录，远程地址现在默认要求 HTTPS。若服务只允许指定主机和路径，可在创建管理器时配置：
+原构造函数仍允许可信本地目录，远程地址默认要求使用 HTTPS。要固定某个版本，请先从独立的可信来源获取 SHA-256，再为该文件单独创建管理器：
 
 ```csharp
 var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOptions
 {
     AllowedHosts = ["packages.example.org"],
-    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo"
+    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo",
+    ExpectedSha256 = trustedReleaseSha256,
+    RequireSha256 = true
 });
 ```
 
 - 管理器在构造时复制主机列表，按 ASCII 主机名精确匹配，不区分大小写，不含端口或通配符。列表为 null 时不限主机，空列表则禁止所有远程来源。额外检查函数可进一步限制初始地址和每一次解析后的重定向地址，最多允许五次重定向。仅使用不含凭据或片段标识的可信地址。
 - 原有 HTTP 地址应迁移到 HTTPS。显式启用 `AllowInsecureHttp` 可接受初始 HTTP 地址，但 HTTP 不提供机密性和完整性保护。HTTPS 请求不能重定向至 HTTP。自定义 `HttpMessageHandler` 由调用方管理生命周期，必须可信、保留 TLS 验证、仅发送单次匿名请求，并禁用自动重定向、Cookie 和凭据。
-- 显式传入选项时默认禁止本地路径，须通过 `AllowLocalDirectories` 单独启用，不受远程策略控制。请传入已存在且不含符号链接或重解析点的目录路径，不要使用文件 URL。此次变更不会改写已安装插件的元数据。
+- 摘要格式为 64 位十六进制数，可带 `sha256:` 前缀。只要提供了摘要就会核对。启用 `RequireSha256` 后，若缺少摘要，即使已设置自定义验证函数，构造管理器时也会报错。两项都未设置时不要求摘要。
+- 核对的是最终响应体的完整字节，先校验，再解压或解码。匹配只说明这份内容与可信摘要一致，不能证明发布者身份、归档安全性或代码执行安全性，也不能发现安装后的改动。
+- `VerifyContentAsync` 可对独立的字节副本执行额外检查。若配置了摘要，先核对摘要。函数返回 false、抛出异常或被取消都会阻止安装。通过校验的脚本按原始字节写入；未设置摘要和验证函数时，仍按原有方式将文本转换为 UTF-8。
+- 显式传入选项时，需设置 `AllowLocalDirectories` 才能使用本地路径。目录没有单一的响应体可供验证，因此配置摘要或验证函数后不再接受本地目录。可信本地目录请使用独立管理器，确保目录已存在，且不含符号链接或重解析点。
 
 `RegistryLoginAsync` 和 `RegistryLogoutAsync` 会规范化注册表主机，通过 `HelmExecutionOptions.RegistryCredentialStore`（默认 `SecureRegistryCredentialStore`）持久化秘密，并原子更新 `HelmExecutionOptions.RegistryConfigPath` 中的无秘密元数据，默认不写入明文密码或 Base64 `auth`。支持的操作系统提供程序、回退 opt-in 和配置边界请见 [HelmSharp.Registry](registry.md)。
 

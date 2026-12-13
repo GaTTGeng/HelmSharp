@@ -66,19 +66,24 @@ Traditional HTTP repositories and local dependencies are supported. Full OCI aut
 
 **A plugin runs as the calling OS user.** Neither HTTPS nor an approved host proves who published the content or makes it safe to run. Do not let untrusted tenants install or run plugins through a service API. Keep the source tree and installation directory under trusted control.
 
-The original constructor continues to accept trusted local directories. Remote URLs now require HTTPS by default. To restrict a service to one host and path, configure the manager once:
+The original constructor continues to accept trusted local directories. Remote URLs require HTTPS by default. To pin a release, obtain its SHA-256 independently from a trusted source. Configure one manager per pinned artifact:
 
 ```csharp
 var plugins = new HelmPluginManager(pluginDirectory, new HelmPluginInstallOptions
 {
     AllowedHosts = ["packages.example.org"],
-    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo"
+    IsRemoteSourceAllowed = uri => uri.IsDefaultPort && uri.AbsolutePath == "/releases/demo",
+    ExpectedSha256 = trustedReleaseSha256,
+    RequireSha256 = true
 });
 ```
 
 - The manager snapshots exact, case-insensitive ASCII host names (no ports or wildcards). A null list accepts any host; an empty list denies all. The predicate can further restrict each resolved URI, including up to five redirects. Use trusted URLs without credentials or fragments.
 - Prefer moving HTTP sources to HTTPS. `AllowInsecureHttp` explicitly permits an initial HTTP URL without confidentiality or integrity. An HTTPS request cannot redirect to HTTP. A custom `HttpMessageHandler` is caller-owned and trusted: use a single-hop anonymous handler with TLS validation, no automatic redirects, no cookies and no credentials.
-- Explicit options disable local paths unless `AllowLocalDirectories` is set. This is independent of the remote policy. Use an existing directory without symbolic links or reparse points. For existing local installs, pass a directory path, not a file URL. This change does not modify installed plugin metadata.
+- Supply 64 hexadecimal digits, optionally prefixed with `sha256:`. A supplied pin is always checked. `RequireSha256` rejects a missing pin at construction, even if a verifier is configured. Without either setting, no digest is required.
+- The pin covers the complete final response body, before extraction or text decoding. A match establishes only that these bytes match the trusted digest. It says nothing about publisher identity, archive safety, later modifications or whether the code is safe to run.
+- `VerifyContentAsync` can apply a host-defined check to a private copy of the bytes after any digest matches. Returning false, throwing or cancelling stops installation. A verified script is written byte for byte. Without a pin or verifier the previous text-to-UTF-8 conversion remains.
+- Local paths require `AllowLocalDirectories` when using explicit options. A digest or verifier always disables local paths: directories have no single response body to verify. Use a separate manager for trusted, existing directories without links or reparse points.
 
 `RegistryLoginAsync` and `RegistryLogoutAsync` normalize registry hosts, persist secrets through `HelmExecutionOptions.RegistryCredentialStore` (defaulting to `SecureRegistryCredentialStore`), and atomically update secret-free metadata in `HelmExecutionOptions.RegistryConfigPath` without writing plaintext passwords or base64 `auth`. See [HelmSharp.Registry](registry.md) for supported OS providers, fallback opt-in, and config boundaries.
 
