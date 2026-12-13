@@ -1,9 +1,11 @@
 """Collect one serialized product coverage run and write a path-normalized report."""
 
+import argparse
 from collections import Counter
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -13,6 +15,54 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = "coverage.cobertura.xml"
 CORE = {"HelmSharp.Engine", "HelmSharp.Kube", "HelmSharp.Release"}
+
+
+# Coverlet's Cobertura vocabulary only. Do not forward arbitrary payloads or
+# extra source lists from the original XML into the downloadable report.
+RATES = {"line-rate", "branch-rate", "complexity"}
+SHAPE = {
+    "coverage": ({"sources", "packages"}, RATES | {"version", "timestamp", "lines-covered",
+                                                  "lines-valid", "branches-covered", "branches-valid"}),
+    "sources": ({"source"}, set()),
+    "source": (set(), set()),
+    "packages": ({"package"}, set()),
+    "package": ({"classes"}, RATES | {"name"}),
+    "classes": ({"class"}, set()),
+    "class": ({"methods", "lines"}, RATES | {"name", "filename"}),
+    "methods": ({"method"}, set()),
+    "method": ({"lines"}, RATES | {"name", "signature"}),
+    "lines": ({"line"}, set()),
+    "line": ({"conditions"}, {"number", "hits", "branch", "condition-coverage"}),
+    "conditions": ({"condition"}, set()),
+    "condition": (set(), {"number", "type", "coverage"}),
+}
+VALUES = {
+    "name": r"[\w.+<>|$/`]+",
+    "signature": r"\([\w.+<>|$/`,\[\]&*]*\)",
+    "branch": r"True|False",
+    "type": r"jump|switch",
+    "coverage": r"[0-9.]+%",
+    "condition-coverage": r"[0-9.]+% \([0-9]+/[0-9]+\)",
+}
+
+
+def check_report(coverage):
+    if len(coverage.findall("sources")) != 1:
+        raise ValueError("Expected a single normalized source list.")
+    for node in coverage.iter():
+        children, attributes = SHAPE[node.tag]
+        if (any(child.tag not in children for child in node)
+                or not attributes.issuperset(node.attrib)
+                or (node.text or "").strip() != ("." if node.tag == "source" else "")
+                or (node.tail or "").strip()):
+            raise ValueError("Unexpected content in Cobertura report.")
+        for key, value in node.attrib.items():
+            if key == "filename":
+                continue  # Every class was checked against the product sources.
+            # CLR names can use '/' for nested types, never as an absolute path.
+            if (not re.fullmatch(VALUES.get(key, r"[0-9]+(?:\.[0-9]+)?"), value)
+                    or re.search(r"(?:^|[,(<\[./])/", value) or ".." in value):
+                raise ValueError("Unexpected metadata in Cobertura report.")
 
 
 def source_name(filename, package, root):
@@ -25,7 +75,8 @@ def source_name(filename, package, root):
     if any(part in ("", ".", "..", "obj") or ":" in part for part in suffix):
         raise ValueError("Invalid source path in coverage.")
     relative = Path("src", package, *suffix)
-    if (relative.suffix != ".cs" or relative.name.endswith((".g.cs", ".g.i.cs"))
+    if ((root / relative).resolve() != root.resolve() / relative
+            or relative.suffix != ".cs" or relative.name.endswith((".g.cs", ".g.i.cs"))
             or not (root / relative).is_file()):
         raise ValueError("Coverage references generated or missing source.")
     return relative.as_posix()
@@ -93,6 +144,7 @@ def summary(directory, root):
         if int(coverage.attrib[key]) != combined[key]:
             raise ValueError(f"Project counts disagree with Cobertura: {key}.")
 
+    check_report(coverage)
     rows = ["| Product assembly | Lines | Branches |", "| --- | ---: | ---: |"]
     for name, data in [("All products", combined), *sorted(projects.items())]:
         label = f"**{name}**" if name in CORE or name == "All products" else name
@@ -102,7 +154,7 @@ def summary(directory, root):
     return tree, "\n".join(rows) + "\n"
 
 
-def collect(directory):
+def collect(directory, *, no_build=False):
     env = dict(os.environ, HELM_SHARP_KIND_TESTS="0")
     for key in ("HELM_CONFIG_HOME", "HELM_CACHE_HOME", "HELM_DATA_HOME", "KUBECONFIG"):
         env[key] = str(directory / key)
@@ -113,6 +165,7 @@ def collect(directory):
     subprocess.run([
         "dotnet", "test", "tests/HelmSharp.Tests/HelmSharp.Tests.csproj",
         "-c", "Release", "-f", "net10.0", "--no-restore",
+        *(["--no-build"] if no_build else []),
         "-m:1", "-p:TestTfmsInParallel=false", "--filter", "Category!=Kind",
         "--settings", "scripts/coverage.runsettings", "--collect", "XPlat Code Coverage",
         "--results-directory", str(directory / "results"),
@@ -120,12 +173,15 @@ def collect(directory):
     return summary(directory / "results", ROOT)
 
 
-def main():
+def main(*, ci=False):
     output = ROOT / "artifacts/coverage"
     try:
         with TemporaryDirectory() as temp:
-            tree, table = collect(Path(temp))
-        output.mkdir(parents=True, exist_ok=True)
+            tree, table = collect(Path(temp), no_build=ci)
+        if ci and output.resolve() != output:
+            raise ValueError("Expected a checkout-local report directory.")
+        # The upload must never pick up stale files or follow existing links.
+        output.mkdir(parents=True, exist_ok=not ci)
         tree.write(output / REPORT, encoding="utf-8", xml_declaration=True)
         (output / "summary.md").write_text(table, encoding="utf-8", newline="\n")
         print(table)
@@ -138,4 +194,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ci", action="store_true",
+                        help="Reuse the Release build and require a fresh report directory.")
+    sys.exit(main(ci=parser.parse_args().ci))
