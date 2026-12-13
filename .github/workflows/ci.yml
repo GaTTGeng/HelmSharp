@@ -126,3 +126,9 @@ jobs:
             artifacts/coverage/summary.md
           retention-days: 3
           if-no-files-found: error
+
+      - name: Check product coverage floors
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -B scripts/test_check_coverage.py
+          python3 -B scripts/check_coverage.py
