@@ -13,13 +13,15 @@ Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds 
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
-| Supported | 183 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
-| Unsupported | 53 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
+| Supported | 184 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
+| Unsupported | 52 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
 | Intentionally excluded | 2 | Helm removes this Sprig helper from its function map. HelmSharp rejects it with the same path-aware diagnostic. |
+
+The inventory counts `trimAll` but not its deprecated lowercase alias `trimall` in Sprig. Helm CLI v4.2.2 accepts both spellings; the managed renderer accepts only `trimAll`. The [Helm v4 inventory review](https://github.com/GaTTGeng/HelmSharp/issues/393) should account for this alias.
 
 ## Named CLI checks
 
-`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 182 supported upstream names to #358–#362. The 183rd entry, `mustSortAlpha`, is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
+`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 183 supported upstream names to #358–#362. `mustSortAlpha` is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
@@ -34,10 +36,12 @@ The other 34 probes **record differences, not parity**:
 
 ### Numeric helpers, semantic versions and Go built-ins
 
-`NumericFunctionCases` checks 34 supported names against Helm CLI v4.2.2. Of 67 cases, 41 match on the observed value or failure, including numeric conversions, direct and piped calls, and `max` without arguments. The remaining 26 **record differences, not parity**:
+`NumericFunctionCases` checks 35 supported names against Helm CLI v4.2.2. Of 76 cases, 48 match on the observed value or failure, including numeric conversions, direct and piped calls, and `max` without arguments. The remaining 28 **record differences, not parity**:
 
-- 15 calls return different values. For example, adding one to 2⁵³ loses the increment here, `div 5 2` returns 2.5 instead of 2, and `len "雪"` returns 1 instead of 3 UTF-8 bytes. The probes also cover rounding, pipeline order, `and` with strings, and `printf` precision, mixed verbs and diagnostic text.
+- 17 calls return different values. For example, `add 9007199254740992 1` loses the increment here, `div 5 2` returns 2.5 instead of 2, and `len "雪"` returns 1 instead of 3 UTF-8 bytes. The probes also cover rounding, pipeline order, `and` with strings, and `printf` precision, mixed verbs and diagnostic text.
 - 11 calls fail in Helm but return a value here. These include wrong argument counts, division or remainder by zero, invalid versions and constraints, comparison and indexing errors, and a missing `printf` format. A missing operand for an existing format is different: Helm returns text such as `%!d(MISSING)`.
+
+`add1` takes exactly one argument, directly or through a pipeline. Both renderers return 3 for `add1 2.8` and 1 for `add1 "2.8"`. They [interpret integer strings differently](https://github.com/GaTTGeng/HelmSharp/issues/383): `add1 "010"` and `"0xff" | add1` return 9 and 256 in Helm, but 11 and 1 in the managed renderer.
 
 The `semver` and `semverCompare` cases cover normalization, compound constraints and prereleases in templates. They do not exercise the chart's `kubeVersion` validator.
 
@@ -53,9 +57,9 @@ The other 10 probes **record differences, not parity**. They assert each rendere
 
 ## Sprig v3.3.0
 
-### Supported (159)
+### Supported (160)
 
-`abbrev`, `add`, `adler32sum`, `ago`, `append`, `atoi`, `b32dec`, `b32enc`, `b64dec`, `b64enc`, `base`, `bcrypt`, `camelcase`, `cat`, `ceil`, `clean`, `coalesce`, `compact`, `concat`, `contains`, `date`, `date_in_zone`, `date_modify`, `dateInZone`, `dateModify`, `deepCopy`, `deepEqual`, `default`, `dict`, `dig`, `dir`, `div`, `duration`, `durationRound`, `empty`, `ext`, `fail`, `first`, `float64`, `floor`, `fromJson`, `genPrivateKey`, `get`, `has`, `hasKey`, `hasPrefix`, `hasSuffix`, `htmlDate`, `htmlDateInZone`, `indent`, `initial`, `initials`, `int`, `int64`, `isAbs`, `join`, `kebabcase`, `keys`, `kindIs`, `kindOf`, `last`, `list`, `lower`, `max`, `merge`, `mergeOverwrite`, `min`, `mod`, `mul`, `must_date_modify`, `mustAppend`, `mustCompact`, `mustDateModify`, `mustDeepCopy`, `mustFromJson`, `mustHas`, `mustMerge`, `mustMergeOverwrite`, `mustPrepend`, `mustRegexReplaceAllLiteral`, `mustReverse`, `mustToDate`, `mustToJson`, `mustToPrettyJson`, `mustToRawJson`, `mustUniq`, `mustWithout`, `nindent`, `nospace`, `now`, `omit`, `pick`, `pluck`, `plural`, `prepend`, `quote`, `randAlpha`, `randAlphaNum`, `randAscii`, `randInt`, `randNumeric`, `regexFind`, `regexFindAll`, `regexMatch`, `regexReplaceAll`, `regexReplaceAllLiteral`, `regexSplit`, `repeat`, `replace`, `rest`, `reverse`, `round`, `semver`, `semverCompare`, `set`, `sha1sum`, `sha256sum`, `sha512sum`, `shuffle`, `slice`, `snakecase`, `sortAlpha`, `split`, `splitList`, `squote`, `sub`, `substr`, `swapcase`, `ternary`, `title`, `toDate`, `toDecimal`, `toJson`, `toPrettyJson`, `toRawJson`, `toString`, `trim`, `trimAll`, `trimPrefix`, `trimSuffix`, `trunc`, `tuple`, `typeIs`, `typeIsLike`, `typeOf`, `uniq`, `unixEpoch`, `unset`, `until`, `untilStep`, `untitle`, `upper`, `urlJoin`, `urlParse`, `uuidv4`, `values`, `without`, `wrap`, `wrapWith`.
+`abbrev`, `add`, `add1`, `adler32sum`, `ago`, `append`, `atoi`, `b32dec`, `b32enc`, `b64dec`, `b64enc`, `base`, `bcrypt`, `camelcase`, `cat`, `ceil`, `clean`, `coalesce`, `compact`, `concat`, `contains`, `date`, `date_in_zone`, `date_modify`, `dateInZone`, `dateModify`, `deepCopy`, `deepEqual`, `default`, `dict`, `dig`, `dir`, `div`, `duration`, `durationRound`, `empty`, `ext`, `fail`, `first`, `float64`, `floor`, `fromJson`, `genPrivateKey`, `get`, `has`, `hasKey`, `hasPrefix`, `hasSuffix`, `htmlDate`, `htmlDateInZone`, `indent`, `initial`, `initials`, `int`, `int64`, `isAbs`, `join`, `kebabcase`, `keys`, `kindIs`, `kindOf`, `last`, `list`, `lower`, `max`, `merge`, `mergeOverwrite`, `min`, `mod`, `mul`, `must_date_modify`, `mustAppend`, `mustCompact`, `mustDateModify`, `mustDeepCopy`, `mustFromJson`, `mustHas`, `mustMerge`, `mustMergeOverwrite`, `mustPrepend`, `mustRegexReplaceAllLiteral`, `mustReverse`, `mustToDate`, `mustToJson`, `mustToPrettyJson`, `mustToRawJson`, `mustUniq`, `mustWithout`, `nindent`, `nospace`, `now`, `omit`, `pick`, `pluck`, `plural`, `prepend`, `quote`, `randAlpha`, `randAlphaNum`, `randAscii`, `randInt`, `randNumeric`, `regexFind`, `regexFindAll`, `regexMatch`, `regexReplaceAll`, `regexReplaceAllLiteral`, `regexSplit`, `repeat`, `replace`, `rest`, `reverse`, `round`, `semver`, `semverCompare`, `set`, `sha1sum`, `sha256sum`, `sha512sum`, `shuffle`, `slice`, `snakecase`, `sortAlpha`, `split`, `splitList`, `squote`, `sub`, `substr`, `swapcase`, `ternary`, `title`, `toDate`, `toDecimal`, `toJson`, `toPrettyJson`, `toRawJson`, `toString`, `trim`, `trimAll`, `trimPrefix`, `trimSuffix`, `trunc`, `tuple`, `typeIs`, `typeIsLike`, `typeOf`, `uniq`, `unixEpoch`, `unset`, `until`, `untilStep`, `untitle`, `upper`, `urlJoin`, `urlParse`, `uuidv4`, `values`, `without`, `wrap`, `wrapWith`.
 
 `mustFromJson` decodes objects, arrays, scalars and `null`. Malformed JSON fails rendering. `mustToPrettyJson` indents by two spaces and escapes HTML-sensitive characters. `mustToRawJson` produces compact JSON with literal `<`, `>` and `&`. Both fail rendering on values that JSON cannot represent, such as non-finite numbers.
 
@@ -67,9 +71,9 @@ Use `quote` on a decoded path, host or fragment for Go-style `\xff` escapes, or 
 
 `dateModify` and `date_modify` take a signed duration followed by a time. Combine `h`, `m`, `s`, `ms`, `us` (also `µs` or `μs`) and `ns`, as in `-1h30m`. Invalid durations such as `1d` leave the time unchanged; `mustDateModify` and `must_date_modify` instead stop rendering. `date_in_zone` takes a Go layout, a time or Unix seconds, then a zone. An unknown zone falls back to UTC. The Helm CLI v4.2.2 probes check elapsed time across clock changes: in New York on March 10, 2024, one hour after 01:30 EST is 03:30 EDT.
 
-### Unsupported (47)
+### Unsupported (46)
 
-`abbrevboth`, `add1`, `add1f`, `addf`, `all`, `any`, `biggest`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `splitn`, `subf`, `toStrings`.
+`abbrevboth`, `add1f`, `addf`, `all`, `any`, `biggest`, `buildCustomCert`, `chunk`, `decryptAES`, `derivePassword`, `divf`, `encryptAES`, `genCA`, `genCAWithKey`, `genSelfSignedCert`, `genSelfSignedCertWithKey`, `genSignedCert`, `genSignedCertWithKey`, `getHostByName`, `hello`, `htpasswd`, `maxf`, `minf`, `mulf`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll`, `mustRegexSplit`, `mustRest`, `mustSlice`, `osBase`, `osClean`, `osDir`, `osExt`, `osIsAbs`, `randBytes`, `regexQuoteMeta`, `seq`, `splitn`, `subf`, `toStrings`.
 
 ### Intentionally excluded by Helm (2)
 
@@ -117,12 +121,15 @@ Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `
 
 ## Follow-up implementation groups
 
-The unsupported names are deliberately grouped into focused follow-up issues:
+Issues #338–#356 do not explicitly assign `getHostByName`, `hello`, `call`, `html`, `js` or `urlquery`. The Helm v4 inventory review should clarify who covers these names. Of the two functions named in [#341](https://github.com/GaTTGeng/HelmSharp/issues/341), `biggest` remains unsupported; `add1` is supported.
 
-1. Collection, logic, reflection, and numeric helpers.
-2. String, regular-expression, URL, and path helpers.
-3. Date/time and serialization helpers, including Helm's TOML/YAML additions.
-4. Cryptography, certificates, passwords, and random bytes.
-5. Direct Helm CLI parity coverage for each existing supported function (#214).
+The remaining implementation work with named owners falls into four groups:
+
+1. Logic, collections, conversions and arithmetic (#338–#342).
+2. Strings, regular expressions and platform-specific paths (#343, #344, #346).
+3. TOML serialization and parsing (#350).
+4. Random bytes, passwords, encryption and certificates (#352–#356).
+
+Issue #214 tracks direct Helm CLI parity coverage for supported functions.
 
 Each implementation issue must add normal, pipeline, and failure semantics to the Helm CLI parity suite. Any intentional divergence must update this matrix and retain the path-aware diagnostic contract.
