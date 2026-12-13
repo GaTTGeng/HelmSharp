@@ -6,6 +6,10 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Check the whole chart `kubeVersion` range before upgrade/install, including upper bounds that could previously be ignored. Direct `KubeVersionValidator` calls now distinguish prereleases from stable versions. Review compound ranges before upgrading; use a lower bound such as `>=1.22.0-0` to include prereleases in direct checks. See the [compatibility notes](docs/helm-compatibility.md#chart-kubeversion-checks) (#150).
+
 ### Added
 
 - Add `HelmValuesOptions` and an additive `HelmValues.BuildAsync` overload with per-call snapshots, validated override paths and source-specific errors. Both existing overloads and their merge behavior remain supported (#304).

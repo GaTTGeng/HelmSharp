@@ -8,6 +8,14 @@ namespace HelmSharp.Tests;
 /// </summary>
 public sealed class HelmChartVersionResolverTests
 {
+    [Theory]
+    [InlineData("1.29.0", ">=invalid")]
+    [InlineData("v1.999999999999.0", "*")]
+    public void Satisfies_DoesNotAcceptUnparseableDependencies(string version, string constraint)
+    {
+        Assert.False(HelmChartVersionResolver.Satisfies(version, constraint));
+    }
+
     [Fact]
     public void Resolve_WithoutConstraintSelectsLatestStableVersion()
     {

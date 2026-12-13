@@ -47,11 +47,22 @@ internal static class HelmChartVersionResolver
     /// constraints and versions do not satisfy.
     /// </summary>
     public static bool Satisfies(string version, string? constraint)
+        => CheckConstraint(version, constraint) == ConstraintResult.Satisfied;
+
+    internal enum ConstraintResult { InvalidVersion, InvalidConstraint, Satisfied, NotSatisfied }
+
+    // Dependency resolution requires a positive match. Chart kubeVersion checks
+    // distinguish a genuine mismatch from metadata the SDK cannot interpret.
+    internal static ConstraintResult CheckConstraint(string version, string? constraint)
     {
-        var candidate = new Candidate<string>(version, version, 0);
-        return TryParseConstraint(constraint, out var parsedConstraint) &&
-               candidate.SemanticVersion is not null &&
-               parsedConstraint.IsSatisfiedBy(candidate.SemanticVersion);
+        if (string.IsNullOrWhiteSpace(version) || !SemanticVersion.TryParse(version, out var parsedVersion))
+            return ConstraintResult.InvalidVersion;
+        if (!TryParseConstraint(constraint, out var parsedConstraint))
+            return ConstraintResult.InvalidConstraint;
+
+        return parsedConstraint.IsSatisfiedBy(parsedVersion)
+            ? ConstraintResult.Satisfied
+            : ConstraintResult.NotSatisfied;
     }
 
     private static Candidate<T>? ResolveCandidates<T>(
@@ -562,16 +573,19 @@ internal static class HelmChartVersionResolver
         public static bool TryParse(string text, out SemanticVersion version)
         {
             var match = VersionRegex.Match(text.Trim());
-            if (!match.Success)
+            var minor = 0;
+            var patch = 0;
+            if (!match.Success ||
+                !int.TryParse(match.Groups["major"].Value, out var major) ||
+                (match.Groups["minor"].Success && !int.TryParse(match.Groups["minor"].Value, out minor)) ||
+                (match.Groups["patch"].Success && !int.TryParse(match.Groups["patch"].Value, out patch)))
             {
                 version = null!;
                 return false;
             }
 
             version = new SemanticVersion(
-                int.Parse(match.Groups["major"].Value),
-                match.Groups["minor"].Success ? int.Parse(match.Groups["minor"].Value) : 0,
-                match.Groups["patch"].Success ? int.Parse(match.Groups["patch"].Value) : 0,
+                major, minor, patch,
                 match.Groups["pre"].Success
                     ? match.Groups["pre"].Value.Split('.').Select(PrereleaseIdentifier.Parse).ToArray()
                     : []);
