@@ -114,6 +114,12 @@ All three index overloads use the same local request handler. It copies the requ
 
 `HelmClient.GenerateReleaseName` delegates to `ReleaseNameGenerator`. Nonblank templates replace each case-insensitive `%RELEASE-NAME%` with the original chart argument. The default uses the filename without its last extension, truncates the stem to 20 characters and appends whole Unix seconds from the system clock. The naming tests use a fixed clock.
 
+### Release test command in [#290](https://github.com/GaTTGeng/HelmSharp/issues/290)
+
+`ReleaseTestOperation` owns `TestAsync`. It reads options and checks server-side apply before opening a session. Only a positive effective timeout starts a timer. The command selects the latest deployed revision and returns early without a write for an absent release or an empty test set. `showLogs` remains a no-op.
+
+The command and typed service share `ReleaseTestExecution` and `HookExecutionWriter`, not one another's validation or output. The command saves hook metadata in `finally`, including on failure and caller cancellation. `ReleaseTestOperationTests` compares command output and request order through both the façade and the internal operation using in-memory Job and Pod responses.
+
 ## Observable behavior and regression evidence
 
 The names below identify tests or test classes in `tests/HelmSharp.Tests` unless otherwise noted. They are representative checks, not a claim that every failure boundary is covered.

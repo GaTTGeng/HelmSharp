@@ -46,6 +46,7 @@ public class HelmClient : IHelmClient,
     private readonly DependencyOperation _dependencies;
     private readonly RepositoryOperation _repositories;
     private readonly RegistryOperation _registry;
+    private readonly ReleaseTestOperation _releaseTests;
 
     /// <summary>
     /// Creates a client using default Kubernetes and chart-repository factories.
@@ -84,6 +85,7 @@ public class HelmClient : IHelmClient,
         _distribution = new ChartDistributionOperation(_contexts, createChartRepository, _dependencies.UpdateAsync);
         _repositories = new RepositoryOperation(_contexts, () => createChartRepository(null));
         _registry = new RegistryOperation(_contexts);
+        _releaseTests = new ReleaseTestOperation(_contexts, _sessions);
     }
 
     /// <summary>Reports the HelmSharp product version (no cluster access).</summary>
@@ -1826,50 +1828,13 @@ public class HelmClient : IHelmClient,
     /// Helm CLI compatibility but hook logs are not yet streamed.
     /// </summary>
     /// <returns>Success when every test hook passed; failure output otherwise.</returns>
-    public async Task<CommandResult> TestAsync(
+    public Task<CommandResult> TestAsync(
         string releaseName,
         string? @namespace = null,
         int? timeoutSeconds = null,
         bool showLogs = false,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var options = context.Options;
-        RequestValidator.ValidateServerSideApplyOption(options);
-        var ns = context.ResolveNamespace(@namespace);
-        var timeout = context.ResolveTimeout(timeoutSeconds);
-        using var operation = OperationTimeout.StartIfPositive(cancellationToken, timeout);
-        var operationToken = operation.Token;
-        using var session = await _sessions.OpenAsync(options, null, null, operationToken);
-        var latest = await session.Store.GetLatestAsync(releaseName, ns, operationToken);
-        if (latest is null)
-            return Fail(ReleaseNotFound(releaseName));
-
-        var run = new ReleaseTestExecution(latest, ns);
-        if (run.Tests.Count == 0)
-            return Ok($"No test hooks found for release {releaseName}");
-
-        var output = new StringBuilder();
-        output.AppendLine($"TESTING: {releaseName}");
-        try
-        {
-            var executor = new HelmHookExecutor(session.Client, options.FieldManager, timeout);
-            await run.ExecuteAsync(executor, operation, cancellationToken, line => output.AppendLine(line));
-        }
-        finally
-        {
-            await run.PersistAsync(session.Store);
-        }
-
-        var passed = run.Outcomes.Count(o => o == HelmStepOutcome.Succeeded);
-        var failed = run.Outcomes.Count(o => o is HelmStepOutcome.Failed or HelmStepOutcome.TimedOut);
-        output.AppendLine();
-        output.AppendLine($"TEST RESULTS: {passed} passed, {failed} failed, {run.Tests.Count} total");
-
-        return failed > 0
-            ? Fail(output.ToString())
-            : Ok(output.ToString());
-    }
+        => _releaseTests.TestAsync(releaseName, @namespace, timeoutSeconds, showLogs, cancellationToken);
 
     /// <summary>
     /// Prints the current deployed manifest and the manifest the given request would produce,
