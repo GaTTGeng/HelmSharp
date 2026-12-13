@@ -1,0 +1,39 @@
+# 产品代码测试覆盖率
+
+[English](../coverage.md)
+
+## 复现测量
+
+使用解决方案支持的 SDK、可从 `PATH` 调用的 Helm **v4.2.2** 及 Python 3.10 或更高版本。在全新检出的仓库根目录运行以下命令。还原依赖后，脚本使用项目已有的 Coverlet 收集器，无需全局工具或集群。
+
+```sh
+dotnet restore HelmSharp.sln
+python3 -B scripts/collect_coverage.py
+```
+
+不要同时运行占用同一工作目录或端口的其他测试。命令以 Release 配置构建并测试一次 `HelmSharp.Tests`，仅测 `net10.0`，使同一份代码不会因三个目标框架而重复计数。MSBuild、VSTest 和 xUnit 均串行执行。计入 Helm CLI 对照测试，不运行需显式启用的 Kind 类别。本次测量不能取代常规跨框架测试、API 索引测试或 [Kind 生命周期测试](./testing-kind-lifecycle.md)。
+
+命令成功后，查看 `artifacts/coverage/summary.md`，或用 Cobertura 阅读器打开 `artifacts/coverage/coverage.cobertura.xml`。源码路径相对于仓库根目录。按类检查 `hits="0"` 的行和未完全覆盖的 `condition-coverage`，即可定位遗漏的路径。报告仅含这两个文件，不要附带测试输出目录或日志。命令失败时不要沿用之前的结果。可用 `python3 -B scripts/test_collect_coverage.py` 运行小型样例，验证报告逻辑。
+
+## 实测基线
+
+测量版本为 [8b35aeb](https://github.com/GaTTGeng/HelmSharp/commit/8b35aebfa7056b59e87ce27e6c94c3772e22c533)，环境为 Linux x64、.NET SDK 10.0.405、运行时 10.0.16、Coverlet 收集器 10.1.1。串行执行通过 2196 项测试。以下为实测数据，并非门槛。CI 上传报告与强制检查另行处理。
+
+| 产品程序集 | 行覆盖 | 分支覆盖 |
+| --- | ---: | ---: |
+| **全部产品** | 15031/17470 (86.03%) | 9914/12999 (76.26%) |
+| HelmSharp.Action | 5180/5851 (88.53%) | 2511/3246 (77.35%) |
+| HelmSharp.Chart | 1085/1224 (88.64%) | 667/808 (82.54%) |
+| **HelmSharp.Engine** | 2908/3243 (89.67%) | 2735/3505 (78.03%) |
+| **HelmSharp.Kube** | 2052/2684 (76.45%) | 2072/2855 (72.57%) |
+| HelmSharp.PostRenderer | 0/0 (n/a) | 0/0 (n/a) |
+| HelmSharp.Registry | 1914/2355 (81.27%) | 1130/1483 (76.19%) |
+| **HelmSharp.Release** | 524/544 (96.32%) | 143/221 (64.70%) |
+| HelmSharp.Repo | 1368/1569 (87.18%) | 656/881 (74.46%) |
+| HelmSharp.Storage | 0/0 (n/a) | 0/0 (n/a) |
+
+重复运行时，缓存命中情况可能不同。对 `59546da` 的两次串行测量中，只有 `HelmSharp.Repo` 解压缓存命中路径的覆盖结果不同，相差一行和一个分支结果。遇到微小变化，应先核对计数并复测，再判断有无回归。
+
+统计范围为 `src/` 下的运行时项目。测试程序集、API 索引工具、外部依赖以及生成文件（`obj/`、`*.g.cs`、`*.g.i.cs`）不属于产品代码。统计保留了异步方法与自动属性。`HelmSharp.PostRenderer` 和 `HelmSharp.Storage` 仅包含接口，没有可执行行，故显示 `n/a`，不视为已完全覆盖。
+
+各项均显示已覆盖数与有效总数。首行先加总计数再计算比例，不取各项目百分比的平均值。直接加总 XML 的行节点会漏掉未匹配序列点的分支。脚本从同一次运行的 Coverlet 临时 JSON 中统计方法行和可达分支，与 Cobertura 根节点的四个总数核对，并按收集器规则截断百分比至小数点后两位。随后删除临时 JSON。缺少报告、报告重复、程序集异常或计数不一致时，命令会失败。
