@@ -1777,11 +1777,11 @@ Creates a manager with an explicit source policy for every installation.
 public Task<string> InstallAsync(string name, string source, CancellationToken ct = default)
 ```
 
-Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L63`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L63)
+Source: [`src/HelmSharp.Action/HelmPluginManager.cs#L64`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmPluginManager.cs#L64)
 
 Installs a trusted plugin from a permitted directory or URL. Remote downloads require HTTPS by default. The source policy is checked before each request, including up to five redirects. Never include credentials in a plugin URL.
 
-**Remarks:** Optional integrity checks apply to the final response bytes before creating the plugin directory. Verified scripts are stored byte for byte. An approved digest does not establish publisher identity. Running a plugin executes code as the calling user.
+**Remarks:** Optional integrity checks apply to the final response bytes before creating the plugin directory. ZIP (.zip) and gzip-compressed tar (.tgz, .tar.gz) downloads must match the source extension. Only ordinary files and directories are extracted, without restoring permissions or running scripts. Verified scripts are stored byte for byte. A digest does not establish publisher identity.
 
 **Parameters:**
 

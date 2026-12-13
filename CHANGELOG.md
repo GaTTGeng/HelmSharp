@@ -29,6 +29,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ### Fixed
 
+- Extract remote plugin `.zip` files as ZIP and `.tgz` / `.tar.gz` files as gzip-compressed tar. Use the actual archive extension: mismatches no longer fall back to scripts. [Extraction limits and entry rules](docs/packages/action.md#trusted-plugin-sources-unreleased) apply before writing files (#329).
 - Preserve leading and trailing whitespace from named templates and apply trim markers to source text, matching Helm CLI v4.2.2. Charts that relied on implicit trimming can use `include "name" . | trim` (#358).
 - Preserve percent-encoded non-UTF-8 bytes through `urlParse`, field quoting and `urlJoin`. Bare fields still render as text with `%HH` escapes for invalid bytes (#390).
 
