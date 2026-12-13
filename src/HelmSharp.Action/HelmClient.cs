@@ -34,10 +34,6 @@ public class HelmClient : IHelmClient,
     IHelmMetadataClient,
     IHelmHubSearch
 {
-    private static readonly HttpClient SharedHttpClient = new();
-    private static readonly string ProductVersion =
-        typeof(HelmClient).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
-
     private readonly OperationContextFactory _contexts;
     private readonly ReleaseSessionFactory _sessions;
     private readonly ChartResolver _charts;
@@ -48,6 +44,7 @@ public class HelmClient : IHelmClient,
     private readonly ChartDistributionOperation _distribution;
     private readonly DependencyOperation _dependencies;
     private readonly RepositoryOperation _repositories;
+    private readonly RegistryOperation _registry;
 
     /// <summary>
     /// Creates a client using default Kubernetes and chart-repository factories.
@@ -85,11 +82,12 @@ public class HelmClient : IHelmClient,
         _dependencies = new DependencyOperation(_contexts, _charts, createChartRepository);
         _distribution = new ChartDistributionOperation(_contexts, createChartRepository, _dependencies.UpdateAsync);
         _repositories = new RepositoryOperation(_contexts, () => createChartRepository(null));
+        _registry = new RegistryOperation(_contexts);
     }
 
     /// <summary>Reports the HelmSharp product version (no cluster access).</summary>
     public Task<CommandResult> VersionAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(Ok($"HelmSharp {ProductVersion}"));
+        => EnvironmentOperation.VersionAsync(cancellationToken);
 
     /// <summary>
     /// Lists stored release records, like <c>helm list</c>. Only exact
@@ -2090,54 +2088,22 @@ public class HelmClient : IHelmClient,
     /// <see cref="IRegistryCredentialStore"/> (defaulting to <see cref="SecureRegistryCredentialStore"/>) and
     /// atomically updates secret-free registry metadata without writing plaintext passwords or base64 auth.
     /// </summary>
-    public async Task<CommandResult> RegistryLoginAsync(
+    public Task<CommandResult> RegistryLoginAsync(
         string host,
         string username,
         string password,
         CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var options = await _contexts.GetOptionsAsync(cancellationToken).ConfigureAwait(false);
-        string configPath;
-        try
-        {
-            configPath = RegistryCredentialConfigStore.ResolveConfigPath(options.RegistryConfigPath);
-        }
-        catch (Exception ex) when (ex is ArgumentException or RegistryCredentialStoreException)
-        {
-            return Fail(ex.Message);
-        }
-
-        var store = options.RegistryCredentialStore ?? new SecureRegistryCredentialStore();
-        var coordinator = new RegistryCredentialConfigStore(store, configPath);
-        return await coordinator.LoginAsync(host, username, password, cancellationToken).ConfigureAwait(false);
-    }
+        => _registry.LoginAsync(host, username, password, cancellationToken);
 
     /// <summary>
     /// Removes stored registry credentials for a normalized host (like <c>helm registry logout</c>) from both
     /// the configured <see cref="IRegistryCredentialStore"/> and the registry metadata file while preserving
     /// unrelated registries and metadata. Succeeds even when no credentials are stored.
     /// </summary>
-    public async Task<CommandResult> RegistryLogoutAsync(
+    public Task<CommandResult> RegistryLogoutAsync(
         string host,
         CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var options = await _contexts.GetOptionsAsync(cancellationToken).ConfigureAwait(false);
-        string configPath;
-        try
-        {
-            configPath = RegistryCredentialConfigStore.ResolveConfigPath(options.RegistryConfigPath);
-        }
-        catch (Exception ex) when (ex is ArgumentException or RegistryCredentialStoreException)
-        {
-            return Fail(ex.Message);
-        }
-
-        var store = options.RegistryCredentialStore ?? new SecureRegistryCredentialStore();
-        var coordinator = new RegistryCredentialConfigStore(store, configPath);
-        return await coordinator.LogoutAsync(host, cancellationToken).ConfigureAwait(false);
-    }
+        => _registry.LogoutAsync(host, cancellationToken);
 
     /// <summary>
     /// Returns the chart's README.md (searched in templates first, then the chart root).
@@ -2190,24 +2156,10 @@ public class HelmClient : IHelmClient,
     /// Searches Artifact Hub for charts (like <c>helm search hub</c>), returning up to 20
     /// matching packages as raw JSON.
     /// </summary>
-    public async Task<CommandResult> SearchHubAsync(
+    public Task<CommandResult> SearchHubAsync(
         string keyword,
         CancellationToken cancellationToken = default)
-    {
-        var http = SharedHttpClient;
-        var url = $"https://artifacthub.io/api/v1/packages/search?kind=0&offset=0&limit=20&ts_query={Uri.EscapeDataString(keyword)}";
-        try
-        {
-            var response = await http.GetAsync(url, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var json = await response.Content.ReadAsStringAsync(cancellationToken);
-            return Ok(json);
-        }
-        catch (Exception ex)
-        {
-            return Fail($"Failed to search hub: {ex.Message}");
-        }
-    }
+        => HubSearchOperation.Shared.SearchAsync(keyword, cancellationToken);
 
     /// <summary>
     /// Prints Chart.yaml metadata, values.yaml, all templates, CRDs, and rendered NOTES.txt
@@ -2223,16 +2175,7 @@ public class HelmClient : IHelmClient,
     /// Values come from the process environment with Helm-compatible defaults.
     /// </summary>
     public Task<CommandResult> EnvAsync(CancellationToken cancellationToken = default)
-    {
-        var output = new StringBuilder();
-        output.AppendLine("HELM_DRIVER=secret");
-        output.AppendLine($"HELM_NAMESPACE={Environment.GetEnvironmentVariable("HELM_NAMESPACE") ?? "default"}");
-        output.AppendLine($"HELM_KUBECONFIG={Environment.GetEnvironmentVariable("HELM_KUBECONFIG") ?? "~/.kube/config"}");
-        output.AppendLine($"HELM_CONFIG_HOME={Environment.GetEnvironmentVariable("HELM_CONFIG_HOME") ?? "~/.config/helm"}");
-        output.AppendLine($"HELM_CACHE_HOME={Environment.GetEnvironmentVariable("HELM_CACHE_HOME") ?? "~/.cache/helm"}");
-        output.AppendLine($"HELM_DATA_HOME={Environment.GetEnvironmentVariable("HELM_DATA_HOME") ?? "~/.local/share/helm"}");
-        return Task.FromResult(Ok(output.ToString()));
-    }
+        => EnvironmentOperation.Process.EnvAsync(cancellationToken);
 
     /// <summary>Rebuilds dependency archives from Chart.lock (like <c>helm dependency build</c>).</summary>
     public Task<CommandResult> DependencyBuildAsync(
