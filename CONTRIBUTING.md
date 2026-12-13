@@ -16,6 +16,8 @@ dotnet build HelmSharp.sln --configuration Release --no-restore
 dotnet test HelmSharp.sln --configuration Release --no-build --no-restore
 ```
 
+For the serialized coverage command, report format and current baseline, see [Product test coverage](docs/coverage.md) · [产品代码测试覆盖率](docs/zh/coverage.md).
+
 ## Pull Request Guidelines
 
 - Keep changes focused. Prefer small pull requests that solve one problem well.
