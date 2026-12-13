@@ -1239,14 +1239,14 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "mul" => FoldMathArgs(tokens, context, pipelineValue, "*"),
             "div" => FoldMathArgs(tokens, context, pipelineValue, "/"),
             "mod" => FoldMathArgs(tokens, context, pipelineValue, "%"),
-            "max" => MathFunctions.MathMax(ResolveDoubleList(tokens, context, pipelineValue)),
-            "min" => MathFunctions.MathMin(ResolveDoubleList(tokens, context, pipelineValue)),
+            "max" => MathFunctions.MathMax(ResolveIntegerMathList(tokens, context, pipelineValue)),
+            "min" => MathFunctions.MathMin(ResolveIntegerMathList(tokens, context, pipelineValue)),
             "ceil" => MathFunctions.Ceil(ResolveDoubleArg(tokens, context, pipelineValue, 1)),
             "floor" => MathFunctions.Floor(ResolveDoubleArg(tokens, context, pipelineValue, 1)),
             "round" => MathFunctions.Round(ResolveDoubleArg(tokens, context, pipelineValue, 1),
                 tokens.Count > 2 ? (int)TypeConverters.ToLong(EvaluateToken(tokens.ElementAtOrDefault(2), context)) : 0),
-            "int64" => TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
-            "int" => (int)TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "int64" => SprigInteger.ToInt64(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "int" => SprigInteger.ToInt(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "float64" => TypeConverters.ToDouble(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
 
             // Date/time functions
@@ -1635,8 +1635,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "typeOf" => TypeFunctions.TypeOf(value),
             "kindOf" => TypeFunctions.KindOf(value),
             "toString" => TypeConverters.ToTemplateString(value),
-            "int64" => TypeConverters.ToLong(value),
-            "int" => (int)TypeConverters.ToLong(value),
+            "int64" => SprigInteger.ToInt64(value),
+            "int" => SprigInteger.ToInt(value),
             "float64" => TypeConverters.ToDouble(value),
             "title" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(TypeConverters.ToTemplateString(value)),
             "untitle" => TypeConverters.ToTemplateString(value).ToLowerInvariant(),
@@ -2513,18 +2513,14 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (count != 1)
             throw new ArgumentException($"wrong number of args for add1: want 1 got {count}");
         var value = hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
-        // Sprig's integer conversion rejects fractional strings rather than truncating them.
-        var number = value is string s && !long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _)
-            ? 0L
-            : TypeConverters.ToLong(value);
-        return unchecked(number + 1);
+        return unchecked(SprigInteger.ToInt64(value) + 1);
     }
 
     /// <summary>
     /// Left-folds arguments through a binary operator for Sprig's
     /// <c>add</c>/<c>sub</c>/<c>mul</c>/<c>div</c>/<c>mod</c>. When invoked through a
-    /// pipeline the piped value is the first operand (leftmost), matching Go's
-    /// template pipeline semantics where the piped value is prepended as an argument.
+    /// pipeline this fold still treats the piped value as the first operand,
+    /// unlike Go templates, which append it after the explicit arguments.
     /// </summary>
     private object FoldMathArgs(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, string op)
     {
@@ -2532,19 +2528,19 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (pipelineValue != null) args.Insert(0, pipelineValue);
         if (args.Count == 0) return 0L;
 
-        var result = TypeConverters.ToDouble(args[0]);
+        var result = SprigInteger.ToArithmeticOperand(args[0]);
         for (var i = 1; i < args.Count; i++)
-            result = (double)MathFunctions.MathOp(result, TypeConverters.ToDouble(args[i]), op);
+            result = (double)MathFunctions.MathOp(result, SprigInteger.ToArithmeticOperand(args[i]), op);
 
         // Exact equality with the floor detects integral results without rounding.
         // ReSharper disable once CompareOfFloatsByEqualityOperator
         return result == Math.Floor(result) ? (long)result : result;
     }
 
-    private List<double> ResolveDoubleList(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue)
+    private List<double> ResolveIntegerMathList(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue)
     {
-        var args = tokens.Skip(1).Select(t => TypeConverters.ToDouble(EvaluateToken(t, context))).ToList();
-        if (pipelineValue != null) args.Insert(0, TypeConverters.ToDouble(pipelineValue));
+        var args = tokens.Skip(1).Select(t => SprigInteger.ToArithmeticOperand(EvaluateToken(t, context))).ToList();
+        if (pipelineValue != null) args.Insert(0, SprigInteger.ToArithmeticOperand(pipelineValue));
         return args;
     }
 
