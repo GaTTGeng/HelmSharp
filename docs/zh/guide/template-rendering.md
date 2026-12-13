@@ -22,7 +22,25 @@ var manifests = renderer.Render();
 var notes = renderer.RenderNotes();
 ```
 
-`kubeVersion` 决定模板中 `.Capabilities.KubeVersion` 的值；`apiVersions` 会将目标集群存在的 API（包括 CRD）加入 `.Capabilities.APIVersions`。需要让模板看到 `.Release.IsUpgrade` 而非 `.Release.IsInstall` 时，设置 `isUpgrade`。
+## 离线能力判定
+
+**决策：** 现有调用继续使用 HelmSharp 的离线目标版本规则。这是 HelmSharp 的扩展，与客户端 `helm template` 并不完全相同。渲染时不查询集群。可单独设置 `isUpgrade`，让模板看到 `.Release.IsUpgrade` 而非 `.Release.IsInstall`。
+
+`CapabilitiesContractTests` 使用 `capabilities` 测试 Chart 检查 `.Capabilities.KubeVersion` 的 Version、Major、Minor 字段和 `.Capabilities.APIVersions.Has` 的结果。即使显示相同的 Kubernetes 版本，API 集合也可能不同：
+
+| 输入 | HelmSharp 版本字段 | HelmSharp 有 `batch/v1beta1` | Helm CLI v4.2.2 版本字段 | Helm 有 `batch/v1beta1` |
+| --- | --- | --- | --- | --- |
+| 未指定版本 | `v1.29.0`、`1`、`29` | 是 | `v1.36.0`、`1`、`36` | 是 |
+| 指定 `1.29.0` | `v1.29.0`、`1`、`29` | 否 | `v1.29.0`、`1`、`29` | 是 |
+| 指定 `1.25.0` | `v1.25.0`、`1`、`25` | 否 | `v1.25.0`、`1`、`25` | 是 |
+
+- **未指定目标版本：** 当 `kubeVersion` 为 null、空字符串或纯空白时，为保持向后兼容，HelmSharp 保留完整静态目录。Helm 的[默认能力](https://github.com/helm/helm/blob/v4.2.2/pkg/chart/common/capabilities.go#L130-L180)则来自构建 CLI 所用的 client-go 版本和已注册的 API 组。
+- **指定目标版本：** 如果目录标注的移除次版本不大于目标 Kubernetes 次版本，HelmSharp 会过滤该条目。此规则不判断 API 引入时间、禁用状态或集群已安装的 CRD。Helm 的[客户端版本覆盖](https://github.com/helm/helm/blob/v4.2.2/pkg/action/install.go#L328-L336)只改变报告的版本，不按版本过滤 API。
+- **自定义 API：** `apiVersions` 在过滤后追加区分大小写的完整字符串。它能补回被过滤的条目，但不能替换默认集合。添加 `example.test/v1` 不代表存在 `example.test/v1/Widget`。HelmSharp 仅保留每个字符串的首次出现；Helm 遍历时则保留重复的 `--api-versions` 参数。
+
+精确模拟 CLI 或使用[集群发现](https://github.com/helm/helm/blob/v4.2.2/pkg/action/action.go#L532-L565)都需要新增显式启用的选项，不能改变现有默认行为。当前不提供这两种模式。若未来支持集群发现，应使用集群快照，不应静默混入静态默认值。
+
+**目录维护：** 更新 `HelmTemplateRenderer.ApiVersionCatalog` 时，按 [Kubernetes 弃用指南](https://kubernetes.io/docs/reference/using-api/deprecation-guide/)核对移除次版本。测试移除前后、未过滤的默认集合及显式追加条目。调整 Helm CLI 基线时，用锁定版本重新验证测试 Chart。现有 Chart 输出如有变化，按[版本与兼容性策略](../../versioning.md)记录。
 
 ## 渲染器提供给模板的对象
 

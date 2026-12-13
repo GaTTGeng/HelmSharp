@@ -86,6 +86,27 @@ internal static class HelmCliRunner
         return RunAsync(arguments, CommandTimeout, cancellationToken);
     }
 
+    // Unlike golden templates, a capabilities probe must be able to omit --kube-version.
+    public static Task<HelmCliResult> TemplateCapabilitiesAsync(
+        string chartPath,
+        string? kubeVersion,
+        IEnumerable<string> apiVersions,
+        CancellationToken cancellationToken)
+    {
+        var arguments = new List<string> { "template", "probe", NormalizeHelmPath(chartPath) };
+        if (kubeVersion is not null)
+        {
+            arguments.Add("--kube-version");
+            arguments.Add(kubeVersion);
+        }
+        foreach (var version in apiVersions)
+        {
+            arguments.Add("--api-versions");
+            arguments.Add(version);
+        }
+        return RunAsync(arguments, CommandTimeout, cancellationToken);
+    }
+
     public static Task<HelmCliResult> PackageAsync(
         string chartPath,
         string destination,

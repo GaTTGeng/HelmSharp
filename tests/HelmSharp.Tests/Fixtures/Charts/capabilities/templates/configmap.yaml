@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: capabilities
+data:
+  version: "{{ .Capabilities.KubeVersion.Version }}|{{ .Capabilities.KubeVersion.Major }}|{{ .Capabilities.KubeVersion.Minor }}"
+  core: {{ .Capabilities.APIVersions.Has "v1" | quote }}
+  apps: {{ .Capabilities.APIVersions.Has "apps/v1" | quote }}
+  batchBeta: {{ .Capabilities.APIVersions.Has "batch/v1beta1" | quote }}
+  custom: {{ .Capabilities.APIVersions.Has "example.test/v1" | quote }}
+  kind: {{ .Capabilities.APIVersions.Has "example.test/v1/Widget" | quote }}
+  customEntries: "{{ range .Capabilities.APIVersions }}{{ if eq . "example.test/v1" }}x{{ end }}{{ end }}"
