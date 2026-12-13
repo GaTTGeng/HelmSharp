@@ -92,6 +92,12 @@ Update stages resolved archives before installing them and writing `Chart.lock`.
 
 `DependencyOperationTests` covers cancellation, missing dependencies, invalid locks, optional digest verification, aliases and packaging with an update. The dependency cases in `PackagingRepositoryGoldenTests` and `DependencyListStatusTests` compare local fixtures with the Helm CLI.
 
+### Repository management and search in [#283](https://github.com/GaTTGeng/HelmSharp/issues/283)
+
+`RepositoryOperation` borrows the options factory and a delegate that opens a repository with the default settings. Add, remove, list, search and update each dispose their own repository, including on failure or cancellation. Search without a URL reads named caches. An explicit URL fetches that index instead. Update reports individual refresh failures and totals without failing the whole command.
+
+All three index overloads use the same local request handler. It copies the request, taking archive limits from the current options only when the request omits them. It never opens a repository. `RepositoryOperationTests` checks these boundaries with temporary files and in-memory responses. Artifact Hub search remains separate.
+
 ## Observable behavior and regression evidence
 
 The names below identify tests or test classes in `tests/HelmSharp.Tests` unless otherwise noted. They are representative checks, not a claim that every failure boundary is covered.
