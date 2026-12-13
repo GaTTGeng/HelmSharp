@@ -526,38 +526,35 @@ public sealed class OciRegistryTransportTests
     [Fact]
     public async Task SendAsync_HonorsCallerCancellationAndRequestTimeout()
     {
-        var handlerInvoked = false;
-        var handler = new FakeHttpMessageHandler(async (_, ct) =>
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new FakeHttpMessageHandler(async (_, ct) =>
         {
-            handlerInvoked = true;
-            await Task.Delay(TimeSpan.FromSeconds(10), ct);
+            var pending = Task.Delay(TimeSpan.FromSeconds(10), ct);
+            started.TrySetResult();
+            await pending;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        using var transport = new OciRegistryTransport(
-            handler,
-            new RegistryCredentialResolver(null, _ => null),
+        var resolver = new RegistryCredentialResolver(null, _ => null);
+        using var transport = new OciRegistryTransport(handler, resolver);
+        var request = new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/");
+
+        // A pre-canceled token must fail before entering the handler.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => transport.SendAsync(request, new CancellationToken(canceled: true)));
+        Assert.False(started.Task.IsCompleted);
+
+        // Cancel only once the handler is waiting. Do not race two short timers on a busy runner.
+        using var caller = new CancellationTokenSource();
+        var inFlight = transport.SendAsync(request, caller.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        caller.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => inFlight);
+
+        // Exercise the short request timeout independently, without caller cancellation.
+        using var timed = new OciRegistryTransport(handler, resolver,
             new OciRegistryTransportOptions { RequestTimeout = TimeSpan.FromMilliseconds(50) });
-
-        // 1. Pre-canceled token fails before invoking handler.
-        using (var preCanceled = new CancellationTokenSource())
-        {
-            preCanceled.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => transport.SendAsync(new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/"), preCanceled.Token));
-            Assert.False(handlerInvoked);
-        }
-
-        // 2. Caller cancellation during in-flight request propagates OperationCanceledException.
-        using (var callerCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(10)))
-        {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(
-                () => transport.SendAsync(new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/"), callerCts.Token));
-        }
-
-        // 3. Per-request timeout expires without caller cancellation -> TimeoutException.
-        await Assert.ThrowsAsync<TimeoutException>(
-            () => transport.SendAsync(new OciRegistryRequest(HttpMethod.Get, "registry.example", "/v2/")));
+        await Assert.ThrowsAsync<TimeoutException>(() => timed.SendAsync(request));
     }
 
     [Fact]
