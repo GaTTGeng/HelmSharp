@@ -16,12 +16,22 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
         new(() => HelmCliRunner.GetVersionShortAsync(CancellationToken.None));
 
     // Keep test identities serializable and never put generated values into a test name.
-    public static IEnumerable<object[]> NamedCases =>
-        FunctionParityManifest.Cases.Select(c => new object[] { c.Function, c.Scenario });
+    public static IEnumerable<object[]> NamedCases => Cases(differences: false);
+    public static IEnumerable<object[]> KnownDifferences => Cases(differences: true);
+
+    private static IEnumerable<object[]> Cases(bool differences) =>
+        FunctionParityManifest.Cases.Where(c => (c.Difference is not null) == differences)
+            .Select(c => new object[] { c.Function, c.Scenario });
 
     [HelmCliTheory]
     [MemberData(nameof(NamedCases))]
-    public async Task Render_MatchesHelm(string function, string scenario)
+    public Task Render_MatchesHelm(string function, string scenario) => CompareAsync(function, scenario);
+
+    [HelmCliTheory]
+    [MemberData(nameof(KnownDifferences))]
+    public Task Render_CharacterizesKnownDifference(string function, string scenario) => CompareAsync(function, scenario);
+
+    private async Task CompareAsync(string function, string scenario)
     {
         var test = FunctionParityManifest.Cases.Single(c => c.Function == function && c.Scenario == scenario);
         var version = await Version.Value;
@@ -40,9 +50,12 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
                 "apiVersion: v2\nname: function-probe\nversion: 1.0.0\n");
             // Encode the value before YAML parsing so string whitespace and embedded
             // newlines survive intact. Do not compare Helm's document/source headers.
+            var setup = test.Setup is null ? "" : "{{ " + test.Setup + " }}";
+            if (test.Observe is not null)
+                setup += "{{ $result := " + test.Invocation + " }}";
             await File.WriteAllTextAsync(Path.Combine(path, "templates", "probe.yaml"),
                 "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: probe\ndata:\n" +
-                ResultPrefix + "{{ " + test.Invocation + " | toJson }}\n");
+                ResultPrefix + setup + "{{ " + (test.Observe ?? test.Invocation) + " | toJson }}\n");
 
             // Even on a workstation with a live context, these are client-only probes.
             var kubeConfig = Path.Combine(directory.FullName, "empty-kubeconfig");
@@ -66,7 +79,15 @@ public sealed class TemplateFunctionParityTests(ITestOutputHelper output)
             Assert.Equal(0, oracle.ExitCode);
             var expected = ReadResult(oracle.Stdout);
             var actual = ReadResult(renderer.Render());
-            if (test.ValidShape is { } valid)
+            if (test.Difference is { } difference)
+            {
+                Assert.False(JsonNode.DeepEquals(expected, actual), "Results now agree; promote this to a parity case.");
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(difference.HelmJson), expected),
+                    "Helm no longer matches the recorded result.");
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(difference.ManagedJson), actual),
+                    "Managed output no longer matches the recorded result.");
+            }
+            else if (test.ValidShape is { } valid)
             {
                 Assert.True(valid(expected), "Helm CLI result did not match the required shape.");
                 Assert.True(valid(actual), "Managed result did not match the required shape.");

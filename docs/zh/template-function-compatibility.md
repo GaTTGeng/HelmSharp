@@ -23,6 +23,16 @@ Helm 以 `sprig.TxtFuncMap()` 为起点，删除 `env` 和 `expandenv`，再加�
 
 运行 `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`。即使没有安装 Helm，归属检查也会核对中英文矩阵。安装 Helm 后，首批用例对照 `substr` 的直接调用、管道调用与非法范围错误，并分别校验两个渲染器生成的 `uuidv4` 的版本及变体。测试输出记录实际 CLI 版本和 CI 固定版本。这些用例不代表整个函数组都已验证。
 
+### 集合、默认值、反射与合并
+
+`CollectionFunctionCases` 使用 Helm CLI v4.2.2 对照 51 个已支持的函数。74 个用例中，64 个用例的观测值或失败行为一致，覆盖 nil 和空值、深拷贝后的嵌套写入、`set` 和 `unset` 的原地修改，以及三种列表类型错误。映射的遍历顺序不固定，因此 Chart 先将 `keys` 和 `values` 的结果排序再比较。
+
+其余 10 个用例**记录差异，不计为行为一致**。测试分别断言两个渲染器的结果，差异变化或消失时都会报错：
+
+- `empty "false"` 在 Helm 中为 false，在此为 true。`get` 查不到键时，Helm 返回空字符串，此处返回 null。对于字符串，`typeOf` 分别返回 `string` 和 `System.String`。
+- `prepend` 和 `mustPrepend` 对列表与元素的参数顺序理解不同。管道传入 `concat` 的列表在 Helm 中排在最后，此处排在最前。
+- 在 Helm 中，`merge`、`mustMerge`、`mergeOverwrite` 和 `mustMergeOverwrite` 都会将新增的顶层键写入目标映射。此处只有返回值包含新增的顶层键，但共享的嵌套映射仍可能改变。非空叶子值冲突时，Helm 的两个非覆盖版本保留目标值，此处使用来源值。
+
 ## Sprig v3.3.0 清单
 
 ### 已支持（146）

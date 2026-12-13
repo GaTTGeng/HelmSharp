@@ -4,6 +4,9 @@ namespace HelmSharp.Tests;
 
 internal sealed record FunctionError(string Helm, string? Managed = null, Type? ManagedType = null);
 
+// Captures a known discrepancy, not an alternate passing result for a parity assertion.
+internal sealed record FunctionDifference(string HelmJson, string ManagedJson);
+
 internal sealed record FunctionCase(
     string Function,
     string Scenario,
@@ -12,7 +15,11 @@ internal sealed record FunctionCase(
     FunctionError? Error = null,
     Func<JsonNode?, bool>? ValidShape = null,
     string? Helpers = null,
-    string? PipelineOutput = null)
+    string? PipelineOutput = null,
+    // Bind a fixture before dispatch. Observe can then inspect $result and the original binding.
+    string? Setup = null,
+    string? Observe = null,
+    FunctionDifference? Difference = null)
 {
     // Generate the call from the owner name, not from a second free-form function label.
     public string Invocation =>
@@ -59,15 +66,7 @@ internal static class FunctionParityManifest
         ]),
 
         // Collections, defaults, logic, reflection and merge
-        new(360,
-        [
-            "append", "coalesce", "compact", "concat", "deepCopy", "deepEqual", "default", "dict", "dig",
-            "empty", "fail", "first", "get", "has", "hasKey", "initial", "keys", "kindIs", "kindOf", "last",
-            "list", "merge", "mergeOverwrite", "mustAppend", "mustCompact", "mustDeepCopy", "mustHas",
-            "mustMerge", "mustMergeOverwrite", "mustPrepend", "mustReverse", "mustUniq", "mustWithout",
-            "omit", "pick", "pluck", "prepend", "rest", "reverse", "set", "slice", "sortAlpha", "ternary",
-            "tuple", "typeIs", "typeIsLike", "typeOf", "uniq", "unset", "values", "without",
-        ], []),
+        new(360, [], CollectionFunctionCases.All),
 
         // Arithmetic, conversions, semver and Go text/template built-ins
         new(361,

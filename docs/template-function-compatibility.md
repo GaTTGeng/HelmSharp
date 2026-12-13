@@ -23,6 +23,16 @@ Helm begins with `sprig.TxtFuncMap()`, deletes `env` and `expandenv`, then adds 
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
+### Collections, defaults, reflection and merge
+
+`CollectionFunctionCases` exercises 51 supported names against Helm CLI v4.2.2. Of 74 probes, 64 match on the observed value or failure, including nil and empty inputs, nested writes after copying, in-place `set`/`unset`, and three list type errors. The chart sorts `keys` and `values` before comparison because map order is unspecified.
+
+The other 10 probes **record differences, not parity**. They assert each renderer's result separately and fail if the difference changes or disappears:
+
+- `empty "false"` is false in Helm but true here. A missing `get` returns an empty string in Helm and null here. For a string, `typeOf` reports `string` versus `System.String`.
+- `prepend` and `mustPrepend` interpret list and item positions differently. A list piped to `concat` goes last in Helm but first here.
+- `merge`, `mustMerge`, `mergeOverwrite` and `mustMergeOverwrite` add a new top-level key to the destination in Helm. Here only the returned map receives that key, while a shared nested map can still change. For conflicting nonempty leaves, Helm's non-overwrite pair keeps the destination value; the renderer takes the source value.
+
 ## Sprig v3.3.0
 
 ### Supported (146)
