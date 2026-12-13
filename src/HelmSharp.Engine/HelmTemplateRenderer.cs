@@ -1229,18 +1229,20 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
 
             // Date/time functions
             "now" => DateTimeOffset.UtcNow,
+            "toDate" or "mustToDate" or "htmlDate" or "htmlDateInZone" or "ago" =>
+                EvaluateDate(tokens, context, pipelineValue, hasPipelineValue),
             "date" => DateTimeFunctions.Format(
                 TypeConverters.ToTemplateString(EvaluateToken(tokens.ElementAtOrDefault(1), context)),
                 pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(2), context)),
             "dateInZone" => DateTimeFunctions.FormatInZone(
                 TypeConverters.ToTemplateString(EvaluateToken(tokens.ElementAtOrDefault(1), context)),
-                TypeConverters.ToTemplateString(EvaluateToken(tokens.ElementAtOrDefault(2), context)),
+                EvaluateToken(tokens.ElementAtOrDefault(2), context),
                 pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(3), context)),
             "duration" => DateTimeFunctions.Duration(
                 TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "durationRound" => DateTimeFunctions.DurationRound(
                 TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
-            "unixEpoch" => TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "unixEpoch" => DateTimeFunctions.UnixEpoch(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
 
             // Crypto / random functions
             "sha256sum" => StringHelpers.Sha256Sum(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
@@ -1276,7 +1278,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                 TypeConverters.ToTemplateString(EvaluateToken(tokens.ElementAtOrDefault(1), context))),
 
             // Type / reflection
-            "typeOf" => (pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))?.GetType().FullName ?? "nil",
+            "typeOf" => TypeFunctions.TypeOf(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "typeIs" => TypeFunctions.TypeIs(tokens, context, pipelineValue),
             "typeIsLike" => TypeFunctions.TypeIsLike(tokens, context, pipelineValue),
             "kindOf" => TypeFunctions.KindOf(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
@@ -1392,6 +1394,29 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                     : IsResolvableTokenExpression(expression)
                         ? EvaluateToken(expression, context)
                         : throw new UnsupportedTemplateFeatureException($"Helm template function '{head}' is not supported by the managed renderer.")
+        };
+    }
+
+    private object EvaluateDate(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
+    {
+        var function = tokens[0];
+        var expected = function is "ago" or "htmlDate" ? 1 : 2;
+        var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
+        if (count != expected)
+            throw new InvalidOperationException($"wrong number of args for {function}: want {expected} got {count}");
+
+        object? Argument(int index) => index == tokens.Count ? pipelineValue
+            : tokens[index] == "now" ? DateTimeOffset.UtcNow : EvaluateToken(tokens[index], context);
+        static string Text(object? value) => value as string
+            ?? throw new InvalidOperationException("wrong type for value; expected string");
+
+        var first = Argument(1);
+        return function switch
+        {
+            "htmlDate" => TemplateDate.HtmlDate(first, "Local"),
+            "htmlDateInZone" => TemplateDate.HtmlDate(first, Text(Argument(2))),
+            "ago" => TemplateDate.Ago(first, DateTimeOffset.UtcNow),
+            _ => GoDateLayout.Parse(Text(first), Text(Argument(2)), function == "mustToDate")
         };
     }
 
@@ -1551,7 +1576,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "uuidv4" => EncodingHelpers.UuidV4(),
             "toDecimal" => SerializationFunctions.ToDecimal(value),
             "toRawJson" => SerializationFunctions.ToRawJson(value),
-            "typeOf" => value?.GetType().FullName ?? "nil",
+            "typeOf" => TypeFunctions.TypeOf(value),
             "kindOf" => TypeFunctions.KindOf(value),
             "toString" => TypeConverters.ToTemplateString(value),
             "int64" => TypeConverters.ToLong(value),

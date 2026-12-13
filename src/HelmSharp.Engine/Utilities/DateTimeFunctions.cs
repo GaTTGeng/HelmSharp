@@ -10,6 +10,10 @@ namespace HelmSharp.Engine;
 /// </summary>
 internal static class DateTimeFunctions
 {
+    public static string UnixEpoch(object? value) => value is TemplateDate date
+        ? date.UnixSeconds.ToString(CultureInfo.InvariantCulture)
+        : TypeConverters.ToTemplateString(value);
+
     /// <summary>
     /// Sprig <c>date</c>: formats <paramref name="value"/> with a .NET format string.
     /// When the value is not a date (or is null), formats the current UTC time —
@@ -17,6 +21,8 @@ internal static class DateTimeFunctions
     /// </summary>
     public static string Format(string format, object? value)
     {
+        if (value is TemplateDate parsed)
+            return TemplateDate.InZone(parsed.UnixSeconds, parsed.Nanoseconds, "Local").Format(format);
         if (value is DateTimeOffset dto) return dto.ToString(format, CultureInfo.InvariantCulture);
         if (value is DateTime dt) return dt.ToString(format, CultureInfo.InvariantCulture);
         return DateTimeOffset.UtcNow.ToString(format, CultureInfo.InvariantCulture);
@@ -27,8 +33,16 @@ internal static class DateTimeFunctions
     /// the given IANA/Windows time zone first. Unknown zone IDs or conversion
     /// failures silently fall back to formatting the current UTC time.
     /// </summary>
-    public static string FormatInZone(string format, string timeZoneId, object? value)
+    public static string FormatInZone(string format, object? second, object? value)
     {
+        // Sprig puts the zone last. Preserve the existing order for older .NET date inputs.
+        if (second is TemplateDate parsed)
+        {
+            if (value is not string id) throw new InvalidOperationException("wrong type for value; expected string");
+            return TemplateDate.InZone(parsed.UnixSeconds, parsed.Nanoseconds, id).Format(format);
+        }
+        if (value is TemplateDate) throw new InvalidOperationException("wrong type for value; expected string");
+        var timeZoneId = TypeConverters.ToTemplateString(second);
         try
         {
             var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);

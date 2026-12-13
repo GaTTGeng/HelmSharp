@@ -22,6 +22,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add `HelmValuesOptions` and an additive `HelmValues.BuildAsync` overload with per-call snapshots, validated override paths and source-specific errors. Both existing overloads and their merge behavior remain supported (#304).
 - Add typed operation results, catalog-based diagnostics and structured evidence of cluster writes to `HelmSharp.Action`. Existing command methods and output are unchanged (#294).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
+- Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).
 
 ### Fixed
 
