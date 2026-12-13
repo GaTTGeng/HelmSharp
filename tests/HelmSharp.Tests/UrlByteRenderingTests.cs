@@ -49,6 +49,25 @@ public class UrlByteRenderingTests
         Assert.Equal("https://exa%FE.test/a%FF/%E2%82/%E4%B8%AD/%22%5C#f%80", root.GetProperty("joined").GetString());
     }
 
+    [Fact]
+    public void YamlKeepsScalarsInNestedMappingsAndSequences()
+    {
+        var rendered = Render("""
+            {{- $url := urlParse "https://exa%FE.test/a%FF/%E2%82/中/%22%5C#f%80" -}}
+            {{ dict "parts" $url "items" (list $url.path $url.fragment) | toYaml }}
+            """);
+
+        var root = HelmYaml.DeserializeDictionary(rendered);
+        var parts = Assert.IsType<Dictionary<string, object?>>(root["parts"]);
+        var items = Assert.IsType<List<object?>>(root["items"]);
+        const string expectedPath = "/a\uFFFD/\uFFFD\uFFFD/中/\"\\";
+        Assert.Equal(expectedPath, parts["path"]);
+        Assert.Equal("exa\uFFFD.test", parts["host"]);
+        Assert.Equal("f\uFFFD", parts["fragment"]);
+        Assert.Equal(expectedPath, items[0]);
+        Assert.Equal("f\uFFFD", items[1]);
+    }
+
     [Theory]
     [InlineData("https://example.test/%FF%xx")]
     [InlineData("https://example.test/#%80%2")]

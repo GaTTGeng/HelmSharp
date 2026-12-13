@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using YamlDotNet.Core;
+using YamlDotNet.Serialization;
 
 namespace HelmSharp.Engine;
 
@@ -12,9 +14,9 @@ namespace HelmSharp.Engine;
 /// or a reserved Unicode character that could collide with a valid input.
 /// </summary>
 [JsonConverter(typeof(UrlByteString.StringConverter))]
-internal sealed class UrlByteString(byte[] bytes)
+internal sealed class UrlByteString(byte[] bytes) : IYamlConvertible
 {
-    private enum Output { Bare, Quoted, Json }
+    private enum Output { Bare, Quoted, Serialized }
 
     internal ReadOnlySpan<byte> Bytes => bytes;
 
@@ -33,7 +35,7 @@ internal sealed class UrlByteString(byte[] bytes)
         {
             if (Rune.DecodeFromUtf8(remaining, out var rune, out var consumed) != OperationStatus.Done)
             {
-                if (mode == Output.Json) output.Append('\uFFFD');
+                if (mode == Output.Serialized) output.Append('\uFFFD');
                 else output.Append(quoted ? "\\x" : "%").Append(remaining[0].ToString(quoted ? "x2" : "X2"));
                 remaining = remaining[1..];
                 continue;
@@ -65,12 +67,18 @@ internal sealed class UrlByteString(byte[] bytes)
         return output.ToString();
     }
 
-    // Go's encoding/json replaces each bad byte with U+FFFD. Keep the JSON
-    // string shape even when the field is nested inside the parsed URL map.
+    // Helm's toYaml uses the same U+FFFD projection as JSON. Reuse the
+    // existing scalar emitter for quoting, even in nested maps and lists.
+    void IYamlConvertible.Write(IEmitter emitter, ObjectSerializer nestedObjectSerializer)
+        => nestedObjectSerializer(Format(Output.Serialized), typeof(string));
+
+    void IYamlConvertible.Read(IParser parser, Type expectedType, ObjectDeserializer nestedObjectDeserializer)
+        => throw new NotSupportedException("Only urlParse can produce an invalid UTF-8 field.");
+
     internal sealed class StringConverter : JsonConverter<UrlByteString>
     {
         public override void Write(Utf8JsonWriter writer, UrlByteString value, JsonSerializerOptions options)
-            => writer.WriteStringValue(value.Format(Output.Json));
+            => writer.WriteStringValue(value.Format(Output.Serialized));
 
         public override UrlByteString Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
             => throw new NotSupportedException("Only urlParse can produce an invalid UTF-8 field.");
