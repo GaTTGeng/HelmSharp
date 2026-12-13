@@ -30,7 +30,7 @@ M1 至 M5 均已完成。[2.0.0](https://github.com/GaTTGeng/HelmSharp/releases/
 | [M4：Kubernetes 提交和等待语义](https://github.com/GaTTGeng/HelmSharp/milestone/4) | 已在 2.0.0 完成 | 已验证的 [提交与清理契约](helm-compatibility.md#kubernetes-提交与清理契约) 与 [就绪、等待、超时与取消契约](helm-compatibility.md#kubernetes-就绪、等待、超时与取消契约)、[可编译 SDK 示例](examples/kubernetes-wait-and-cleanup.md)、API 测试与 [Kind 生命周期测试证据](testing-kind-lifecycle.md)。 |
 | [M5：OCI 注册表和来源证明](https://github.com/GaTTGeng/HelmSharp/milestone/5) | 已在 2.1.0 完成 | 2.0.0 支持使用 OpenPGP 签署和验证 Chart 来源证明。2.1.0 支持管理注册表凭据、拉取和推送 OCI Chart，以及列举仓库标签。 |
 | [M6：公共 SDK 加固](https://github.com/GaTTGeng/HelmSharp/milestone/3) | 进行中 | 按能力拆分客户端，提供强类型结果，简化 values 构建，完善 API 文档、持续集成与发布检查。 |
-| [M7：兼容性扩展研究](https://github.com/GaTTGeng/HelmSharp/milestone/7) | 研究中 | 对照 Helm 研究 [`.Capabilities` 中的 API 版本](https://github.com/GaTTGeng/HelmSharp/issues/149)和 [`kubeVersion` 的语义化版本约束](https://github.com/GaTTGeng/HelmSharp/issues/150)。评估依赖、使用者需求和持续集成成本，再[确定目标框架支持范围](https://github.com/GaTTGeng/HelmSharp/issues/395)。 |
+| [M7：兼容性扩展研究](https://github.com/GaTTGeng/HelmSharp/milestone/7) | 研究中 | 对照 Helm 研究 [`.Capabilities` 中的 API 版本](https://github.com/GaTTGeng/HelmSharp/issues/149)和 [`kubeVersion` 的语义化版本约束](https://github.com/GaTTGeng/HelmSharp/issues/150)。评估依赖、使用者需求和持续集成成本，再[确定目标框架支持范围](https://github.com/GaTTGeng/HelmSharp/issues/395)。参见[目标框架决策记录](target-framework-decision.md)。 |
 | [M8：Helm 渲染器与 Sprig 兼容性](https://github.com/GaTTGeng/HelmSharp/milestone/8) | 进行中 | 扩展集合、数值、字符串、日期、序列化及密码学辅助函数。逐个对照 Helm CLI 验证行为，并更新[函数兼容性矩阵](template-function-compatibility.md)。 |
 
 ## 什么算完成
