@@ -23,6 +23,7 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Support `chunk`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRest` and `mustSlice` in templates. A new slice cannot extend beyond the current slice’s visible elements (#339).
 - Add `fromJsonArray`, `fromYamlArray`, `mustFromJson`, `mustToPrettyJson` and `mustToRawJson` to the managed renderer. The array helpers return a one-item diagnostic list for invalid data; the strict JSON helpers fail rendering on conversion errors (#349).
 - Support `toYamlPretty` in direct and pipeline calls, with two-space list indentation and an empty result on encoding failure. Existing `toYaml` output is unchanged (#351).
+- Support `fromToml` and `toToml` in managed templates. Engine uses Tomlyn 2.11.2 for bounded, in-memory decoding. See [TOML limits and differences](docs/template-function-compatibility.md#helm-only-additions) before migrating charts (#350).
 - Add an opt-in `HelmSharp.Engine` activity for manifest rendering. It reports the outcome without attaching chart data or exception details (#415).
 - Support `abbrevboth` and `splitn` in direct and pipeline calls, with UTF-8 byte offsets for abbreviation and bounded splitting into numbered fields. See the [template compatibility matrix](docs/template-function-compatibility.md) (#343).
 - Compare 60 text, regex, path, URL, JSON, encoding and digest helpers with Helm CLI v4.2.2 in both direct and pipeline calls. Keep 34 observed differences separate from matching cases (#359).

@@ -51,6 +51,60 @@ internal static class HelmHelperCases
         new("fromYamlArray", "first-document", PipelineInput: "\"- name: one\\n- name: two\\n---\\n- ignored\""),
         new("fromYamlArray", "map-display", PipelineInput: "\"- name: a\\n- name: b\"", PipelineOutput: "toString"),
 
+        new("fromToml", "nested-tables",
+            "\"title='blue'\\n[server.tls]\\nenabled=true\\nports=[80,443]\\n[other]\\nquota=1.25\""),
+        new("fromToml", "pipeline", PipelineInput: "`alias.name='db'`"),
+        new("fromToml", "case-and-quoted-keys", "\"Name='one'\\nname='two'\\n'key.with.dots'=7\""),
+        new("fromToml", "numbers",
+            "\"i=1_000\\nhex=0x2a\\nbin=0b11\\noctal=0o17\\nneg=-12\\nexp=1.2e3\\nquoted='42'\""),
+        new("fromToml", "number-kinds", "\"i=1\\nf=1.0\"",
+            Observe: "list (kindOf $result.i) (kindOf $result.f)"),
+        new("fromToml", "tables-and-arrays", PipelineInput:
+            "\"[[items]]\\nname='one'\\n[[items]]\\nname='two'\\nattrs={ active=true, tags=['a', 'b'] }\""),
+        new("fromToml", "offset-date", "`when=1979-05-27T07:32:00.125-07:00`"),
+        new("fromToml", "nanosecond-date", "`when=1979-05-27T07:32:00.123456789-07:00`",
+            Difference: new("""{"when":"1979-05-27T07:32:00.123456789-07:00"}""",
+                """{"Error":"toml: invalid document"}""")),
+        new("fromToml", "local-kinds", "\"date=2024-02-29\\nclock=12:34:56\\nlocal=2024-02-29T12:34:56\""),
+        new("fromToml", "empty", "\"\""),
+        new("fromToml", "broken-array", PipelineInput: "`bad = [`",
+            Difference: new("""{"Error":"toml: line 1 (last key \"bad\"): unexpected EOF; expected value"}""",
+                """{"Error":"toml: invalid document"}""")),
+        new("fromToml", "duplicate-key", "\"a=1\\na=2\"", ValidShape: TomlError),
+        new("fromToml", "invalid-bare-value", "`key=oops`", ValidShape: TomlError),
+        new("fromToml", "wrong-type", "true", Error: new("expected string")),
+        new("fromToml", "nil", "nil", Error: new("cannot assign nil to string")),
+        new("fromToml", "missing-argument", Error: new("wrong number of args for fromToml: want 1 got 0")),
+        new("fromToml", "extra-argument", "\"k=1\"", PipelineInput: "\"k=2\"",
+            Error: new("wrong number of args for fromToml: want 1 got 2")),
+
+        new("toToml", "sorted-scalars", "(dict \"z\" 3 \"a\" \"first\" \"b\" true \"key.with.dots\" \"quoted\")"),
+        new("toToml", "pipeline", PipelineInput: "(dict \"ports\" (list 80 443) \"tier\" \"edge\")"),
+        new("toToml", "nested-tables",
+            "(dict \"z\" 3 \"server\" (dict \"port\" 80 \"host\" \"local\" \"sub\" (dict \"x\" 2)) \"zones\" (dict \"skip\" true))"),
+        new("toToml", "tables-and-arrays", PipelineInput:
+            "(dict \"apps\" (list (dict \"name\" \"blue\" \"tags\" (list \"a\" \"b\")) (dict \"name\" \"green\")))"),
+        new("toToml", "nested-arrays", "(dict \"p\" (list (list 1 2) (list 3)))"),
+        new("toToml", "mixed-inline-table", "(dict \"a\" (list \"x\" (dict \"z\" true \"b\" 3)))"),
+        new("toToml", "scalar", "\"blue\""),
+        new("toToml", "table-array-order", "(dict \"x\" 1 \"y\" (list (dict \"k\" 1)) \"z\" (dict \"a\" 2))"),
+        new("toToml", "nested-table-array", "(dict \"d\" (dict \"x\" 1 \"y\" (list (dict \"b\" 2) (dict \"a\" 3))))"),
+        new("toToml", "non-finite", "(dict \"n\" (float64 \"NaN\") \"p\" (float64 \"+Infinity\") \"m\" (float64 \"-Infinity\"))"),
+        new("toToml", "empty", "(dict)"),
+        new("toToml", "empty-children", "(dict \"nil\" nil \"empty\" (dict) \"a\" (list))"),
+        new("toToml", "integers-and-floats", "(dict \"n\" -12 \"a\" 2.5 \"b\" (float64 \"1\") \"c\" (float64 \"0.00001\") \"d\" (float64 \"1000000\"))"),
+        new("toToml", "mixed-array", PipelineInput: "(list 1 \"two\" true (list 3 4))"),
+        new("toToml", "quoted-text", "(dict \"quoted key\" \"雪\\nsecond\\tline\" \"less\" \"<>&\")"),
+        new("toToml", "offset-date", PipelineInput: "(fromToml `when=1979-05-27T07:32:00.125-07:00`)"),
+        new("toToml", "local-date", PipelineInput: "(fromToml \"d=2024-02-29\\nt=07:32:00\\nl=2024-02-29T07:32:00\")"),
+        new("toToml", "nil-element", "(dict \"bad\" (list 1 nil))"),
+        new("toToml", "root-tables", PipelineInput: "(list (dict \"key\" \"value\"))"),
+        new("toToml", "nil", "nil", Error: new("error calling toToml: reflect: call of reflect.Value.Type on zero Value")),
+        new("toToml", "nil-pipeline", PipelineInput: ".Values.unset",
+            Error: new("error calling toToml: reflect: call of reflect.Value.Type on zero Value")),
+        new("toToml", "extra-argument", "1", PipelineInput: "2",
+            Error: new("wrong number of args for toToml: want 1 got 2")),
+
         new("fromYaml", "mapping", "\"{count: 2, name: alpine}\""),
         new("fromYaml", "pipeline", PipelineInput: "\"{items: [red, blue]}\""),
 
@@ -127,4 +181,7 @@ internal static class HelmHelperCases
     ];
 
     private static bool EmptyMap(JsonNode? value) => value is JsonObject { Count: 0 };
+
+    private static bool TomlError(JsonNode? value)
+        => value is JsonObject { Count: 1 } map && map["Error"]?.GetValue<string>().StartsWith("toml: ", StringComparison.Ordinal) == true;
 }

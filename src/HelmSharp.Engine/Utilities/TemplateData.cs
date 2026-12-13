@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace HelmSharp.Engine;
 
-/// <summary>Decoders for the string-only Helm array helpers and Sprig's strict JSON parser.</summary>
+/// <summary>Decoders for the string-only Helm helpers and Sprig's strict JSON parser.</summary>
 internal static class TemplateData
 {
     public static object? Decode(string function, object? value)
@@ -16,6 +16,8 @@ internal static class TemplateData
             _ => throw new InvalidOperationException("wrong type for value; expected string")
         };
 
+        if (function == "fromToml")
+            return TemplateToml.Decode(input);
         if (function == "fromYamlArray")
             return TemplateYamlArray.Decode(input);
 

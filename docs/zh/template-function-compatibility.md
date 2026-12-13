@@ -14,8 +14,8 @@
 
 | 状态 | 数量 | 含义 |
 | --- | ---: | --- |
-| 已支持 | 216 | 托管渲染器会调度该函数。聚焦测试和 golden 测试保护当前表面；逐项 Helm CLI 覆盖由 #214 跟踪。 |
-| 未支持 | 23 | 渲染器产生 `Helm template function '<name>' is not supported by the managed renderer.`；`Render()` 会附加模板路径。 |
+| 已支持 | 218 | 托管渲染器会调度该函数。聚焦测试和 golden 测试保护当前表面；逐项 Helm CLI 覆盖由 #214 跟踪。 |
+| 未支持 | 21 | 渲染器产生 `Helm template function '<name>' is not supported by the managed renderer.`；`Render()` 会附加模板路径。 |
 | 有意排除 | 2 | Helm 从 Sprig 函数映射中删除该 helper；HelmSharp 同样拒绝并提供带路径的诊断。 |
 
 ### 与 Helm v3.21.3 的差异
@@ -28,7 +28,7 @@
 
 ## 逐项 CLI 对照
 
-本矩阵 v4 基线下的已支持清单是 [#357 归属检查](https://github.com/GaTTGeng/HelmSharp/issues/357)和 [#363 覆盖核对](https://github.com/GaTTGeng/HelmSharp/issues/363)的依据。`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` 将 215 个已支持的上游名称分别分配给 #358–#362。`mustSortAlpha` 是渲染器专有扩展。**分配归属不等于通过测试**。未支持和有意排除的名称不计入对照范围。
+本矩阵 v4 基线下的已支持清单是 [#357 归属检查](https://github.com/GaTTGeng/HelmSharp/issues/357)和 [#363 覆盖核对](https://github.com/GaTTGeng/HelmSharp/issues/363)的依据。`tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` 将 217 个已支持的上游名称分别分配给 #358–#362。`mustSortAlpha` 是渲染器专有扩展。**分配归属不等于通过测试**。未支持和有意排除的名称不计入对照范围。
 
 运行 `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`。即使没有安装 Helm，归属检查也会核对中英文矩阵。安装 Helm 后，首批用例对照 `substr` 的直接调用、管道调用与非法范围错误，并分别校验两个渲染器生成的 `uuidv4` 的版本及变体。测试输出记录实际 CLI 版本和 CI 固定版本。这些用例不代表整个函数组都已验证。
 
@@ -135,11 +135,17 @@
 
 ## Helm 专用新增函数
 
-### 已支持（9）
+### 已支持（11）
 
-`fromJsonArray`, `fromYaml`, `fromYamlArray`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`。
+`fromJsonArray`, `fromToml`, `fromYaml`, `fromYamlArray`, `include`, `lookup`, `required`, `toToml`, `toYaml`, `toYamlPretty`, `tpl`。
 
-`HelmHelperCases` 用 79 个用例将这 9 个函数与 Helm CLI v4.2.2 对照，覆盖 YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
+`HelmHelperCases` 用 118 个用例将这 11 个函数与 Helm CLI v4.2.2 对照，覆盖 TOML 转换、YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
+
+`fromToml` 只接受字符串，结果中的键区分大小写。表和数组映射到模板原生集合。带时区的日期保留偏移量；未指定时区时，按 [Helm 使用的固定本地偏移量](https://github.com/BurntSushi/toml/blob/v1.6.0/internal/tz.go) 处理。`toToml` 先按键排序写入普通值，再写入子表和表数组，缩进两个空格，保留结尾换行。数组中有空值时返回错误文本，根值为空时渲染失败。
+
+39 个 TOML 用例中，35 个对照输出或失败信息，2 个只检查 `Error` 映射的形状，另 2 个记录差异：语法错误使用固定提示，不回显输入；带九位小数秒的时间样例在 Helm 中有效，在这里返回错误映射。解析仅接受内存字符串，最多 65,536 个 UTF-16 代码单元，嵌套上限为 32 层。编码最多处理 16,384 个集合成员、输出 262,144 个 UTF-16 代码单元，超限返回错误文本。
+
+Engine 通过 NuGet 单独引用 [Tomlyn 2.11.2](https://www.nuget.org/packages/Tomlyn/2.11.2) 验证和解析 TOML，不内嵌其程序集。Tomlyn 版权所有 © 2019–2026 Alexandre Mutel。再分发其二进制文件须按 [BSD-2-Clause](https://github.com/xoofx/Tomlyn/blob/2.11.2/license.txt) 保留版权、许可条件与免责声明。
 
 两个数组解码函数只接收字符串。传入标量、映射或格式错误的文本时，它们返回只含一条诊断消息的列表，不中止渲染。`fromJsonArray "null"` 的结果长度为零，转回 JSON 时仍为 `null`；`fromYamlArray "null"` 和空 YAML 则返回 `[]`。YAML 只读取第一个文档。不同解析器的详细错误措辞可能有差异。
 
@@ -147,13 +153,13 @@
 
 `toYamlPretty` 将时间戳和非有限数值写为 YAML 标量。现有的 `float64` 转换接受 `"NaN"`、`"+Infinity"` 和 `"-Infinity"`；缩写 `"+Inf"` 和 `"-Inf"` 在编码前就会被转换为零。
 
-与 Helm v4.2.2 一样，`toYamlPretty (dict "<<" "literal")` 输出 `<<: literal`，`toYamlPretty (float64 "1")` 输出 `1`。这只保证上述渲染文本一致，不保证重新解析后保留类型：读取器可能将 `<<` 解释为合并键，将 `1` 解释为整数。79 个用例中有 1 个记录差异，不计为行为一致：对于浮点输入 `0.00001` 和 `1000000`，Helm 输出 `1e-05` 和 `1e+06`，HelmSharp 输出 `1E-05` 和 `1000000`。
+与 Helm v4.2.2 一样，`toYamlPretty (dict "<<" "literal")` 输出 `<<: literal`，`toYamlPretty (float64 "1")` 输出 `1`。这只保证上述渲染文本一致，不保证重新解析后保留类型：读取器可能将 `<<` 解释为合并键，将 `1` 解释为整数。其中一项 YAML 对照记录了差异：对于浮点输入 `0.00001` 和 `1000000`，Helm 输出 `1e-05` 和 `1e+06`，HelmSharp 输出 `1E-05` 和 `1000000`。
 
 `include` 保留命名模板渲染结果的首尾空白。裁剪标记只作用于相邻的模板文本，不裁剪动作生成的值。用例逐字对照输出，并检查显式裁剪和模板缺失错误。依赖原有隐式裁剪的 Chart 可将结果显式传给 `trim`。
 
-### 未支持（4）
+### 未支持（2）
 
-`fromToml`, `mustToToml`, `mustToYaml`, `toToml`。
+`mustToToml`, `mustToYaml`。
 
 ## HelmSharp 渲染器专有扩展
 
@@ -163,16 +169,15 @@
 
 ## 后续实现分组
 
-23 个未支持名称中，以下任务已明确覆盖 14 个：
+21 个未支持名称中，以下任务已明确覆盖 12 个：
 
 | 范围 | 任务 | 名称数 |
 | --- | --- | ---: |
-| TOML（仅 `fromToml` 和 `toToml`） | #350 | 2 |
 | 随机字节、密码、加密与证书 | #352–#356 | 12 |
 
 另有 9 个名称在 #338–#356 中**没有明确的实现任务**。以下为待决定的分组，不扩大现有任务范围：
 
-- 序列化（#212）：`mustToToml` 和 `mustToYaml`。现有 TOML 任务不包含严格编码函数。
+- 序列化（#212）：`mustToToml` 和 `mustToYaml`。普通转换不包含严格编码函数。
 - 字符串（#211）：决定是否兼容已弃用的 `trimall` 拼写。
 - 其他 Sprig 函数：`hello` 和 `getHostByName`。后者须区分 Helm 禁用 DNS 时的返回值与实际网络访问。
 - Go 内建函数：`call`、`html`、`js` 和 `urlquery`。
