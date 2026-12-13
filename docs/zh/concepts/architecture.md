@@ -28,3 +28,4 @@ HelmSharp 是对部分 Helm 行为的托管 .NET 实现。它加载 Chart 输入
 - 按任务选择[包和 API](../api-overview.md)。
 - 构建仅渲染的[ASP.NET Core 预览接口](../scenarios/aspnet-core-preview.md)。
 - 应用负责集群变更时，构建[部署服务](../scenarios/deployment-service.md)。
+- 维护者可查阅 [HelmClient 拆分决策与兼容性基线（英文）](../../concepts/helm-client-boundaries.md)。
