@@ -98,6 +98,14 @@ Update stages resolved archives before installing them and writing `Chart.lock`.
 
 All three index overloads use the same local request handler. It copies the request, taking archive limits from the current options only when the request omits them. It never opens a repository. `RepositoryOperationTests` checks these boundaries with temporary files and in-memory responses. Artifact Hub search remains separate.
 
+### Registry, Hub search and environment in [#284](https://github.com/GaTTGeng/HelmSharp/issues/284)
+
+`RegistryOperation` checks cancellation before reading options. Each login or logout resolves the current metadata path and delegates to a new `RegistryCredentialConfigStore` using the selected store. Invalid paths return failed commands; errors from the options provider still propagate.
+
+`HubSearchOperation` borrows a process-wide HTTP client. It escapes the keyword before entering the HTTP error handler and returns successful response text unchanged. Transport errors, including cancellation during the request, become failed commands.
+
+`EnvironmentOperation` caches the assembly version, not the environment values. It reads settings in the existing order on every call. Version and environment retain their synchronous results even for a canceled token. `LeafOperationTests` exercises the boundaries with an in-memory store, temporary metadata, a fake HTTP handler and a dictionary of settings.
+
 ## Observable behavior and regression evidence
 
 The names below identify tests or test classes in `tests/HelmSharp.Tests` unless otherwise noted. They are representative checks, not a claim that every failure boundary is covered.
