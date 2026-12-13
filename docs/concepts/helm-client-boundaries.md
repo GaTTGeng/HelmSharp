@@ -1,6 +1,6 @@
 # ADR: Extract operations behind HelmClient
 
-**Status:** Proposed for [#28](https://github.com/GaTTGeng/HelmSharp/issues/28). This decision and the [member-by-member map](./helm-client-members.md) record the starting point for [#275](https://github.com/GaTTGeng/HelmSharp/issues/275). No operation has moved in this step.
+**Status:** In progress for [#28](https://github.com/GaTTGeng/HelmSharp/issues/28). This decision and the [member-by-member map](./helm-client-members.md) record the starting point for [#275](https://github.com/GaTTGeng/HelmSharp/issues/275). The baseline below is frozen; the first extraction changes infrastructure only.
 
 ## Baseline
 
@@ -35,6 +35,16 @@ Dependencies flow down the following levels. A level can skip lower levels; it c
 - `OperationContextFactory` must preserve **when** options are fetched. For example, chart loading reads the provider again for archive limits; the uninstall convenience overload also reads options before forwarding. Do not silently turn these into one client-wide snapshot. Resolve namespace from the explicit argument, then the option, then `default` where used; list passes the nullable option through. Kubeconfig checks request-or-option content first, then request-or-option path, then the default chain.
 - The client factory closes its temporary config stream and transfers the Kubernetes client to the invoking operation. Each existing `using` owner disposes the client once; the concrete store wraps that same client and has no separate disposal. A future store factory must preserve this ownership. Appliers, hook executors, waiters, readers and the coordinator borrow the context. The iterator owns its linked sources, client and inner enumerators through the last move or early disposal. Disposal is **not** a successful completion, automatic rollback or instruction to drain the stream.
 - Repository calls own their returned repository; credentials and a supplied post-renderer remain caller-owned. Dependency staging and temporary push directories are call-local with cleanup in `finally`. Push owns its OCI client and temporary package, not an input archive. Hub search borrows the shared HTTP client; the existing response has no explicit disposal in the method. Record that fact, do not change HTTP lifetime policy during the split.
+
+### Per-call infrastructure in [#276](https://github.com/GaTTGeng/HelmSharp/issues/276)
+
+The existing three-argument constructor composes two internal factories. They retain only the provider and creation delegates, not the results. The public and two-argument constructors supply defaults. Operations can receive these factories individually without a service provider or a reference back to the façade.
+
+- `OperationContextFactory` reads options on demand. A call-local `OperationContext` resolves the namespace and timeouts against that same options object. Calls needing just the options, including chart archive loading, keep their own provider reads.
+- `OperationTimeout` owns a timer and linked source, or borrows the original token unchanged. The workflow still decides when the timer starts, whether a non-positive timeout disables it, and how to report cancellation. Dispose the link before the timer. Never cancel the caller's source.
+- `ReleaseSessionFactory` opens a client using the injected delegate or `KubernetesClientFactory`, then binds the store to that client. It closes the client if store construction fails. Otherwise the call owns the returned `ReleaseSession`, which disposes only the client. Declare the session after the timeout so it unwinds first, including on stream disposal. Preview never opens a session.
+
+`OperationContextTests` covers option precedence, provider timing, kubeconfig selection, cancellation sources and failure cleanup. The stream and lifecycle tests below exercise these boundaries through the public façade.
 
 ## Observable behavior and regression evidence
 
