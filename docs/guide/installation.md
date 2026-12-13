@@ -45,6 +45,6 @@ These packages are usually extension points, not first choices for an applicatio
 | `HelmSharp.Release` | You need the release model or store independently of `HelmClient`. |
 | `HelmSharp.Storage` | You are implementing a custom `IHelmReleaseStore`. |
 | `HelmSharp.PostRenderer` | You are implementing a deterministic manifest transformation. |
-| `HelmSharp.Registry` | You are integrating an experimental OCI registry client. |
+| `HelmSharp.Registry` | You need the [OCI client](../packages/registry.md) to pull or push charts or list tags. |
 
-Their [package pages](../packages/action.md) document the contracts and current limitations.
+Under the [2.x versioning policy](../versioning.md), public members of stable packages are stable by default, including lower-level APIs. Experimental APIs must be explicitly marked and require opt-in. See the [Helm compatibility guide](../helm-compatibility.md) for supported behavior and limitations.
