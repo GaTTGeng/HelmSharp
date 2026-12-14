@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -19,6 +20,40 @@ internal static class DateFunctionCases
 
     public static readonly FunctionCase[] All =
     [
+        new("date", "local-leap-day", "\"Mon 02 Jan 2006\" (mustToDate \"2006-01-02\" \"2024-02-29\")"),
+        new("date", "local-pipeline", "\"2006-01-02 15:04\"", PipelineInput: LocalSpring),
+        // The year of this Unix timestamp is 2000 in every local zone. The
+        // legacy renderer treats "2006" as literal .NET format text instead.
+        new("date", "unix-seconds", "\"2006\" 951868800", Difference: new("\"2000\"", "\"2006\"")),
+        new("date", "numeric-layout", "2006 (mustToDate \"2006\" \"2024\")",
+            Difference: new(null, "\"2024\"", HelmError: "expected string; found 2006")),
+        new("dateInZone", "before-epoch", Iso + " -1 \"UTC\""),
+        new("dateInZone", "pipe-zone-last", Iso + " " + Parsed, PipelineInput: "\"Asia/Kolkata\""),
+        new("dateInZone", "non-string-zone", Iso + " 0 123", Error: new("expected string")),
+
+        new("unixEpoch", "offset", Parsed),
+        new("unixEpoch", "negative-fraction", PipelineInput: "(mustToDate " + Iso + " \"1969-12-31T23:59:59.9Z\")"),
+        new("unixEpoch", "string-not-time", "\"not-time\"",
+            Difference: new(null, "\"not-time\"", HelmError: "arg of type time.Time")),
+        // Compare a stable property of the varying timestamp, not the current second.
+        new("unixEpoch", "current-time", PipelineInput: "now", PipelineOutput: "regexMatch \"^-?[0-9]+$\"",
+            Difference: new("true", "false")),
+        new("now", "timestamp", ValidShape: RecentTime),
+        new("now", "piped-argument", PipelineInput: "1", PipelineOutput: "empty",
+            Difference: new(null, "false", HelmError: "wrong number of args for now: want 0 got 1")),
+
+        new("duration", "string-seconds", "\"3661\"", Difference: new("\"1h1m1s\"", "\"0d 1h 1m 1s\"")),
+        new("duration", "integer-literal", "3661", Difference: new("\"0s\"", "\"0d 1h 1m 1s\"")),
+        new("duration", "day", PipelineInput: "\"90061\"", Difference: new("\"25h1m1s\"", "\"1d 1h 1m 1s\"")),
+        new("duration", "negative", PipelineInput: "int64 -63", Difference: new("\"-1m3s\"", "\"0d 0h 1m 3s\"")),
+        new("duration", "missing", Difference: new(null, "\"0d 0h 0m 0s\"", HelmError: "wrong number of args for duration:")),
+        new("durationRound", "compound", "\"2h10m5s\"", Difference: new("\"2h\"", "\"0s\"")),
+        new("durationRound", "exact-hour", PipelineInput: "\"1h\"", Difference: new("\"60m\"", "\"0s\"")),
+        new("durationRound", "nanoseconds", "(int64 61)", Difference: new("\"0s\"", "\"1m\"")),
+        new("durationRound", "invalid", "\"bad\""),
+        new("durationRound", "extra", "\"1h\" \"2h\"",
+            Difference: new(null, "\"0s\"", HelmError: "wrong number of args for durationRound:")),
+
         new("toDate", "local-calendar", "\"2006-01-02\" \"2024-02-29\"", PipelineOutput: "htmlDate"),
         new("toDate", "pipeline-offset", Iso, PipelineInput: Leap),
         new("toDate", "invalid-is-zero", "\"2006-01-02\" \"2023-02-29\""),
@@ -94,6 +129,12 @@ internal static class DateFunctionCases
         new("date_in_zone", "zone-last", Wall + " \"UTC\"", PipelineInput: Parsed, Error: new("expected string")),
         new("date_in_zone", "wrong-arity", Wall + " 0", Error: new("wrong number of args for date_in_zone")),
     ];
+
+    private static bool RecentTime(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) &&
+        Regex.IsMatch(text, @"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})\z") &&
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var instant) &&
+        (DateTimeOffset.UtcNow - instant).Duration() <= TimeSpan.FromMinutes(2);
 
     private static bool EpochAge(JsonNode? node)
     {

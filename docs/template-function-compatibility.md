@@ -95,6 +95,15 @@ The other 11 probes **record differences, not parity**. They assert each rendere
 - `merge`, `mustMerge`, `mergeOverwrite` and `mustMergeOverwrite` add a new top-level key to the destination in Helm. Here only the returned map receives that key, while a shared nested map can still change. For conflicting nonempty leaves, Helm's non-overwrite pair keeps the destination value; the renderer takes the source value.
 - Helm can use spare capacity to extend a slice: `mustSlice (mustSlice (list 1 2 3) 0 1) 0 3` gives `[1 2 3]`. The managed renderer rejects this call because it bounds a new slice to the items visible in the current one.
 
+### Time and generated values
+
+Of the 25 names assigned to #362, 23 have named checks against Helm CLI v4.2.2. Of 116 probes, 90 agree on the observed value, failure or shape. The remaining 26 **record differences, not parity**. Checks for `bcrypt` and `genPrivateKey` are still pending.
+
+- Fixed dates cover offsets, pre-epoch instants and the zone argument at the end of a pipeline. Each renderer’s `now` must be a timestamp with an explicit offset or `Z`, within two minutes of the test clock.
+- The random-string probes check length and character class, not the distribution of characters. `randAscii` need only produce printable ASCII in this check. The `randInt` checks use a lower-inclusive, upper-exclusive interval. For `shuffle`, the probes compare character counts and allow the original order. The UUID check verifies version and variant.
+- In 13 probes both renderers succeed but differ. For example, `duration "3661"` gives `1h1m1s` in Helm and `0d 1h 1m 1s` here. The managed renderer reads `durationRound` inputs as seconds rather than parsing Go duration strings. The probes also record how `date` handles Unix seconds, whether `now | unixEpoch` returns digits, and the ignored piped length in calls such as `4 | randAlpha` (4 characters in Helm, 10 here).
+- Helm rejects the other 13 calls, while the managed renderer returns a value. These include quoted length arguments, an empty interval supplied by pipeline to `randInt`, and extra arguments to `now` and `uuidv4`.
+
 ## Sprig v3.3.0
 
 ### Supported (192)

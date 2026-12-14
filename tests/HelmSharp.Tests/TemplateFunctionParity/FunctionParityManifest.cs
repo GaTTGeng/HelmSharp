@@ -58,13 +58,10 @@ internal static class FunctionParityManifest
         new(361, [], NumericFunctionCases.All),
 
         // Time, randomness, passwords and keys
-        new(362,
-        [
-            "bcrypt", "date", "dateInZone", "duration", "durationRound", "genPrivateKey", "now", "randAlpha",
-            "randAlphaNum", "randAscii", "randInt", "randNumeric", "shuffle", "unixEpoch",
-        ],
+        new(362, ["bcrypt", "genPrivateKey"],
         [
             .. DateFunctionCases.All,
+            .. RandomFunctionCases.All,
             new("uuidv4", "version-and-variant", ValidShape: IsUuidV4),
         ]),
     ];
