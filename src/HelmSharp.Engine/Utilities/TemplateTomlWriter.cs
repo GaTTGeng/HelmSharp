@@ -123,6 +123,8 @@ internal sealed class TemplateTomlWriter
             byte or sbyte or short or ushort or int or uint or long or ulong => Convert.ToString(value, Invariant)!,
             double or float or decimal => Float(Convert.ToDouble(value, Invariant)),
             TemplateDate date => Timestamp(date),
+            DateTimeOffset instant => Timestamp(instant),
+            DateTime clock => Timestamp(new DateTimeOffset(clock)),
             _ => throw new EncodingError("unsupported value")
         });
     }
@@ -135,6 +137,10 @@ internal sealed class TemplateTomlWriter
         var text = number.ToString("R", Invariant);
         return text.Contains('.') ? text : text + ".0";
     }
+
+    private static string Timestamp(DateTimeOffset value)
+        => Timestamp(new TemplateDate(value.DateTime, value.Year,
+            (int)(value.Ticks % TimeSpan.TicksPerSecond) * 100, value.Offset, ""));
 
     private static string Timestamp(TemplateDate date)
     {

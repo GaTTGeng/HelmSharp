@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -95,6 +96,12 @@ internal static class HelmHelperCases
         new("toToml", "integers-and-floats", "(dict \"n\" -12 \"a\" 2.5 \"b\" (float64 \"1\") \"c\" (float64 \"0.00001\") \"d\" (float64 \"1000000\"))"),
         new("toToml", "mixed-array", PipelineInput: "(list 1 \"two\" true (list 3 4))"),
         new("toToml", "quoted-text", "(dict \"quoted key\" \"雪\\nsecond\\tline\" \"less\" \"<>&\")"),
+        new("toToml", "direct-now", "now", ValidShape: PlainTimestamp),
+        new("toToml", "piped-now", PipelineInput: "now", ValidShape: PlainTimestamp),
+        new("toToml", "table-now", PipelineInput: "dict \"generated\" now", ValidShape: TableTimestamp),
+        new("toToml", "parenthesized-now", "(dict \"generated\" (now))", ValidShape: TableTimestamp),
+        new("toToml", "template-date-nanoseconds",
+            "(mustToDate \"2006-01-02T15:04:05Z07:00\" \"2024-02-29T23:58:01.123456789-08:00\")"),
         new("toToml", "offset-date", PipelineInput: "(fromToml `when=1979-05-27T07:32:00.125-07:00`)"),
         new("toToml", "local-date", PipelineInput: "(fromToml \"d=2024-02-29\\nt=07:32:00\\nl=2024-02-29T07:32:00\")"),
         new("toToml", "nil-element", "(dict \"bad\" (list 1 nil))"),
@@ -181,6 +188,18 @@ internal static class HelmHelperCases
     ];
 
     private static bool EmptyMap(JsonNode? value) => value is JsonObject { Count: 0 };
+
+    // Clocks are sampled in separate processes. Compare the unquoted RFC3339 shape,
+    // including the offset and optional fractional seconds, not the two instants.
+    private const string Timestamp = @"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})";
+
+    private static bool PlainTimestamp(JsonNode? value)
+        => value is JsonValue node && node.TryGetValue<string>(out var text) &&
+           Regex.IsMatch(text, @"\A" + Timestamp + @"\z", RegexOptions.NonBacktracking);
+
+    private static bool TableTimestamp(JsonNode? value)
+        => value is JsonValue node && node.TryGetValue<string>(out var text) &&
+           Regex.IsMatch(text, @"\Agenerated = " + Timestamp + @"\n\z", RegexOptions.NonBacktracking);
 
     private static bool TomlError(JsonNode? value)
         => value is JsonObject { Count: 1 } map && map["Error"]?.GetValue<string>().StartsWith("toml: ", StringComparison.Ordinal) == true;

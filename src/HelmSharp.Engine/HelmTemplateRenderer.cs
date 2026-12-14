@@ -1822,6 +1822,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "false") return false;
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
+        if (token == "now") return DateTimeOffset.UtcNow;
         if (token is "chunk" or "mustChunk" or "mustFirst" or "mustInitial" or "mustLast" or "mustRest" or "mustSlice")
             return StrictCollections.Evaluate([token], context, null, null, this);
         if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);

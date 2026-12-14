@@ -39,6 +39,18 @@ public sealed class TomlRenderingTests
     }
 
     [Fact]
+    public void Render_NativeTimestampsPreserveOffsetsAndTicks()
+    {
+        var value = new DateTimeOffset(2024, 2, 29, 12, 34, 56, TimeSpan.FromMinutes(330)).AddTicks(1234567);
+        Assert.Equal("2024-02-29T12:34:56.1234567+05:30", Render("toToml .Values.input", value).GetValue<string>());
+        Assert.Equal("2024-02-29T07:04:56.1234567Z",
+            Render(".Values.input | toToml", value.UtcDateTime).GetValue<string>());
+        Assert.Equal("generated = 1970-01-01T00:00:00Z\n",
+            Render("dict \"generated\" .Values.input | toToml", DateTimeOffset.UnixEpoch).GetValue<string>());
+        Assert.Equal("\"now\"", Render("toToml \"now\"", "").GetValue<string>());
+    }
+
+    [Fact]
     public void Render_RejectsOversizedInputBeforeDecoding()
     {
         var result = Render("fromToml .Values.input", new string(' ', 64 * 1024 + 1));

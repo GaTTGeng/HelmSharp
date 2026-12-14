@@ -139,11 +139,11 @@
 
 `fromJsonArray`, `fromToml`, `fromYaml`, `fromYamlArray`, `include`, `lookup`, `required`, `toToml`, `toYaml`, `toYamlPretty`, `tpl`。
 
-`HelmHelperCases` 用 118 个用例将这 11 个函数与 Helm CLI v4.2.2 对照，覆盖 TOML 转换、YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
+`HelmHelperCases` 用 123 个用例将这 11 个函数与 Helm CLI v4.2.2 对照，覆盖 TOML 转换、YAML 映射与列表、`required` 的正常值、缺失值和空字符串，以及 `tpl` 的发布上下文、结果管道和嵌套错误。`lookup` 仅在客户端渲染，使用空 kubeconfig，Kubernetes 版本固定为 v1.29.0。查询不存在的 ConfigMap 应返回空映射，不涉及真实集群。
 
 `fromToml` 只接受字符串，结果中的键区分大小写。表和数组映射到模板原生集合。带时区的日期保留偏移量；未指定时区时，按 [Helm 使用的固定本地偏移量](https://github.com/BurntSushi/toml/blob/v1.6.0/internal/tz.go) 处理。`toToml` 先按键排序写入普通值，再写入子表和表数组，缩进两个空格，保留结尾换行。数组中有空值时返回错误文本，根值为空时渲染失败。
 
-39 个 TOML 用例中，35 个对照输出或失败信息，2 个只检查 `Error` 映射的形状，另 2 个记录差异：语法错误使用固定提示，不回显输入；带九位小数秒的时间样例在 Helm 中有效，在这里返回错误映射。解析仅接受内存字符串，最多 65,536 个 UTF-16 代码单元，嵌套上限为 32 层。编码最多处理 16,384 个集合成员、输出 262,144 个 UTF-16 代码单元，超限返回错误文本。
+44 个 TOML 用例中，36 个对照输出或失败信息，6 个检查结构（2 个错误映射、4 个 `now` 产生的不带引号时间戳），另 2 个记录差异：语法错误使用固定提示，不回显输入；带九位小数秒的时间样例在 Helm 中有效，在这里返回错误映射。解析仅接受内存字符串，最多 65,536 个 UTF-16 代码单元，嵌套上限为 32 层。编码最多处理 16,384 个集合成员、输出 262,144 个 UTF-16 代码单元，超限返回错误文本。
 
 Engine 通过 NuGet 单独引用 [Tomlyn 2.11.2](https://www.nuget.org/packages/Tomlyn/2.11.2) 验证和解析 TOML，不内嵌其程序集。Tomlyn 版权所有 © 2019–2026 Alexandre Mutel。再分发其二进制文件须按 [BSD-2-Clause](https://github.com/xoofx/Tomlyn/blob/2.11.2/license.txt) 保留版权、许可条件与免责声明。
 
