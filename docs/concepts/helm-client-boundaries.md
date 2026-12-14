@@ -130,6 +130,14 @@ After the pending check and revision selection, `InstallOperation` and `UpgradeO
 
 Upgrade cleanup and atomic restoration remain independent. `ReleaseLifecycleCoordinator` saves failed attempts and cleanup evidence once. Only a failed save of **restoration** evidence gets the existing second attempt. A persistence error does not replace the original failure. Successful saves still precede superseding and pruning.
 
+### Rollback in [#288](https://github.com/GaTTGeng/HelmSharp/issues/288)
+
+`RollbackOperation` runs both command overloads and the typed adapter through one workflow. The convenience overload disables waiting. The current revision is the highest deployed one. An explicit target selects that exact record; zero selects the highest earlier revision that is not uninstalled. The new revision follows the highest number in **all** history, including later failures.
+
+The operation reserves that revision with its own ID before running the target's pre-hooks. It applies the target, removes current-only resources using the keep filter shared with uninstall in `ManifestRecovery`, then runs post-hooks and optionally waits. The terminal save, superseding and pruning run outside the caller deadline. Only superseding and pruning use the shared `ReleaseLifecycleCoordinator`.
+
+If reservation visibility is uncertain, recovery retries the same create-only reservation. Only an owned pending record can be marked failed. It records hook state and the completed subset of apply and cleanup without replacing the original exception. A successful recovery of the record does not mean the cluster was restored. `RollbackOperationTests` exercises selection, hook order, partial cleanup and reservation conflicts with in-memory responses.
+
 ### Release test command in [#290](https://github.com/GaTTGeng/HelmSharp/issues/290)
 
 `ReleaseTestOperation` owns `TestAsync`. It reads options and checks server-side apply before opening a session. Only a positive effective timeout starts a timer. The command selects the latest deployed revision and returns early without a write for an absent release or an empty test set. `showLogs` remains a no-op.
