@@ -1434,7 +1434,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "ge" => CoreFunctions.CompareOp(tokens, context, pipelineValue, (a, _) => a >= 0, this),
 
             // JSON / YAML / TOML
-            "fromJsonArray" or "fromYamlArray" or "mustFromJson" or "mustToPrettyJson" or "mustToRawJson"
+            "fromToml" or "toToml" or "fromJsonArray" or "fromYamlArray" or "mustFromJson" or "mustToPrettyJson" or "mustToRawJson"
                 => EvaluateSerialization(tokens, context, pipelineValue, hasPipelineValue),
             "toJson" => SerializationFunctions.ToJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "mustToJson" => SerializationFunctions.ToJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
@@ -1511,6 +1511,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         // A missing value still occupies a pipeline argument. Evaluate before decoding:
         // only parse failures, not upstream template errors, become diagnostic lists.
         var value = hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
+        if (function == "toToml") return TemplateTomlWriter.Encode(value);
         if (function is "mustToPrettyJson" or "mustToRawJson")
             return MustJson.Encode(function, value);
         if (!hasPipelineValue && tokens[1] == "nil")
@@ -1821,6 +1822,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "false") return false;
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
+        if (token == "now") return DateTimeOffset.UtcNow;
         if (token is "chunk" or "mustChunk" or "mustFirst" or "mustInitial" or "mustLast" or "mustRest" or "mustSlice")
             return StrictCollections.Evaluate([token], context, null, null, this);
         if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);

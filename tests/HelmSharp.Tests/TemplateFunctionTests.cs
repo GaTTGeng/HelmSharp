@@ -75,8 +75,8 @@ public class TemplateFunctionTests(ITestOutputHelper output)
     [Theory]
     [InlineData("abbrevinitial", "10 \"example.text\"")]
     [InlineData("auto", "")]
-    [InlineData("fromToml", ".Values.input")]
-    [InlineData("toToml", ".Values")]
+    [InlineData("mustToToml", ".Values")]
+    [InlineData("mustToYaml", ".Values")]
     public void Render_UnsupportedFunctions_ReportPathAwareDiagnostic(string functionName, string arguments)
     {
         var chart = new HelmChart {

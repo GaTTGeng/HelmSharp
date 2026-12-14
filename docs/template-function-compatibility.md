@@ -14,8 +14,8 @@ Names shared with Sprig are listed under Sprig even when Helm replaces the imple
 
 | Status | Count | Meaning |
 | --- | ---: | --- |
-| Supported | 216 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
-| Unsupported | 23 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
+| Supported | 218 | The managed renderer dispatches the function. Focused and golden tests protect the current surface; direct per-function Helm CLI coverage is tracked by #214. |
+| Unsupported | 21 | The renderer produces `Helm template function '<name>' is not supported by the managed renderer.`; `Render()` adds the template path. |
 | Intentionally excluded | 2 | Helm removes this Sprig helper from its function map. HelmSharp rejects it with the same path-aware diagnostic. |
 
 ### Changes from Helm v3.21.3
@@ -28,7 +28,7 @@ Names shared with Sprig are listed under Sprig even when Helm replaces the imple
 
 ## Named CLI checks
 
-The Supported lists in this v4 matrix are the source for the [#357 ownership checks](https://github.com/GaTTGeng/HelmSharp/issues/357) and [#363 coverage reconciliation](https://github.com/GaTTGeng/HelmSharp/issues/363). `tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 215 supported upstream names to #358–#362. `mustSortAlpha` is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
+The Supported lists in this v4 matrix are the source for the [#357 ownership checks](https://github.com/GaTTGeng/HelmSharp/issues/357) and [#363 coverage reconciliation](https://github.com/GaTTGeng/HelmSharp/issues/363). `tests/HelmSharp.Tests/TemplateFunctionParity/FunctionParityManifest.cs` assigns the 217 supported upstream names to #358–#362. `mustSortAlpha` is a renderer-only extension. A pending assignment is **not** a passing test. Unsupported and intentionally excluded names do not enter the parity count.
 
 Run `dotnet test tests/HelmSharp.Tests --filter FullyQualifiedName~TemplateFunctionParity`. The ownership checks read both matrices even without Helm. With Helm available, the initial cases compare direct, pipeline and invalid-range calls to `substr` and check the version and variant of `uuidv4` independently in each renderer. Case output records the actual CLI version alongside the CI pin. These probes do not establish full parity for either family.
 
@@ -144,11 +144,17 @@ The following names are available independently of Helm's `FuncMap`. Native temp
 
 ## Helm-only additions
 
-### Supported (9)
+### Supported (11)
 
-`fromJsonArray`, `fromYaml`, `fromYamlArray`, `include`, `lookup`, `required`, `toYaml`, `toYamlPretty`, `tpl`.
+`fromJsonArray`, `fromToml`, `fromYaml`, `fromYamlArray`, `include`, `lookup`, `required`, `toToml`, `toYaml`, `toYamlPretty`, `tpl`.
 
-`HelmHelperCases` checks all nine names in 79 focused cases against Helm CLI v4.2.2. These cover YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+`HelmHelperCases` checks all eleven names in 123 focused cases against Helm CLI v4.2.2. These cover TOML conversion, YAML mappings and lists, required values (including missing and empty strings), and `tpl` with release scope, a piped result and a nested error. For `lookup`, the CLI uses client-only rendering, an empty kubeconfig and Kubernetes v1.29.0 capabilities. A missing ConfigMap must produce an empty map; this is not a live cluster test.
+
+`fromToml` takes a string and returns case-sensitive template maps and lists. Offset timestamps retain their offset. Local values use [the fixed local offset used by Helm](https://github.com/BurntSushi/toml/blob/v1.6.0/internal/tz.go). `toToml` sorts ordinary keys before sections and arrays of tables, indents by two spaces and preserves the final newline. A nil array element returns error text; a nil root fails rendering.
+
+Of 44 TOML probes, 36 compare outputs or failures. Six compare shapes: two error maps and four unquoted timestamps produced with `now`. Two record differences: malformed input returns a fixed diagnostic rather than echoing the source, and Helm accepts a nine-digit fractional timestamp that produces an error map here. Parsing is in memory only, with an input limit of 65,536 UTF-16 code units and a depth limit of 32. Encoding stops with error text at the depth limit or when more than 16,384 collection members or 262,144 output code units are required.
+
+Engine references [Tomlyn 2.11.2](https://www.nuget.org/packages/Tomlyn/2.11.2) separately through NuGet for validation and parsing. The assembly is not bundled. Tomlyn is copyright © 2019–2026 Alexandre Mutel. Binary redistributors must reproduce the copyright, conditions and disclaimer in the [BSD-2-Clause license](https://github.com/xoofx/Tomlyn/blob/2.11.2/license.txt).
 
 Both array decoders take strings. A scalar, a map or malformed input returns a list containing one diagnostic rather than stopping rendering. The result of `fromJsonArray "null"` has length zero but serializes back to `null`; `fromYamlArray "null"` and empty YAML return `[]`. YAML reads only the first document. Detailed error wording can vary between parsers.
 
@@ -156,13 +162,13 @@ Both array decoders take strings. A scalar, a map or malformed input returns a l
 
 The pretty encoder writes timestamps and non-finite numbers as YAML scalars. The existing `float64` conversion accepts `"NaN"`, `"+Infinity"` and `"-Infinity"`; the shorter `"+Inf"` and `"-Inf"` become zero before encoding.
 
-Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `toYamlPretty (float64 "1")` emits `1`. This matches the rendered text, not a type-preserving round trip: a reader may interpret `<<` as a merge key or `1` as an integer. One of the 79 cases records a difference rather than a match: for `0.00001` and `1000000` as floating-point inputs, Helm writes `1e-05` and `1e+06`; HelmSharp writes `1E-05` and `1000000`.
+Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `toYamlPretty (float64 "1")` emits `1`. This matches the rendered text, not a type-preserving round trip: a reader may interpret `<<` as a merge key or `1` as an integer. One pretty-YAML probe records a difference: for `0.00001` and `1000000` as floating-point inputs, Helm writes `1e-05` and `1e+06`; HelmSharp writes `1E-05` and `1000000`.
 
 `include` preserves the helper's rendered whitespace. Trim markers act on adjacent template text, not values produced by actions. The probes compare exact strings, explicit trimming and missing-template errors. If a chart relied on implicit trimming, pipe the result through `trim` explicitly.
 
-### Unsupported (4)
+### Unsupported (2)
 
-`fromToml`, `mustToToml`, `mustToYaml`, `toToml`.
+`mustToToml`, `mustToYaml`.
 
 ## HelmSharp renderer-only extension
 
@@ -172,16 +178,15 @@ Like Helm v4.2.2, `toYamlPretty (dict "<<" "literal")` emits `<<: literal` and `
 
 ## Follow-up implementation groups
 
-The implementation issues below cover 14 of the 23 unsupported names:
+The implementation issues below cover 12 of the 21 unsupported names:
 
 | Scope | Issues | Names |
 | --- | --- | ---: |
-| TOML (`fromToml` and `toToml` only) | #350 | 2 |
 | Random bytes, passwords, encryption and certificates | #352–#356 | 12 |
 
 Nine names have **no explicit implementation owner** in #338–#356. These are candidates for separate decisions, not additions to existing issue scopes:
 
-- Serialization (#212): `mustToToml` and `mustToYaml`. The existing TOML issue does not cover the strict encoder.
+- Serialization (#212): `mustToToml` and `mustToYaml`. The ordinary helpers do not cover strict encoding.
 - Strings (#211): decide whether to accept the deprecated `trimall` spelling.
 - Other Sprig names: `hello` and `getHostByName`. For the latter, distinguish Helm's DNS-disabled result from actual network access.
 - Go built-ins: `call`, `html`, `js` and `urlquery`.
