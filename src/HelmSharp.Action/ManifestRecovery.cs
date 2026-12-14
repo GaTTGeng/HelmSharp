@@ -1,3 +1,4 @@
+using HelmSharp.Chart;
 using HelmSharp.Kube;
 using HelmSharp.Release;
 using k8s.Autorest;
@@ -7,6 +8,43 @@ namespace HelmSharp.Action;
 /// <summary>Track the manifest subset acknowledged before failure or during compensation.</summary>
 internal static class ManifestRecovery
 {
+    /// <summary>
+    /// Splits a manifest into deletable documents and resources annotated
+    /// <c>helm.sh/resource-policy: keep</c> (returned separately so they are never deleted).
+    /// Documents without a parseable identity are kept in the deletable set.
+    /// </summary>
+    internal static (string Manifest, IReadOnlyList<string> KeptResources) FilterManifestForDeletion(
+        string manifest,
+        string defaultNamespace)
+    {
+        var keptResources = new List<string>();
+        var deletableDocuments = KubernetesManifestApplier.SplitDocumentsPublic(manifest)
+            .Where(document =>
+            {
+                var identity = ManifestIdentity.Parse(document, defaultNamespace);
+                if (identity is null)
+                    return true;
+
+                var parsed = HelmYaml.DeserializeDictionary(document);
+                if (!parsed.TryGetValue("metadata", out var metadataObject) ||
+                    metadataObject is not IDictionary<string, object?> metadata ||
+                    !metadata.TryGetValue("annotations", out var annotationsObject) ||
+                    annotationsObject is not IDictionary<string, object?> annotations ||
+                    !annotations.TryGetValue("helm.sh/resource-policy", out var policy) ||
+                    !string.Equals(Convert.ToString(policy), "keep", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                keptResources.Add(identity.DisplayName);
+                return false;
+            });
+
+        return (
+            string.Join(Environment.NewLine + "---" + Environment.NewLine, deletableDocuments),
+            keptResources);
+    }
+
     // Only fresh installs and retries without a deployed predecessor can remove the full
     // manifest. Each caller records the deleted subset according to its own history rules.
     internal static async Task<string> CleanUpInstallationAsync(

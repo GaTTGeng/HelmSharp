@@ -868,7 +868,7 @@ public partial class ChartOperationsTests : IDisposable
                 helm.sh/resource-policy: keep
             """;
 
-        var filtered = HelmClient.FilterManifestForDeletion(manifest, "test-ns");
+        var filtered = ManifestRecovery.FilterManifestForDeletion(manifest, "test-ns");
 
         Assert.Contains("name: delete-me", filtered.Manifest);
         Assert.DoesNotContain("name: retain-me", filtered.Manifest);
@@ -2787,6 +2787,8 @@ public partial class ChartOperationsTests : IDisposable
 
             if (request.Method == HttpMethod.Delete && path.Contains("/configmaps/", StringComparison.Ordinal))
             {
+                if (path == releaseState.FailConfigMapDeletePath)
+                    return JsonResponse(request, HttpStatusCode.InternalServerError, """{"code":500}""");
                 releaseState.ConfigMaps.Remove(path);
                 return JsonResponse(request, HttpStatusCode.OK, "{}");
             }
@@ -2928,6 +2930,7 @@ public partial class ChartOperationsTests : IDisposable
         internal bool StallNextConfigMapWrite { get; set; }
         internal bool ConfigMapWriteWasCanceled { get; set; }
         internal bool FailNextConfigMapWrite { get; set; }
+        internal string? FailConfigMapDeletePath { get; init; }
         internal int FailWidgetDiscoveryRequestNumber { get; set; }
         internal int WidgetDiscoveryRequestCount { get; set; }
 
