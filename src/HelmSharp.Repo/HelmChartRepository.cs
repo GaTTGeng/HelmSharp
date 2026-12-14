@@ -790,30 +790,30 @@ public sealed class HelmChartRepository : IDisposable
             PassCredentialsAll = repository.PassCredentialsAll
         };
 
-    private static HelmChartVersion ResolveChartVersion(
+    internal static HelmChartVersion ResolveChartVersion(
         HelmRepoIndex index,
         string chartName,
         string? versionConstraint,
         bool exactVersion = false)
     {
-        if (!index.Entries.TryGetValue(chartName, out var versions))
-            throw new InvalidOperationException($"Chart '{chartName}' not found in repository.");
+        // Limit the span to the in-memory lookup. Index fetch and archive download
+        // must run under the caller's original trace context.
+        using var activity = RepoActivities.StartVersionResolution();
+        if (activity is not { IsAllDataRequested: true })
+            return HelmChartVersionResolver.ResolveEntry(index, chartName, versionConstraint, exactVersion);
 
-        var entry = exactVersion
-            ? versions.FirstOrDefault(candidate =>
-                string.Equals(candidate.Version, versionConstraint?.Trim(), StringComparison.Ordinal))
-            : HelmChartVersionResolver.Resolve(versions, versionConstraint);
-        if (entry is not null)
+        try
+        {
+            var entry = HelmChartVersionResolver.ResolveEntry(index, chartName, versionConstraint, exactVersion);
+            activity.SetStatus(System.Diagnostics.ActivityStatusCode.Ok);
             return entry;
-
-        var requested = string.IsNullOrWhiteSpace(versionConstraint)
-            ? "latest stable version"
-            : exactVersion
-                ? $"exact version '{versionConstraint}'"
-                : $"version constraint '{versionConstraint}'";
-        throw new InvalidOperationException(
-            $"Chart '{chartName}' has no version satisfying {requested}. Available versions: " +
-            string.Join(", ", versions.Select(candidate => candidate.Version)));
+        }
+        catch
+        {
+            // Lookup failures can include chart names, constraints and available versions.
+            activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
+            throw;
+        }
     }
 
     private static bool IsArchiveUrl(string value)
