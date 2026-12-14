@@ -8,7 +8,18 @@ For a proposed handoff, use the [backup maintainer checklist](docs/backup-mainta
 
 ## Development Setup
 
-Install the .NET 8, .NET 9, and .NET 10 SDKs, then run:
+Install the .NET 8, .NET 9, and .NET 10 SDKs to match CI. From the repository root, check which SDK the CLI selected and which runtimes are available:
+
+```powershell
+dotnet --version
+dotnet --list-runtimes
+```
+
+CI installs the `8.0.x`, `9.0.x` and `10.0.x` SDK lines, not exact patches. For a local solution build, select a .NET 10 SDK and check for the .NET 8, 9 and 10 runtimes to run the tests.
+
+If restore reports `NETSDK1045`, check the selected SDK first. Default restore evaluates every target, including `net10.0`. Passing `--framework net8.0` to `dotnet test` selects a test target, not the SDK.
+
+Run the solution checks:
 
 ```powershell
 dotnet restore HelmSharp.sln

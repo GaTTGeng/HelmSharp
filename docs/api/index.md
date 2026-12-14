@@ -2,7 +2,7 @@
 
 Use this index to look up a type or member after choosing a workflow. Roslyn inspects the supported projects across their target frameworks. The generated pages show namespaces, type kinds, full C# signatures, source links and available XML comments. The index is not complete reference documentation: a declaration without a comment has no generated explanation.
 
-The index is generated from the current source branch and can differ from a published NuGet package. For a version-pinned application, use that package version's release notes and source.
+The index is generated from the current source branch and can differ from a published NuGet package. For a version-pinned application, use that package version's release notes and source. The [2.x stability inventory](stability.md) lists each package’s classification, extension interfaces and release-specific evidence.
 
 ## Start with the package guide
 

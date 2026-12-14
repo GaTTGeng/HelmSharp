@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The operation-specific payloads and methods below remain proposals. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). Version 2.2.0 implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution), [typed installation and upgrade](../packages/action.md#typed-deployment) and [typed rollback and uninstall](../packages/action.md#typed-lifecycle). Four [read-only repository queries](../packages/action.md#typed-repository-queries) are also available. Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 Use the exact `IHelmClient` method name and a catalog code. Severity, category and message come from the code, not from caller-supplied text. The current catalog is:
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `repository.refresh_failed`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `repository.omitted`, `repository.cache_skipped`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `release.revision_conflict`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `repository.unconfigured`, `repository.invalid`, `repository.cache_unavailable`, `hub.denied`, `hub.unavailable`, `hub.invalid_response`, `test.failed`, `operation.io`, `operation.timeout`
 
-Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ReleaseName`, `Namespace`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
+Optional context is limited to phase, positive revision, HTTP status (100–599) and these request field **names**: `Chart`, `ChartPath`, `ChartReference`, `Remote`, `Keyword`, `RepoUrl`, `SkipSchemaValidation`, `ReleaseName`, `Namespace`, `Selector`, `OutputDir`, `ServerSideApply`, `Revision`, `MaxHistory`, `TimeoutSeconds`, `DeletionPropagation`, `Wait`, `WaitForJobs`, `Atomic`, `DryRun`, `ReuseValues`, `ResetValues`. Deployments can also identify these option names, never their values: `DryRunRevision`, `Force`, `Devel`, `GenerateName`, `NameTemplate`, `TakeOwnership`, `RollbackOnFailure`, `RenderSubchartNotes`, `HideSecret`, `CaFile`, `CertFile`, `KeyFile`, `InsecureSkipTlsVerify`, `Username`, `Password`, `PassCredentials`, `PlainHttp`, `Keyring`, `Verify`, `DisableOpenApiValidation`, `EnableDns`, `DependencyUpdate`. Omit other context. Unknown identifiers are rejected without echoing them. A step can carry an outcome and a zero-based item index, not a hook name or log. With `System.Text.Json`, deserialization rechecks constructor invariants and reconstructs display text from the code.
 
 ## Operation map
 
@@ -45,82 +45,94 @@ One row per [baseline signature](https://github.com/GaTTGeng/HelmSharp/blob/b86f
 
 Today, `CommandResult.Succeeded` means `ExitCode == 0`. Neither `StandardOutput` nor `StandardError` proves whether a cluster write occurred. The stream can fail after emitting progress.
 
-The proposed column names the payload `T`, not a new interface. `[]` means an ordered read-only collection. Adapter rows deliberately keep their present result only. The names describe data, not permission to expose it over HTTP.
+The implemented and proposed columns name the payload `T`, not a new interface. `[]` means an ordered read-only collection. Adapter rows deliberately keep their present result only. The names describe data, not permission to expose it over HTTP.
 
 ### Release inspection
 
-| # | Member | Now | Proposed | Meaning |
+| # | Member | Now | Implemented payload | Meaning |
 | ---: | --- | --- | --- | --- |
-| 18 | `ListReleasesAsync` | C | `ReleaseSummary[]` | Ordered matches after selector and limit. Empty is success. |
-| 42 | `StatusAsync` | C | `ReleaseStatus` | Latest stored identity, chart, status, timestamps and notes. |
-| 43 | `StatusRevisionAsync` | C | `ReleaseStatus` | Same projection at the selected revision. |
-| 16 | `HistoryAsync` | C | `RevisionSummary[]` | Ordered stored revisions, including failed attempts. |
-| 14 | `GetValuesAsync` | C | `ReleaseValues` | Latest user or computed YAML and which form was returned. |
-| 15 | `GetValuesRevisionAsync` | C | `ReleaseValues` | Same projection at the selected revision. |
-| 12 | `GetManifestAsync` | C | `StoredManifest` | Release identity, revision and stored YAML; do not render again. |
-| 13 | `GetNotesAsync` | C | `StoredNotes` | Revision and optional rendered text, not a placeholder sentence. |
-| 11 | `GetHooksAsync` | C | `ReleaseHooks` | Revision and ordered hooks with events, weight, policies and last run. |
-| 10 | `GetAllAsync` | C | `ReleaseSnapshot` | Metadata, manifest and user values from one revision. |
+| 18 | `ListReleasesAsync` | C | `HelmReleaseSummary[]` | Ordered matches after selector and limit. Empty is success. |
+| 42 | `StatusAsync` | C | `HelmReleaseStatus` | Latest stored identity, chart, status, timestamps and notes. |
+| 43 | `StatusRevisionAsync` | C | `HelmReleaseStatus` | Same projection at the selected revision. |
+| 16 | `HistoryAsync` | C | `HelmRevisionSummary[]` | Ordered stored revisions, including failed attempts. |
+| 14 | `GetValuesAsync` | C | `HelmReleaseValues` | Latest user or computed YAML and which form was returned. |
+| 15 | `GetValuesRevisionAsync` | C | `HelmReleaseValues` | Same projection at the selected revision. |
+| 12 | `GetManifestAsync` | C | `HelmStoredManifest` | Release identity, revision and stored YAML; do not render again. |
+| 13 | `GetNotesAsync` | C | `HelmStoredNotes` | Revision and optional rendered text, not a placeholder sentence. |
+| 11 | `GetHooksAsync` | C | `HelmReleaseHooks` | Revision and ordered hooks with events, weight, policies and last run. |
+| 10 | `GetAllAsync` | C | `HelmReleaseSnapshot` | Metadata, manifest and user values from one revision. |
+
+`HelmReleaseInspection` implements these ten rows with eight `*ResultAsync` methods. Status and values use a single method each: revision zero names the ordinary operation in diagnostics, while a nonzero revision names `StatusRevisionAsync` or `GetValuesRevisionAsync`. For the other six, insert `Result` before `Async`. Each call reads at most one list or history. `ClusterMutation` is always `None`.
 
 ### Release lifecycle and tests
 
-| # | Member | Now | Proposed | Meaning |
+| # | Member | Now | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
-| 49 | `UpgradeInstallAsync` | C | `Deployment` | Install or upgrade, preview flag, attempted and persisted revision, recovery evidence. |
+| 49 | `UpgradeInstallAsync` | C | `HelmDeployment` | Install or upgrade, preview flag, attempted and persisted revision, recovery evidence. |
 | 50 | `UpgradeInstallStreamAsync` | S | Stream adapter | Keep progress, dry-run output and completion text. Choose the typed operation instead of replaying the stream. |
-| 32 | `RollbackAsync(HelmRollbackRequest)` | C | `Rollback` | Target, newly reserved revision if any, final persistence and recovery. |
-| 33 | `RollbackAsync(string)` | C | `Rollback` | Same outcome using the short form’s defaults. |
-| 47 | `UninstallAsync(HelmUninstallRequest)` | C | `Removal` | Deleted and retained resources, purge or retained history, tombstone revision if saved. |
-| 48 | `UninstallAsync(string)` | C | `Removal` | Same outcome using the short form’s defaults. |
-| 46 | `TestAsync` | C | `TestRun` | Per-hook pass, failure, timeout or not run; record evidence persistence separately. No raw logs. |
+| 32 | `RollbackAsync(HelmRollbackRequest)` | C | `HelmRollback` | Target, newly reserved revision if any, final persistence and recovery. |
+| 33 | `RollbackAsync(string)` | C | `HelmRollback` | Same outcome using the short form’s defaults. |
+| 47 | `UninstallAsync(HelmUninstallRequest)` | C | `HelmRemoval` | Deleted and retained resources, purge or retained history, tombstone revision if saved. |
+| 48 | `UninstallAsync(string)` | C | `HelmRemoval` | Same outcome using the short form’s defaults. |
+| 46 | `TestAsync` | C | `HelmTestRun` | Per-hook pass, failure, timeout or not run; record evidence persistence separately. No raw logs. |
+
+Rows 32–33 and 47–48 share two [request-based methods](../packages/action.md#typed-lifecycle) on `HelmClient`. `RollbackResultAsync` reports the selected target separately from the new revision. `UninstallResultAsync` distinguishes a tombstone save from a history purge. Cleanup counts describe acknowledgements, not proof of final absence.
+
+Row 46 is implemented in 2.2.0. [Release tests](../packages/action.md#typed-release-tests) return `HelmTestRun` on success. The structured execution log in `Evidence.Steps` identifies each test by index even when the run fails. A final `Save` step reports hook metadata persistence, not whether the tests passed.
 
 ### Rendering and chart inspection
 
-| # | Member | Now | Proposed | Meaning |
+In 2.2.0, `HelmRenderOperations` implements the first ten rows. Insert `Result` before `Async` in the command name. See the [rendering migration example](../packages/action.md#typed-rendering) for file export and diagnostic handling.
+
+| # | Member | Command | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
-| 44 | `TemplateAsync` | C | `Render` | Manifest YAML, without progress messages. |
-| 45 | `TemplateWithNotesAsync` | C | `RenderWithNotes` | Manifest and optional notes in separate fields. |
-| 8 | `DiffAsync` | C | `ManifestComparison` | Latest deployed manifest if present and proposed manifest; reads cluster history. |
-| 17 | `LintAsync` | C | `LintReport` | Chart identity and check counts. Findings are diagnostics; errors fail lint. |
-| 39 | `ShowManifestAsync` | C | `ChartManifest` | Rendered chart YAML, not a stored release. |
-| 37 | `ShowChartAsync` | C | `ChartMetadata` | Chart name, version, application version and metadata. |
-| 41 | `ShowValuesAsync` | C | `ChartDefaults` | Chart defaults as YAML, not release overrides. |
-| 40 | `ShowReadmeAsync` | C | `ChartReadme` | Optional README content, not a fallback message. |
-| 38 | `ShowCrdsAsync` | C | `ChartCrds` | Ordered CRD documents, possibly empty. |
-| 36 | `ShowAllAsync` | C | `ChartContents` | Metadata, defaults, templates by path, CRDs and optional notes. |
+| 44 | `TemplateAsync` | C | `HelmRender` | Manifest YAML, without progress messages. |
+| 45 | `TemplateWithNotesAsync` | C | `HelmRenderWithNotes` | Manifest and optional notes in separate fields. |
+| 8 | `DiffAsync` | C | `HelmManifestComparison` | Latest deployed manifest if present and proposed manifest; reads cluster history. |
+| 17 | `LintAsync` | C | `HelmLintReport` | Chart identity and check counts. Findings are diagnostics; errors fail lint. |
+| 39 | `ShowManifestAsync` | C | `HelmChartManifest` | Rendered chart YAML, not a stored release. |
+| 37 | `ShowChartAsync` | C | `HelmChartMetadata` | Chart name, version, application version and metadata. |
+| 41 | `ShowValuesAsync` | C | `HelmChartDefaults` | Chart defaults as YAML, not release overrides. |
+| 40 | `ShowReadmeAsync` | C | `HelmChartReadme` | Optional README content, not a fallback message. |
+| 38 | `ShowCrdsAsync` | C | `HelmChartCrds` | Ordered CRD documents, possibly empty. |
+| 36 | `ShowAllAsync` | C | `HelmChartContents` | Metadata, defaults, templates by path, CRDs and optional notes. |
 | 1 | `CreateAsync` | C | Command adapter | Keep the scaffold creation confirmation; this decision adds no authoring API. |
 
 ### Distribution and dependencies
 
-| # | Member | Now | Proposed | Meaning |
+In 2.2.0, [`HelmDistributionOperations`](../packages/action.md#typed-distribution) implements all eleven rows. Replace the command suffix `Async` with `ResultAsync`.
+
+| # | Member | Command | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
-| 19 | `PackageAsync(HelmPackageRequest)` | C | `ChartPackage` | Archive path and packaged chart identity. |
-| 20 | `PackageAsync(string)` | C | `ChartPackage` | Same archive outcome with scalar options. |
-| 21 | `PullAsync(HelmPullRequest)` | C | `ChartDownload` | Local output path and resolved chart reference when known. |
-| 22 | `PullAsync(string)` | C | `ChartDownload` | Same download outcome with scalar options. |
-| 23 | `PushAsync` | C | `Publication` | OCI reference, manifest digest and resolved reference. |
-| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `DependencyBuild` | Locked dependencies, staged archive outcomes and commit status. |
-| 3 | `DependencyBuildAsync(string)` | C | `DependencyBuild` | Same build outcome for a chart path. |
-| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `DependencyStatus[]` | Name, version, repository identity and observed status. |
-| 5 | `DependencyListAsync(string)` | C | `DependencyStatus[]` | Same list for a chart path. |
-| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `DependencyUpdate` | Resolved versions, lock write and archive outcomes. |
-| 7 | `DependencyUpdateAsync(string)` | C | `DependencyUpdate` | Same update outcome for a chart path. |
+| 19 | `PackageAsync(HelmPackageRequest)` | C | `HelmChartPackage` | Archive path and packaged chart identity. |
+| 20 | `PackageAsync(string)` | C | `HelmChartPackage` | Same archive outcome with scalar options. |
+| 21 | `PullAsync(HelmPullRequest)` | C | `HelmChartDownload` | Local output path and resolved chart reference when known. |
+| 22 | `PullAsync(string)` | C | `HelmChartDownload` | Same download outcome with scalar options. |
+| 23 | `PushAsync` | C | `OciChartPushResult` | OCI reference, manifest digest and resolved reference. |
+| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `HelmDependencyBuild` | Locked dependencies, staged archive outcomes and commit status. |
+| 3 | `DependencyBuildAsync(string)` | C | `HelmDependencyBuild` | Same build outcome for a chart path. |
+| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `IReadOnlyList<HelmDependencyStatus>` | Name, version, repository identity and observed status. |
+| 5 | `DependencyListAsync(string)` | C | `IReadOnlyList<HelmDependencyStatus>` | Same list for a chart path. |
+| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `HelmDependencyUpdate` | Resolved versions, lock write and archive outcomes. |
+| 7 | `DependencyUpdateAsync(string)` | C | `HelmDependencyUpdate` | Same update outcome for a chart path. |
 
 ### Repositories, search and metadata
 
-| # | Member | Now | Proposed | Meaning |
+[`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) implements rows 29, 35 (cached indexes only), 34 and 51 in 2.2.0. The other rows are outside this read-only subset.
+
+| # | Member | Command | Typed or proposed payload | Meaning |
 | ---: | --- | --- | --- | --- |
 | 26 | `RepoAddAsync` | C | `RepositoryChange` | Repository name and add outcome, without credentials. |
 | 30 | `RepoRemoveAsync` | C | `RepositoryChange` | Repository name and removal outcome. |
-| 29 | `RepoListAsync` | C | `RepositorySummary[]` | Configured names and sanitized endpoints. |
+| 29 | `RepoListAsync` | C | `IReadOnlyList<HelmRepositorySummary>` | Configured names and sanitized endpoints. |
 | 27 | `RepoIndexAsync(HelmRepoIndexRequest)` | C | `RepositoryIndex` | Written index path and whether a merge was requested. |
 | 28 | `RepoIndexAsync(string)` | C | `RepositoryIndex` | Same index output for a directory and optional URL. |
 | 31 | `RepoUpdateAsync` | C | `RepositoryRefresh` | Per-repository outcomes and counts, not just a batch exit code. |
-| 35 | `SearchRepoAsync` | C | `RepositoryMatch[]` | Repository and matching chart identities with versions. |
-| 34 | `SearchHubAsync` | C | `HubMatch[]` | Package summaries from the service response, not CLI JSON. |
+| 35 | `SearchRepoAsync` | C | `IReadOnlyList<HelmRepositoryMatch>` | Repository and matching chart identities with versions. |
+| 34 | `SearchHubAsync` | C | `IReadOnlyList<HelmHubMatch>` | Package summaries from the service response, not CLI JSON. |
 | 24 | `RegistryLoginAsync` | C | `CredentialChange` | Normalized host and storage outcome; no credential material. |
 | 25 | `RegistryLogoutAsync` | C | `CredentialChange` | Normalized host and removal outcome, including an absent entry. |
-| 51 | `VersionAsync` | C | `ProductVersion` | HelmSharp product version, not a Helm CLI version. |
+| 51 | `VersionAsync` | C | `HelmProductVersion` | HelmSharp product version, not a Helm CLI version. |
 | 9 | `EnvAsync` | C | Command adapter | Environment display only; do not copy paths into diagnostics. |
 
 For inspection, revision zero means the highest stored revision, not necessarily a deployed release. Rollback zero selects the previous non-uninstalled revision. Missing requested releases or revisions are errors; missing notes or an empty hook list are not. Computed values may be reconstructed for older records. Keep release name, namespace and resolved revision together in release projections.
@@ -133,7 +145,7 @@ Use `Info`, `Warning` or `Error`, a stable machine code, a category, a safe mess
 | --- | --- |
 | No dependencies to list | Success, empty collection, `Warning / dependency.none`. |
 | Invalid option combination or unsupported request flag | `Validation` error with the field identifier before writes. Null required objects and programmer misuse still throw argument exceptions. |
-| Missing revision, pending operation, invalid chart, render failure | Distinct codes, for example `release.revision_missing`, `release.pending`, `chart.invalid` and `render.failed`. Do not classify by matching exception text. |
+| Missing revision, pending operation, invalid chart, render failure | Distinct codes, for example `release.revision_missing`, `release.pending`, `release.revision_conflict`, `chart.invalid` and `render.failed`. Do not classify by matching exception text. |
 | Expected Kubernetes, storage, registry or I/O failure | Report the failing phase and category, e.g. `kube.forbidden`, `storage.save` or `registry.unavailable`. A status code alone is not a retry decision. |
 | Completed repository refresh with failed items | Return item outcomes and warnings for the failed repositories; successful batch completion does not mean every repository refreshed. A batch-level failure returns an error. |
 | Operation-owned deadline expired | `Timeout` error when the deadline is the known cause. Preserve effects already observed. |
@@ -162,10 +174,10 @@ The original 1.x plan was additive: use `<Operation>ResultAsync` (for example `S
 
 **2.0 has already shipped.** The historical 1.x → 2.0 migration is not a removal schedule for `CommandResult`. Existing 1.x-style callers keep the corresponding command methods on 2.x. Introduce compatible typed entry points separately in a minor release after source and binary checks. No deprecation starts here. A future stable removal requires replacement guidance, a non-error obsolete warning for at least one stable minor and six months, then an eligible major release under the [policy](../versioning.md). Do not change stored releases.
 
-### Two caller migrations (illustrative, not callable today)
+### Two caller migrations
 
-- **HTTP preview:** keep `TemplateAsync` until the typed entry point ships. Then call `TemplateResultAsync` once. For an authorized successful request, return the manifest field as YAML. Map a validation error to HTTP 400 with an allowlisted code, not stderr. A warning can accompany HTTP 200. Propagate request cancellation.
-- **Release automation:** replace the buffered `UpgradeInstallAsync` call with `UpgradeInstallResultAsync`, not an additional call after consuming the stream. Record the confirmed revision on success. For a pending conflict with `None`, wait for the active operation. For `Partial` or `Unknown`, inspect history and affected resources before retrying. On cancellation after dispatch, schedule the same reconciliation separately and rethrow.
+- **HTTP preview:** in 2.2.0, call `HelmRenderOperations.TemplateResultAsync` once. For an authorized successful request, return the manifest field as YAML. Map a validation error to HTTP 400 with an allowlisted code, not stderr. A warning can accompany HTTP 200. Propagate request cancellation.
+- **Release automation:** on the built-in client replace the buffered `UpgradeInstallAsync` call with `HelmClient.UpgradeInstallResultAsync`, not an additional call after consuming the stream. Record the confirmed revision on success. For a pending conflict with `None`, wait for the active operation. For `Partial` or `Unknown`, inspect history and affected resources before retrying. On cancellation after dispatch, schedule the same reconciliation separately and rethrow.
 
 ## Verification for follow-up changes
 

@@ -24,7 +24,7 @@ Retain a public compatibility façade and an **internal**, constructor-wired gra
 Dependencies flow down the following levels. A level can skip lower levels; it cannot call back up. Pass explicit domain values and narrow dependencies, not the client or its entire service graph.
 
 1. **Entry.** `HelmClient` preserves constructors, static shims, overloads and the observable timing of argument checks. Internal composition builds the graph once. Operation code never depends on `HelmClient` or `IHelmClient`.
-2. **Dispatch.** `UpgradeInstallOperation` adapts one asynchronous producer for both public output forms. It resolves inputs, handles preview, reads history and dispatches to either `InstallOperation` or `UpgradeOperation`. Today these paths are interleaved inside the iterator at line 182; fresh install has no separate declaration. `ChartDistributionOperation` may request dependency update before packaging, never the reverse.
+2. **Dispatch.** `UpgradeInstallOperation` adapts one asynchronous producer for both public output forms. It resolves inputs, handles preview, reads history and dispatches to either `InstallOperation` or `UpgradeOperation`. At the frozen baseline these paths were interleaved inside the iterator at line 182. See #286 and #287 below for the current split. `ChartDistributionOperation` may request dependency update before packaging, never the reverse.
 3. **Workflows.** Install owns first deployment; upgrade owns value reuse, three-way apply and choosing compensation. Rollback owns target selection and reservation identity. Uninstall owns deletion aggregation, keep policy and history disposition. Test owns test-hook ordering and reporting. Rendering, inspection, authoring, dependencies, repository, registry, hub search and environment have the separate owners in the map. No workflow delegates through another public entry point.
 4. **Shared transitions.** `ReleaseLifecycleCoordinator` handles only named transitions: record a failed attempt and recovery evidence, commit terminal state, supersede the correct revisions and prune. It uses `ReleaseHistoryPolicy`, `ManifestRecovery` and hook persistence for common rules. No command switch, chart resolution, rendering, general Kubernetes execution or CLI formatting. Operations own sequencing and supply bounded effects for compensation; they do not reach into another workflow. `LifecycleProgress` streams progress and recovery; it does not decide transitions.
 5. **Collaborators and adapters.** Share pure history/revision selection with diff, and `StoredHookCodec` with inspection, without giving either write access. `ReleaseInspector` receives read-only history access, not the mutating store or client. `HookExecutionWriter` alone refreshes and writes hook execution state for test and delete hooks. `ChartResolver` uses the repository factory and loader, never returns `CommandResult`. Factories, validators, value-file ordering, release naming, formatting and lower-level packages never reference workflows.
@@ -113,6 +113,36 @@ All three index overloads use the same local request handler. It copies the requ
 `CommandFormatter` owns the result streams, shared release diagnostics, lint report and indented web JSON. Operations still choose the data to serialize and whether to throw or return a failed command. Lint keeps warnings before errors and a final platform newline. JSON has no added newline.
 
 `HelmClient.GenerateReleaseName` delegates to `ReleaseNameGenerator`. Nonblank templates replace each case-insensitive `%RELEASE-NAME%` with the original chart argument. The default uses the filename without its last extension, truncates the stem to 20 characters and appends whole Unix seconds from the system clock. The naming tests use a fixed clock.
+
+### Fresh install in [#286](https://github.com/GaTTGeng/HelmSharp/issues/286)
+
+At this stage the dispatcher in `HelmClient` owned preview, session lifetime, pending checks and revision selection. Empty history and retained uninstall history select `InstallOperation`. It rejects value reuse, applies without an upgrade baseline and supplies fresh-install cleanup. A retry after a failed first install remains an **upgrade**: even without a deployed predecessor it must preserve deletion evidence for later retries.
+
+`DeploymentExecution` borrows that call's session and deadline. Install and upgrade supply their apply and recovery steps to the same live iterator. It renders and post-renders before namespace changes, runs hooks around apply, waits when requested and streams recovery before rethrowing. Command, stream and typed calls all use this sequence. Stopping enumeration does not drain it.
+
+`ReleaseLifecycleCoordinator` saves the terminal record with the operation token and saves failure evidence without it. There is no new pending write. Superseding and pruning follow a confirmed save. `ReleaseHistoryPolicy` selects labels and checks the latest pending status; `ManifestRecovery` identifies applied and cleaned documents. The upgrade baseline, three-way apply choice and restoration policy remained in the façade until #287.
+
+### Install and upgrade dispatch in [#287](https://github.com/GaTTGeng/HelmSharp/issues/287)
+
+`UpgradeInstallOperation` owns a single lazy producer. The buffered command appends one platform newline per chunk. The public iterator forwards the caller and enumerator cancellation token; the typed adapter records transitions without parsing output. Each enumeration owns its deadline and, after the preview exit, its release session. Stopping early disposes both without draining the workflow.
+
+After the pending check and revision selection, `InstallOperation` and `UpgradeOperation` supply policies to the same `DeploymentExecution`. Reuse prefers the latest deployed values, falling back to the highest revision; reset uses only the requested overrides. Upgrade selects the apply baseline after pre-hooks. `ManifestRecovery` overlays confirmed changes and deletions in revision order and compares resource identities across versions and scopes.
+
+Upgrade cleanup and atomic restoration remain independent. `ReleaseLifecycleCoordinator` saves failed attempts and cleanup evidence once. Only a failed save of **restoration** evidence gets the existing second attempt. A persistence error does not replace the original failure. Successful saves still precede superseding and pruning.
+
+### Rollback in [#288](https://github.com/GaTTGeng/HelmSharp/issues/288)
+
+`RollbackOperation` runs both command overloads and the typed adapter through one workflow. The convenience overload disables waiting. The current revision is the highest deployed one. An explicit target selects that exact record; zero selects the highest earlier revision that is not uninstalled. The new revision follows the highest number in **all** history, including later failures.
+
+The operation reserves that revision with its own ID before running the target's pre-hooks. It applies the target, removes current-only resources using the keep filter shared with uninstall in `ManifestRecovery`, then runs post-hooks and optionally waits. The terminal save, superseding and pruning run outside the caller deadline. Only superseding and pruning use the shared `ReleaseLifecycleCoordinator`.
+
+If reservation visibility is uncertain, recovery retries the same create-only reservation. Only an owned pending record can be marked failed. It records hook state and the completed subset of apply and cleanup without replacing the original exception. A successful recovery of the record does not mean the cluster was restored. `RollbackOperationTests` exercises selection, hook order, partial cleanup and reservation conflicts with in-memory responses.
+
+### Release test command in [#290](https://github.com/GaTTGeng/HelmSharp/issues/290)
+
+`ReleaseTestOperation` owns `TestAsync`. It reads options and checks server-side apply before opening a session. Only a positive effective timeout starts a timer. The command selects the latest deployed revision and returns early without a write for an absent release or an empty test set. `showLogs` remains a no-op.
+
+The command and typed service share `ReleaseTestExecution` and `HookExecutionWriter`, not one another's validation or output. The command saves hook metadata in `finally`, including on failure and caller cancellation. `ReleaseTestOperationTests` compares command output and request order through both the façade and the internal operation using in-memory Job and Pod responses.
 
 ## Observable behavior and regression evidence
 

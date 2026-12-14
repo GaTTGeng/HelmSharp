@@ -358,7 +358,7 @@ public HelmReleaseStore(Kubernetes client)
 public Task DeleteAsync(HelmReleaseRecord record, CancellationToken cancellationToken)
 ```
 
-源文件：[`src/HelmSharp.Release/HelmReleaseStore.cs#L229`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Release/HelmReleaseStore.cs#L229)
+源文件：[`src/HelmSharp.Release/HelmReleaseStore.cs#L241`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Release/HelmReleaseStore.cs#L241)
 
 Deletes one stored release revision.
 
@@ -396,7 +396,7 @@ Lists the latest active revision per release in a namespace (or all namespaces).
 public Task MarkStatusAsync(HelmReleaseRecord record, string status, CancellationToken cancellationToken)
 ```
 
-源文件：[`src/HelmSharp.Release/HelmReleaseStore.cs#L239`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Release/HelmReleaseStore.cs#L239)
+源文件：[`src/HelmSharp.Release/HelmReleaseStore.cs#L251`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Release/HelmReleaseStore.cs#L251)
 
 Updates a revision's status and timestamp and persists it.
 
@@ -420,7 +420,7 @@ Returns the next revision number for a release (max stored revision + 1, or 1 wh
 public Task PurgeAsync(string name, string ns, CancellationToken cancellationToken)
 ```
 
-源文件：[`src/HelmSharp.Release/HelmReleaseStore.cs#L221`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Release/HelmReleaseStore.cs#L221)
+源文件：[`src/HelmSharp.Release/HelmReleaseStore.cs#L227`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Release/HelmReleaseStore.cs#L227)
 
 Deletes all Helm release Secret records for the supplied release.
 

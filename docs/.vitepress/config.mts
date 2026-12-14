@@ -72,6 +72,7 @@ const englishSidebar = [
     text: 'Public API index',
     items: [
       { text: 'About the public API index', link: '/api/' },
+      { text: '2.x API stability', link: '/api/stability' },
       { text: 'Action API', link: '/api/generated/action' },
       { text: 'Chart API', link: '/api/generated/chart' },
       { text: 'Engine API', link: '/api/generated/engine' },
@@ -169,6 +170,7 @@ const chineseSidebar = [
     text: '公共 API 索引',
     items: [
       { text: '如何使用公共 API 索引', link: '/zh/api/' },
+      { text: '2.x API 稳定性清单', link: '/zh/api/stability' },
       { text: 'Action API', link: '/zh/api/generated/action' },
       { text: 'Chart API', link: '/zh/api/generated/chart' },
       { text: 'Engine API', link: '/zh/api/generated/engine' },

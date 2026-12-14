@@ -16,7 +16,7 @@ namespace HelmSharp.Tests;
 /// Chart scaffolding and filesystem operations (create/init layout, generated templates
 /// and metadata) exercised against real temp directories.
 /// </summary>
-public class ChartOperationsTests : IDisposable
+public partial class ChartOperationsTests : IDisposable
 {
     private readonly string _tempDir;
 
@@ -604,7 +604,7 @@ public class ChartOperationsTests : IDisposable
             }
         };
 
-        var labels = HelmClient.ResolveReleaseLabels(
+        var labels = ReleaseHistoryPolicy.ResolveReleaseLabels(
             history,
             isUpgrade: true,
             new Dictionary<string, string>
@@ -617,7 +617,7 @@ public class ChartOperationsTests : IDisposable
         Assert.Equal("production", labels["environment"]);
         Assert.Equal("true", labels["requested"]);
         Assert.False(labels.ContainsKey("old"));
-        Assert.Null(HelmClient.ResolveReleaseLabels(history, isUpgrade: false, requestedLabels: null));
+        Assert.Null(ReleaseHistoryPolicy.ResolveReleaseLabels(history, isUpgrade: false, requestedLabels: null));
     }
 
     [Fact]
@@ -655,7 +655,7 @@ public class ChartOperationsTests : IDisposable
               name: introduced
             """;
 
-        var attemptedOnly = HelmClient.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
+        var attemptedOnly = ManifestRecovery.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
 
         Assert.DoesNotContain("name: retained", attemptedOnly);
         Assert.Contains("name: introduced", attemptedOnly);
@@ -677,7 +677,7 @@ public class ChartOperationsTests : IDisposable
               name: same-name
             """;
 
-        var attemptedOnly = HelmClient.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
+        var attemptedOnly = ManifestRecovery.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
 
         Assert.Contains("apiVersion: example.com/v1", attemptedOnly);
         Assert.Contains("kind: Deployment", attemptedOnly);
@@ -700,7 +700,7 @@ public class ChartOperationsTests : IDisposable
               name: scaler
             """;
 
-        var attemptedOnly = HelmClient.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
+        var attemptedOnly = ManifestRecovery.GetAttemptedOnlyManifest(previous, attempted, "test-ns");
 
         Assert.True(string.IsNullOrWhiteSpace(attemptedOnly));
     }
@@ -735,7 +735,7 @@ public class ChartOperationsTests : IDisposable
               namespace: second-ignored
             """;
 
-        var attemptedOnly = await HelmClient.GetAttemptedOnlyManifestAsync(
+        var attemptedOnly = await ManifestRecovery.GetAttemptedOnlyManifestAsync(
             applier,
             previous,
             attempted,
@@ -778,7 +778,7 @@ public class ChartOperationsTests : IDisposable
               namespace: current-version-ignored
             """;
 
-        var attemptedOnly = await HelmClient.GetAttemptedOnlyManifestAsync(
+        var attemptedOnly = await ManifestRecovery.GetAttemptedOnlyManifestAsync(
             applier,
             previous,
             attempted,
@@ -868,7 +868,7 @@ public class ChartOperationsTests : IDisposable
                 helm.sh/resource-policy: keep
             """;
 
-        var filtered = HelmClient.FilterManifestForDeletion(manifest, "test-ns");
+        var filtered = ManifestRecovery.FilterManifestForDeletion(manifest, "test-ns");
 
         Assert.Contains("name: delete-me", filtered.Manifest);
         Assert.DoesNotContain("name: retain-me", filtered.Manifest);
@@ -2787,6 +2787,8 @@ public class ChartOperationsTests : IDisposable
 
             if (request.Method == HttpMethod.Delete && path.Contains("/configmaps/", StringComparison.Ordinal))
             {
+                if (path == releaseState.FailConfigMapDeletePath)
+                    return JsonResponse(request, HttpStatusCode.InternalServerError, """{"code":500}""");
                 releaseState.ConfigMaps.Remove(path);
                 return JsonResponse(request, HttpStatusCode.OK, "{}");
             }
@@ -2928,6 +2930,7 @@ public class ChartOperationsTests : IDisposable
         internal bool StallNextConfigMapWrite { get; set; }
         internal bool ConfigMapWriteWasCanceled { get; set; }
         internal bool FailNextConfigMapWrite { get; set; }
+        internal string? FailConfigMapDeletePath { get; init; }
         internal int FailWidgetDiscoveryRequestNumber { get; set; }
         internal int WidgetDiscoveryRequestCount { get; set; }
 

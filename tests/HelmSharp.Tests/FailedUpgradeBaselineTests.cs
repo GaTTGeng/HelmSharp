@@ -42,7 +42,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
             new HelmReleaseRecord { Revision = 3, Status = "failed", AppliedManifest = string.Empty, DeletedManifest = failedApplied }
         };
 
-        var resolved = HelmClient.ResolvePreviousManifestForUpgrade(history, "test-ns");
+        var resolved = ManifestRecovery.ResolvePreviousManifestForUpgrade(history, "test-ns");
 
         Assert.DoesNotContain("created-by-failed-chart", resolved, StringComparison.Ordinal);
     }
@@ -79,7 +79,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
             new HelmReleaseRecord { Revision = 2, Status = "failed", AppliedManifest = failedApplied }
         };
 
-        var resolved = HelmClient.ResolvePreviousManifestForUpgrade(history, "test-ns");
+        var resolved = ManifestRecovery.ResolvePreviousManifestForUpgrade(history, "test-ns");
 
         Assert.Contains("value: last", resolved, StringComparison.Ordinal);
         Assert.Contains("name: recovered-resource", resolved, StringComparison.Ordinal);
@@ -345,7 +345,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
               mode: enabled
             """;
 
-        var applied = HelmClient.GetSuccessfullyAppliedManifest(
+        var applied = ManifestRecovery.GetSuccessfullyAppliedManifest(
             manifest,
             ["Applied ClusterSetting/shared"],
             "test-ns");
@@ -384,13 +384,13 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
               value: first
             """;
 
-        var deletedDuringReverseTraversal = HelmClient.GetSuccessfullyDeletedManifest(
+        var deletedDuringReverseTraversal = ManifestRecovery.GetSuccessfullyDeletedManifest(
             manifest,
             ["Widget/test-ns/shared"],
             "test-ns");
         Assert.Contains("second.example/v1", deletedDuringReverseTraversal, StringComparison.Ordinal);
 
-        var remaining = HelmClient.RemoveCleanedDocuments(manifest, firstDeleted, "test-ns");
+        var remaining = ManifestRecovery.RemoveCleanedDocuments(manifest, firstDeleted, "test-ns");
 
         Assert.DoesNotContain("first.example/v1", remaining, StringComparison.Ordinal);
         Assert.Contains("second.example/v1", remaining, StringComparison.Ordinal);
@@ -428,11 +428,11 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
                   name: current
             """;
 
-        var restorationManifest = HelmClient.ConvertRestorationApiVersions(
+        var restorationManifest = ManifestRecovery.ConvertRestorationApiVersions(
             previousManifest,
             attemptedManifest,
             "test-ns");
-        var baselineManifest = HelmClient.ComposeAtomicRestorationBaseline(restorationManifest, string.Empty, string.Empty, "test-ns");
+        var baselineManifest = ManifestRecovery.ComposeAtomicRestorationBaseline(restorationManifest, string.Empty, string.Empty, "test-ns");
         var restored = HelmYaml.DeserializeDictionary(baselineManifest);
 
         Assert.Equal("networking.k8s.io/v1", HelmYaml.GetString(restored, "apiVersion"));
@@ -471,7 +471,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
               value: failed
             """;
 
-        var baselineManifest = HelmClient.ComposeAtomicRestorationBaseline(
+        var baselineManifest = ManifestRecovery.ComposeAtomicRestorationBaseline(
             restorationManifest,
             priorAppliedManifest,
             string.Empty,
@@ -527,7 +527,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
                       averageUtilization: 50
             """;
 
-        var restoration = HelmClient.ConvertRestorationApiVersions(previousManifest, attemptedManifest, "test-ns");
+        var restoration = ManifestRecovery.ConvertRestorationApiVersions(previousManifest, attemptedManifest, "test-ns");
 
         Assert.Contains("apiVersion: autoscaling/v2", restoration, StringComparison.Ordinal);
         Assert.DoesNotContain("targetCPUUtilizationPercentage", restoration, StringComparison.Ordinal);
@@ -538,7 +538,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
     {
         const string previousManifest = "apiVersion: extensions/v1beta1\nkind: Ingress\nmetadata:\n  name: legacy\n";
 
-        var restored = HelmClient.ConvertRestorationApiVersions(previousManifest, string.Empty, "test-ns");
+        var restored = ManifestRecovery.ConvertRestorationApiVersions(previousManifest, string.Empty, "test-ns");
         var document = HelmYaml.DeserializeDictionary(restored, StringComparer.Ordinal);
 
         Assert.Equal("extensions/v1beta1", HelmYaml.GetString(document, "apiVersion"));
@@ -562,7 +562,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
             rules: []
             """;
 
-        var restored = HelmYaml.DeserializeDictionary(HelmClient.ConvertRestorationApiVersions(
+        var restored = HelmYaml.DeserializeDictionary(ManifestRecovery.ConvertRestorationApiVersions(
             previousManifest,
             attemptedManifest,
             "test-ns"));
@@ -607,7 +607,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
                       image: example/portal:new
             """;
 
-        var restored = HelmYaml.DeserializeDictionary(HelmClient.ConvertRestorationApiVersions(
+        var restored = HelmYaml.DeserializeDictionary(ManifestRecovery.ConvertRestorationApiVersions(
             previousManifest,
             attemptedManifest,
             "test-ns"));
@@ -639,7 +639,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
               currentSetting: changed
             """;
 
-        var restoredManifest = HelmClient.ConvertRestorationApiVersions(
+        var restoredManifest = ManifestRecovery.ConvertRestorationApiVersions(
             previousManifest,
             attemptedManifest,
             "test-ns");
@@ -668,7 +668,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
             KubernetesTestClientBuilder.Create(new KubernetesApiHandler()),
             "helmsharp-test");
 
-        var attemptedOnly = await HelmClient.GetAttemptedOnlyManifestAsync(
+        var attemptedOnly = await ManifestRecovery.GetAttemptedOnlyManifestAsync(
             applier,
             previousManifest,
             attemptedManifest,
@@ -697,7 +697,7 @@ public sealed class FailedUpgradeBaselineTests : IDisposable
             KubernetesTestClientBuilder.Create(new KubernetesApiHandler()),
             "helmsharp-test");
 
-        var attemptedOnly = await HelmClient.GetAttemptedOnlyManifestAsync(
+        var attemptedOnly = await ManifestRecovery.GetAttemptedOnlyManifestAsync(
             applier,
             previousManifest,
             attemptedManifest,

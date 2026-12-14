@@ -69,7 +69,7 @@ public class HelmClientReleaseTests
     {
         const string previous = "apiVersion: extensions/v1beta1\nkind: Deployment\nmetadata:\n  name: app\nspec:\n  template: {}\n";
 
-        var converted = HelmClient.ConvertRestorationApiVersions(previous, string.Empty, "default");
+        var converted = ManifestRecovery.ConvertRestorationApiVersions(previous, string.Empty, "default");
 
         Assert.Contains("apiVersion: apps/v1", converted);
         Assert.Contains("kind: Deployment", converted);
@@ -90,7 +90,7 @@ public class HelmClientReleaseTests
               minAvailable: 1
             """;
 
-        var restored = HelmClient.ConvertRestorationApiVersions(previous, string.Empty, "default");
+        var restored = ManifestRecovery.ConvertRestorationApiVersions(previous, string.Empty, "default");
 
         Assert.Contains("apiVersion: policy/v1beta1", restored, StringComparison.Ordinal);
     }
@@ -107,7 +107,7 @@ public class HelmClientReleaseTests
               schedule: "0 2 * * *"
             """;
 
-        var restored = HelmClient.ConvertRestorationApiVersions(previous, string.Empty, "default");
+        var restored = ManifestRecovery.ConvertRestorationApiVersions(previous, string.Empty, "default");
 
         Assert.Contains("apiVersion: batch/v1beta1", restored, StringComparison.Ordinal);
     }
@@ -117,7 +117,7 @@ public class HelmClientReleaseTests
     {
         const string manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: removed\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: retained\n";
 
-        var remaining = HelmClient.RemoveCleanedDocuments(
+        var remaining = ManifestRecovery.RemoveCleanedDocuments(
             manifest,
             ["ConfigMap/release-ns/removed"],
             "release-ns");

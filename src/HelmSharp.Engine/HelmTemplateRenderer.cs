@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -149,6 +150,27 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
     /// </exception>
     public string Render()
     {
+        using var activity = EngineActivities.StartRender();
+        if (activity is not { IsAllDataRequested: true })
+            return RenderManifests();
+
+        try
+        {
+            var result = RenderManifests();
+            activity.SetStatus(ActivityStatusCode.Ok);
+            return result;
+        }
+        catch
+        {
+            // A render exception can contain chart paths, values or arbitrary fail text.
+            // Preserve it for the caller, never for the trace.
+            activity.SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
+    }
+
+    private string RenderManifests()
+    {
         // Stage 1 — registration: record every template path under its
         // chart-qualified name and harvest define bodies into _definedTemplates.
         // This runs before any rendering so include/template can resolve names
@@ -174,6 +196,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         var manifests = new List<RenderedManifest>();
         var errors = new List<(string Path, Exception Exception)>();
 
+        var renderRoot = _root with { IntegerLiterals = new(), WideIntCasts = new() };
+
         // Stage 2 — main chart: render each manifest-producing template.
         // Partial templates (_*.tpl) and NOTES.txt are helpers/notes and never
         // emit manifests. Per-template parse/unsupported errors are collected so
@@ -187,7 +211,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             try
             {
                 var withoutDefines = StripDefines(content);
-                var templateContext = _root with
+                var templateContext = renderRoot with
                 {
                     CurrentTemplatePath = path,
                     Variables = new Dictionary<string, object?>(_root.Variables, StringComparer.Ordinal)
@@ -216,7 +240,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
 
         // Stage 3 — subcharts: same rules, each rendered with values scoped to
         // its dependency identity.
-        RenderDescendants(_dependencyGraph, _root, _chart.Name, manifests, errors);
+        RenderDescendants(_dependencyGraph, renderRoot, _chart.Name, manifests, errors);
 
         // Stage 4 — only after every template has been attempted do collected
         // errors surface, so the exception reports all failures at once.
@@ -499,6 +523,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             childValues,
             new Dictionary<string, object?>(parentContext.Variables, StringComparer.Ordinal))
         {
+            IntegerLiterals = parentContext.IntegerLiterals,
+            WideIntCasts = parentContext.WideIntCasts,
             IsInstall = parentContext.IsInstall,
             IsUpgrade = parentContext.IsUpgrade,
             Revision = parentContext.Revision,
@@ -625,6 +651,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             var withoutDefines = StripDefines(content);
             var notesContext = _root with
             {
+                IntegerLiterals = new(),
+                WideIntCasts = new(),
                 CurrentTemplatePath = path,
                 Variables = new Dictionary<string, object?>(_root.Variables, StringComparer.Ordinal)
             };
@@ -1093,9 +1121,25 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         object? value = null;
         for (var i = 0; i < parts.Count; i++)
         {
+            // Parse numeric literals in the receiving helper's domain only. In
+            // particular, 010 and "010" are distinct operands for Sprig floats.
+            if (i == 0 && parts.Count > 1 && SprigFloat.IsLiteral(parts[0]))
+            {
+                var receiver = SplitArguments(parts[1]).FirstOrDefault();
+                if (receiver is "seq" or "toStrings" or "mustSlice")
+                {
+                    value = SequenceFunctions.Literal(parts[0]);
+                    continue;
+                }
+                if (receiver is "all" or "any" || SprigFloat.IsHelper(receiver))
+                {
+                    value = SprigFloat.Literal(parts[0]);
+                    continue;
+                }
+            }
             value = i == 0
                 ? EvaluateExpression(parts[i], context, null, hasPipelineValue: false)
-                : EvaluateExpression(parts[i], context, value, hasPipelineValue: true);
+                : EvaluateExpression(parts[i], context, value, hasPipelineValue: true, pipelineSource: parts[i - 1]);
         }
 
         return value;
@@ -1110,7 +1154,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         string expression,
         TemplateContext context,
         object? pipelineValue,
-        bool hasPipelineValue)
+        bool hasPipelineValue,
+        string? pipelineSource = null)
     {
         expression = expression.Trim();
         if (expression.Length == 0)
@@ -1156,6 +1201,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "wrapWith" => TextFunctions.WrapWith(tokens, context, pipelineValue, this),
             "initials" => StringFunctions.Initials(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "abbrev" => TextFunctions.Abbrev(tokens, context, pipelineValue, this),
+            "abbrevboth" or "splitn" => BoundedText.Evaluate(tokens, context, pipelineValue, hasPipelineValue, this),
             "trunc" => CoreFunctions.Trunc(tokens, context, pipelineValue, this),
             "untitle" => TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)).ToLowerInvariant(),
             "title" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
@@ -1177,6 +1223,10 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "shuffle" => StringFunctions.Shuffle(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "urlParse" => UrlFunctions.Parse(ResolveUrlArgument(tokens, context, pipelineValue, hasPipelineValue)),
             "urlJoin" => UrlFunctions.Join(ResolveUrlArgument(tokens, context, pipelineValue, hasPipelineValue)),
+            "regexQuoteMeta" or "mustRegexFind" or "mustRegexFindAll" or "mustRegexMatch" or
+            "mustRegexReplaceAll" or "mustRegexSplit" =>
+                StrictRegex.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
+
             // Sprig regex forms are `fn PATTERN INPUT …`: the pattern is the first
             // explicit argument and the subject comes from the pipeline (or the
             // next argument), so the calls below pass the subject before the pattern.
@@ -1217,14 +1267,17 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "mul" => FoldMathArgs(tokens, context, pipelineValue, "*"),
             "div" => FoldMathArgs(tokens, context, pipelineValue, "/"),
             "mod" => FoldMathArgs(tokens, context, pipelineValue, "%"),
-            "max" => MathFunctions.MathMax(ResolveDoubleList(tokens, context, pipelineValue)),
-            "min" => MathFunctions.MathMin(ResolveDoubleList(tokens, context, pipelineValue)),
+            "add1f" or "addf" or "subf" or "mulf" or "divf" or "maxf" or "minf" =>
+                SprigFloat.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
+            "biggest" => Biggest(tokens, context, pipelineValue, pipelineSource),
+            "max" => MathFunctions.MathMax(ResolveIntegerMathList(tokens, context, pipelineValue)),
+            "min" => MathFunctions.MathMin(ResolveIntegerMathList(tokens, context, pipelineValue)),
             "ceil" => MathFunctions.Ceil(ResolveDoubleArg(tokens, context, pipelineValue, 1)),
             "floor" => MathFunctions.Floor(ResolveDoubleArg(tokens, context, pipelineValue, 1)),
             "round" => MathFunctions.Round(ResolveDoubleArg(tokens, context, pipelineValue, 1),
                 tokens.Count > 2 ? (int)TypeConverters.ToLong(EvaluateToken(tokens.ElementAtOrDefault(2), context)) : 0),
-            "int64" => TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
-            "int" => (int)TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "int64" => SprigInteger.ToInt64(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "int" => CastInt(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context), context),
             "float64" => TypeConverters.ToDouble(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
 
             // Date/time functions
@@ -1266,6 +1319,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "b32dec" => EncodingHelpers.Base32Decode(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
 
             // Path functions
+            "osBase" or "osClean" or "osDir" or "osExt" or "osIsAbs" =>
+                OsPath.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
             "dir" => Path.GetDirectoryName(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))) ?? string.Empty,
             "base" => Path.GetFileName(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "ext" => Path.GetExtension(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
@@ -1291,6 +1346,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             // List functions
             "list" => tokens.Skip(1).Select(t => EvaluateToken(t, context)).ToList(),
             "tuple" => tokens.Skip(1).Select(t => EvaluateToken(t, context)).ToList(),
+            "chunk" or "mustChunk" or "mustFirst" or "mustInitial" or "mustLast" or "mustRest" or "mustSlice"
+                => StrictCollections.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
             "first" => CollectionsHelpers.First(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "last" => CollectionsHelpers.Last(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "rest" => CollectionsHelpers.Rest(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
@@ -1314,6 +1371,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                 tokens.Count > (pipelineValue != null ? 2 : 3)
                     ? (int)TypeConverters.ToLong(EvaluateToken(tokens.ElementAtOrDefault(pipelineValue != null ? 2 : 3), context))
                     : null),
+            "seq" or "toStrings" => SequenceFunctions.Evaluate(tokens, context, pipelineValue, pipelineSource, this),
             "until" => TextFunctions.Until(
                 (int)TypeConverters.ToLong(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
             "untilStep" => ResolveUntilStep(tokens, context, pipelineValue),
@@ -1363,6 +1421,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "coalesce" => tokens.Skip(1).Select(t => EvaluateToken(t, context)).FirstOrDefault(TypeConverters.IsTruthy),
             "empty" => !TypeConverters.IsTruthy(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "not" => !TypeConverters.IsTruthy(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
+            "all" or "any" => EvaluateAllAny(tokens, context, pipelineValue, pipelineSource),
             "and" => tokens.Skip(1).All(t => TypeConverters.IsTruthy(EvaluateToken(t, context))),
             "or" => tokens.Skip(1).Any(t => TypeConverters.IsTruthy(EvaluateToken(t, context))),
 
@@ -1375,6 +1434,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "ge" => CoreFunctions.CompareOp(tokens, context, pipelineValue, (a, _) => a >= 0, this),
 
             // JSON / YAML / TOML
+            "fromToml" or "toToml" or "fromJsonArray" or "fromYamlArray" or "mustFromJson" or "mustToPrettyJson" or "mustToRawJson"
+                => EvaluateSerialization(tokens, context, pipelineValue, hasPipelineValue),
             "toJson" => SerializationFunctions.ToJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "mustToJson" => SerializationFunctions.ToJson(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context)),
             "fromJson" => SerializationFunctions.FromJson(TypeConverters.ToTemplateString(pipelineValue ?? EvaluateToken(tokens.ElementAtOrDefault(1), context))),
@@ -1397,6 +1458,13 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
                         ? EvaluateToken(expression, context)
                         : throw new UnsupportedTemplateFeatureException($"Helm template function '{head}' is not supported by the managed renderer.")
         };
+    }
+
+    private static object CastInt(object? operand, TemplateContext context)
+    {
+        var result = SprigInteger.ToInt(operand);
+        if (result is long) context.WideIntCasts.Add(result, null);
+        return result;
     }
 
     private object EvaluateDate(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
@@ -1432,6 +1500,25 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         return hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
     }
 
+    private object? EvaluateSerialization(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
+    {
+        var function = tokens[0];
+        var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
+        if (count != 1)
+            throw new InvalidOperationException($"wrong number of args for {function}: want 1 got {count}");
+
+        // A missing value still occupies a pipeline argument. Evaluate before decoding:
+        // only parse failures, not upstream template errors, become diagnostic lists.
+        var value = hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
+        if (function == "toToml") return TemplateTomlWriter.Encode(value);
+        if (function is "mustToPrettyJson" or "mustToRawJson")
+            return MustJson.Encode(function, value);
+        if (!hasPipelineValue && tokens[1] == "nil")
+            throw new InvalidOperationException("cannot assign nil to string");
+        return TemplateData.Decode(function, value);
+    }
+
     private string ToYamlPretty(
         IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
     {
@@ -1439,6 +1526,49 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (count != 1)
             throw new InvalidOperationException($"wrong number of args for toYamlPretty: want 1 got {count}");
         return PrettyYaml.Serialize(hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context));
+    }
+
+    private bool EvaluateAllAny(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, string? pipelineSource)
+    {
+        // These are ordinary Sprig functions, not the short-circuiting Go built-ins.
+        // Evaluate every argument first: a later call can fail or mutate an earlier map.
+        var values = new object?[tokens.Count - 1 + (pipelineSource is null ? 0 : 1)];
+        if (pipelineSource is not null)
+        {
+            RejectNilCommand(pipelineSource);
+            values[^1] = pipelineValue; // A missing key still supplies one empty operand.
+        }
+        for (var i = 1; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (token[0] == '(') RejectNilCommand(token);
+            // Resolve bare zero-argument calls (e.g. list), not just literal and path tokens.
+            values[i - 1] = SprigFloat.IsLiteral(token)
+                ? SprigFloat.Literal(token)
+                : EvaluateExpression(token, context, null, hasPipelineValue: false);
+        }
+        return tokens[0] == "all" ? values.All(Nonempty) : values.Any(Nonempty);
+
+        static bool Nonempty(object? value) => value switch
+        {
+            // Sprig checks length, not the content of a string or its elements.
+            string text => text.Length != 0,
+            UrlByteString raw => raw.Bytes.Length != 0,
+            TemplateFiles files => files.HasEntries,
+            System.Collections.ICollection items => items.Count != 0,
+            System.Collections.IEnumerable items => items.Cast<object?>().Any(),
+            _ => TypeConverters.IsTruthy(value)
+        };
+
+        static void RejectNilCommand(string command)
+        {
+            // nil is a valid argument but cannot be executed as a pipeline stage.
+            var text = command.AsSpan();
+            while (text.Length > 1 && text[0] == '(' && text[^1] == ')')
+                text = text[1..^1].Trim();
+            if (text.SequenceEqual("nil")) throw new InvalidOperationException("nil is not a command");
+        }
     }
 
     private List<object?> EvaluateFunctionArguments(
@@ -1593,8 +1723,8 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             "typeOf" => TypeFunctions.TypeOf(value),
             "kindOf" => TypeFunctions.KindOf(value),
             "toString" => TypeConverters.ToTemplateString(value),
-            "int64" => TypeConverters.ToLong(value),
-            "int" => (int)TypeConverters.ToLong(value),
+            "int64" => SprigInteger.ToInt64(value),
+            "int" => SprigInteger.ToInt(value),
             "float64" => TypeConverters.ToDouble(value),
             "title" => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(TypeConverters.ToTemplateString(value)),
             "untitle" => TypeConverters.ToTemplateString(value).ToLowerInvariant(),
@@ -1692,8 +1822,23 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (token == "false") return false;
         if (token == "nil") return null;
         // A bare zero-argument function in an argument position is evaluated by Go templates.
+        if (token == "now") return DateTimeOffset.UtcNow;
+        if (token is "chunk" or "mustChunk" or "mustFirst" or "mustInitial" or "mustLast" or "mustRest" or "mustSlice")
+            return StrictCollections.Evaluate([token], context, null, null, this);
+        if (token is "seq" or "toStrings") return SequenceFunctions.Evaluate([token], context, null, null, this);
+        if (token is "all" or "any") return EvaluateAllAny([token], context, null, null);
+        if (SprigFloat.IsHelper(token)) return SprigFloat.Evaluate([token], context, null, null, this);
+        if (token is "osBase" or "osClean" or "osDir" or "osExt" or "osIsAbs")
+            return OsPath.Evaluate([token], context, null, null, this);
         if (token == "dict") return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        if (long.TryParse(token, out var l)) return l;
+        if (long.TryParse(token, out var l))
+        {
+            // Retain the existing boxed long for equality and conversion. Its identity
+            // travels through assignments and collections, but not an int64 cast.
+            object literal = l;
+            context.IntegerLiterals.Add(literal, null);
+            return literal;
+        }
         if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return d;
         if (token == "$")
             return CreateRootDot(context);
@@ -1899,6 +2044,7 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         private readonly Dictionary<string, byte[]> _files;
+        internal bool HasEntries => _files.Count != 0;
 
         public TemplateFiles(IDictionary<string, byte[]> files)
         {
@@ -2465,24 +2611,69 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
     // ────────────────────────────────────────────────────────────
     //  MATH HELPERS — resolve args here, compute in MathFunctions
     // ────────────────────────────────────────────────────────────
+    private long Biggest(
+        IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, string? pipelineSource)
+    {
+        if (tokens.Count == 1 && pipelineSource is null)
+            throw new InvalidOperationException("wrong number of args for biggest: want at least 1 got 0");
+
+        if (pipelineSource == "nil")
+            throw new InvalidOperationException("nil is not a command");
+
+        // Sprig aliases biggest to its integer max. The managed max has legacy
+        // double semantics; don't round a 64-bit operand through that helper.
+        var largest = long.MinValue;
+        for (var i = 1; i < tokens.Count; i++)
+            largest = Math.Max(largest, Operand(EvaluateToken(tokens[i], context), tokens[i]));
+
+        // A missing key yields null, but still supplies an operand.
+        return pipelineSource is null ? largest : Math.Max(largest, Operand(pipelineValue, pipelineSource));
+
+        static long Operand(object? value, string source)
+        {
+            // EvaluateToken falls back to double for oversized decimal literals.
+            // Go rejects these before conversion, unlike overflowing quoted strings.
+            if (value is long or double)
+            {
+                var literal = source.AsSpan().Trim();
+                while (literal.Length > 1 && literal[0] == '(' && literal[^1] == ')')
+                    literal = literal[1..^1].Trim();
+                var digits = !literal.IsEmpty && (literal[0] is '+' or '-') ? literal[1..] : literal;
+                if (!digits.IsEmpty && digits.IndexOfAnyExceptInRange('0', '9') < 0)
+                {
+                    if (digits.Length > 1 && digits[0] == '0')
+                    {
+                        if (digits.ContainsAny('8', '9'))
+                            throw new InvalidOperationException($"invalid octal literal: {literal}");
+                        return SprigInteger.ToInt64(literal.ToString());
+                    }
+                    if (value is double)
+                        throw new InvalidOperationException($"{literal} overflows int");
+                }
+            }
+
+            // Match the pinned 64-bit Helm CLI even on runtimes that saturate a
+            // floating-point conversion to long.MaxValue.
+            if (value is double d && !(d >= long.MinValue && d < -(double)long.MinValue))
+                return long.MinValue;
+            return SprigInteger.ToInt64(value);
+        }
+    }
+
     private long Add1(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, bool hasPipelineValue)
     {
         var count = tokens.Count - 1 + (hasPipelineValue ? 1 : 0);
         if (count != 1)
             throw new ArgumentException($"wrong number of args for add1: want 1 got {count}");
         var value = hasPipelineValue ? pipelineValue : EvaluateToken(tokens[1], context);
-        // Sprig's integer conversion rejects fractional strings rather than truncating them.
-        var number = value is string s && !long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _)
-            ? 0L
-            : TypeConverters.ToLong(value);
-        return unchecked(number + 1);
+        return unchecked(SprigInteger.ToInt64(value) + 1);
     }
 
     /// <summary>
     /// Left-folds arguments through a binary operator for Sprig's
     /// <c>add</c>/<c>sub</c>/<c>mul</c>/<c>div</c>/<c>mod</c>. When invoked through a
-    /// pipeline the piped value is the first operand (leftmost), matching Go's
-    /// template pipeline semantics where the piped value is prepended as an argument.
+    /// pipeline this fold still treats the piped value as the first operand,
+    /// unlike Go templates, which append it after the explicit arguments.
     /// </summary>
     private object FoldMathArgs(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue, string op)
     {
@@ -2490,19 +2681,19 @@ public sealed class HelmTemplateRenderer : IEvaluationContext
         if (pipelineValue != null) args.Insert(0, pipelineValue);
         if (args.Count == 0) return 0L;
 
-        var result = TypeConverters.ToDouble(args[0]);
+        var result = SprigInteger.ToArithmeticOperand(args[0]);
         for (var i = 1; i < args.Count; i++)
-            result = (double)MathFunctions.MathOp(result, TypeConverters.ToDouble(args[i]), op);
+            result = (double)MathFunctions.MathOp(result, SprigInteger.ToArithmeticOperand(args[i]), op);
 
         // Exact equality with the floor detects integral results without rounding.
         // ReSharper disable once CompareOfFloatsByEqualityOperator
         return result == Math.Floor(result) ? (long)result : result;
     }
 
-    private List<double> ResolveDoubleList(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue)
+    private List<double> ResolveIntegerMathList(IReadOnlyList<string> tokens, TemplateContext context, object? pipelineValue)
     {
-        var args = tokens.Skip(1).Select(t => TypeConverters.ToDouble(EvaluateToken(t, context))).ToList();
-        if (pipelineValue != null) args.Insert(0, TypeConverters.ToDouble(pipelineValue));
+        var args = tokens.Skip(1).Select(t => SprigInteger.ToArithmeticOperand(EvaluateToken(t, context))).ToList();
+        if (pipelineValue != null) args.Insert(0, SprigInteger.ToArithmeticOperand(pipelineValue));
         return args;
     }
 

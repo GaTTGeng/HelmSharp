@@ -12,48 +12,7 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
     {
-        var context = await contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(request.Namespace);
-        var chart = await charts.ResolveAndLoadAsync(request.Chart, null, context.Options, cancellationToken);
-        return await RenderAsync(chart, request, ns, withNotes: false, cancellationToken);
-    }
-
-    // Only plain template resolves remote references. Notes load the supplied path directly.
-    public async Task<CommandResult> TemplateWithNotesAsync(
-        HelmTemplateRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var context = await contexts.CreateAsync(cancellationToken);
-        var ns = context.ResolveNamespace(request.Namespace);
-        var chart = await charts.LoadAsync(request.Chart, cancellationToken);
-        return await RenderAsync(chart, request, ns, withNotes: true, cancellationToken);
-    }
-
-    private static async Task<CommandResult> RenderAsync(
-        HelmChart chart,
-        HelmTemplateRequest request,
-        string ns,
-        bool withNotes,
-        CancellationToken cancellationToken)
-    {
-        var valuesFiles = ValuesFileOrder.Combine(request.ValuesFile, request.ValuesFiles);
-        var values = await HelmValues.BuildAsync(
-            chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues,
-            request.SetStringValues, request.SetJsonValues, cancellationToken);
-        var renderer = new HelmTemplateRenderer(
-            chart,
-            request.ReleaseName,
-            ns,
-            values,
-            request.KubeVersion,
-            request.ApiVersions,
-            request.IsUpgrade);
-        var manifest = renderer.Render();
-        if (request.PostRenderer is not null)
-            manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
-
-        if (withNotes)
-            return Ok(manifest + "\n---\n# NOTES.txt:\n" + renderer.RenderNotes());
+        var (manifest, _, ns) = await RenderAsync(request, false, cancellationToken);
 
         // Output to directory if specified
         if (!string.IsNullOrWhiteSpace(request.OutputDir))
@@ -81,5 +40,44 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         }
 
         return Ok(manifest);
+    }
+
+    public async Task<CommandResult> TemplateWithNotesAsync(
+        HelmTemplateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var (manifest, notes, _) = await RenderAsync(request, true, cancellationToken);
+        return Ok(manifest + "\n---\n# NOTES.txt:\n" + notes);
+    }
+
+    // Only plain template resolves remote references. Notes load the supplied path directly.
+    internal async Task<(string Manifest, string Notes, string Namespace)> RenderAsync(
+        HelmTemplateRequest request, bool withNotes, CancellationToken cancellationToken, RenderAttempt? attempt = null)
+    {
+        var context = await contexts.CreateAsync(cancellationToken);
+        var ns = context.ResolveNamespace(request.Namespace);
+        var chart = withNotes
+            ? await charts.LoadAsync(request.Chart, cancellationToken, attempt)
+            : await charts.ResolveAndLoadAsync(request.Chart, null, context.Options, cancellationToken, attempt);
+
+        attempt?.Enter(RenderStep.Values);
+        var valuesFiles = ValuesFileOrder.Combine(request.ValuesFile, request.ValuesFiles);
+        var values = await HelmValues.BuildAsync(
+            chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues,
+            request.SetStringValues, request.SetJsonValues, cancellationToken);
+        attempt?.Enter(RenderStep.Render);
+        var renderer = new HelmTemplateRenderer(
+            chart,
+            request.ReleaseName,
+            ns,
+            values,
+            request.KubeVersion,
+            request.ApiVersions,
+            request.IsUpgrade);
+        var manifest = renderer.Render();
+        if (request.PostRenderer is not null)
+            manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
+
+        return (manifest, withNotes ? renderer.RenderNotes() : string.Empty, ns);
     }
 }

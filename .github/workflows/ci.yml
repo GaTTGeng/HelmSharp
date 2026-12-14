@@ -109,3 +109,26 @@ jobs:
             artifacts/packages/*.nupkg
             artifacts/packages/*.snupkg
           if-no-files-found: error
+
+      - name: Collect product coverage
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -B scripts/test_collect_coverage.py
+          python3 -B scripts/collect_coverage.py --ci
+
+      - name: Upload product coverage
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: product-coverage
+          path: |
+            artifacts/coverage/coverage.cobertura.xml
+            artifacts/coverage/summary.md
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Check product coverage floors
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 -B scripts/test_check_coverage.py
+          python3 -B scripts/check_coverage.py

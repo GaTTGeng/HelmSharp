@@ -151,6 +151,11 @@ public sealed class HelmChartRepository : IDisposable
     public async Task<string> PullChartAsync(
         HelmPullRequest request,
         CancellationToken cancellationToken = default)
+        => (await PullWithReferenceAsync(request, cancellationToken)).Path;
+
+    // Preserve the selection from this download; never reconstruct it from a filename or a signed URL.
+    internal async Task<(string Path, string? ResolvedReference)> PullWithReferenceAsync(
+        HelmPullRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ChartReference))
@@ -159,7 +164,7 @@ public sealed class HelmChartRepository : IDisposable
 
         // Local path
         if (Directory.Exists(chartRef) || File.Exists(chartRef))
-            return chartRef;
+            return (chartRef, null);
 
         // OCI reference
         if (chartRef.StartsWith("oci://", StringComparison.OrdinalIgnoreCase))
@@ -327,7 +332,7 @@ public sealed class HelmChartRepository : IDisposable
         return results;
     }
 
-    private static IEnumerable<HelmChartSearchResult> SearchIndex(
+    internal static IEnumerable<HelmChartSearchResult> SearchIndex(
         HelmRepoIndex index,
         string keyword,
         string? repositoryName)
@@ -425,7 +430,7 @@ public sealed class HelmChartRepository : IDisposable
         return index;
     }
 
-    private static HttpMessageHandler CreateConfiguredRepositoryHandler(HelmRepository repository)
+    internal static HttpMessageHandler CreateConfiguredRepositoryHandler(HelmRepository repository)
     {
         var handler = new HttpClientHandler
         {
@@ -436,12 +441,13 @@ public sealed class HelmChartRepository : IDisposable
             handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
         else if (!string.IsNullOrWhiteSpace(repository.CaFile))
         {
-            var trustedRoots = LoadCertificates(repository.CaFile);
+            var trustedRoots = TlsCertificateFiles.Repository.LoadRoots(repository.CaFile);
             handler.ServerCertificateCustomValidationCallback = (_, certificate, serverChain, sslPolicyErrors) =>
                 ValidateCustomCertificate(certificate, serverChain, sslPolicyErrors, trustedRoots);
         }
-        if (!string.IsNullOrWhiteSpace(repository.CertFile))
-            handler.ClientCertificates.Add(LoadClientCertificate(repository.CertFile, repository.KeyFile));
+        var clientCertificate = TlsCertificateFiles.Repository.LoadClient(repository.CertFile, repository.KeyFile);
+        if (clientCertificate is not null)
+            handler.ClientCertificates.Add(clientCertificate);
         return handler;
     }
 
@@ -536,7 +542,7 @@ public sealed class HelmChartRepository : IDisposable
             validationChain.ChainPolicy.ExtraStore.Add(serverChain.ChainElements[index].Certificate);
     }
 
-    private async Task<string> PullTraditionalChartAsync(
+    private async Task<(string Path, string? ResolvedReference)> PullTraditionalChartAsync(
         HelmPullRequest request,
         CancellationToken cancellationToken)
     {
@@ -545,6 +551,7 @@ public sealed class HelmChartRepository : IDisposable
         string archiveFileName;
         string archiveUrl;
         string? expectedDigest = null;
+        string? resolvedReference = null;
         var username = request.Username;
         var password = request.Password;
         bool passCredentials;
@@ -645,6 +652,7 @@ public sealed class HelmChartRepository : IDisposable
             archiveUrl = archiveUri.AbsoluteUri;
             archiveFileName = $"{chartName}-{entry.Version}.tgz";
             expectedDigest = entry.Digest;
+            resolvedReference = $"{chartName}:{entry.Version}";
         }
 
         var chartBytes = configuredRepository is null
@@ -676,7 +684,7 @@ public sealed class HelmChartRepository : IDisposable
         await WriteAllBytesAtomicallyAsync(archivePath, chartBytes, cancellationToken);
 
         if (!request.Untar)
-            return archivePath;
+            return (archivePath, resolvedReference);
 
         var extractionRoot = Path.GetFullPath(string.IsNullOrWhiteSpace(request.UntarDirectory)
             ? destination
@@ -702,7 +710,7 @@ public sealed class HelmChartRepository : IDisposable
                 Directory.Delete(extractDirectory, recursive: true);
 
             Directory.Move(tempExtractDirectory, extractDirectory);
-            return extractDirectory;
+            return (extractDirectory, resolvedReference);
         }
         catch
         {
@@ -782,30 +790,30 @@ public sealed class HelmChartRepository : IDisposable
             PassCredentialsAll = repository.PassCredentialsAll
         };
 
-    private static HelmChartVersion ResolveChartVersion(
+    internal static HelmChartVersion ResolveChartVersion(
         HelmRepoIndex index,
         string chartName,
         string? versionConstraint,
         bool exactVersion = false)
     {
-        if (!index.Entries.TryGetValue(chartName, out var versions))
-            throw new InvalidOperationException($"Chart '{chartName}' not found in repository.");
+        // Limit the span to the in-memory lookup. Index fetch and archive download
+        // must run under the caller's original trace context.
+        using var activity = RepoActivities.StartVersionResolution();
+        if (activity is not { IsAllDataRequested: true })
+            return HelmChartVersionResolver.ResolveEntry(index, chartName, versionConstraint, exactVersion);
 
-        var entry = exactVersion
-            ? versions.FirstOrDefault(candidate =>
-                string.Equals(candidate.Version, versionConstraint?.Trim(), StringComparison.Ordinal))
-            : HelmChartVersionResolver.Resolve(versions, versionConstraint);
-        if (entry is not null)
+        try
+        {
+            var entry = HelmChartVersionResolver.ResolveEntry(index, chartName, versionConstraint, exactVersion);
+            activity.SetStatus(System.Diagnostics.ActivityStatusCode.Ok);
             return entry;
-
-        var requested = string.IsNullOrWhiteSpace(versionConstraint)
-            ? "latest stable version"
-            : exactVersion
-                ? $"exact version '{versionConstraint}'"
-                : $"version constraint '{versionConstraint}'";
-        throw new InvalidOperationException(
-            $"Chart '{chartName}' has no version satisfying {requested}. Available versions: " +
-            string.Join(", ", versions.Select(candidate => candidate.Version)));
+        }
+        catch
+        {
+            // Lookup failures can include chart names, constraints and available versions.
+            activity.SetStatus(System.Diagnostics.ActivityStatusCode.Error);
+            throw;
+        }
     }
 
     private static bool IsArchiveUrl(string value)
@@ -875,7 +883,7 @@ public sealed class HelmChartRepository : IDisposable
         return await ExtractChartToCacheAsync(pulled.ChartArchive, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<string> PullFromOciAsync(
+    private async Task<(string Path, string? ResolvedReference)> PullFromOciAsync(
         HelmPullRequest request,
         CancellationToken cancellationToken)
     {
@@ -916,7 +924,7 @@ public sealed class HelmChartRepository : IDisposable
                 provenancePath,
                 pulled.Provenance,
                 cancellationToken).ConfigureAwait(false);
-            return archivePath;
+            return (archivePath, pulled.ResolvedReference);
         }
 
         var extractionRoot = Path.GetFullPath(string.IsNullOrWhiteSpace(request.UntarDirectory)
@@ -947,7 +955,7 @@ public sealed class HelmChartRepository : IDisposable
                 extractDirectory,
                 tempExtractDirectory).ConfigureAwait(false);
 
-            return extractDirectory;
+            return (extractDirectory, pulled.ResolvedReference);
         }
         finally
         {
@@ -1601,30 +1609,6 @@ public sealed class HelmChartRepository : IDisposable
            && left.InsecureSkipTlsVerify == right.InsecureSkipTlsVerify
            && left.PassCredentialsAll == right.PassCredentialsAll;
 
-    private static X509Certificate2 LoadClientCertificate(string certFile, string? keyFile)
-    {
-        if (!string.IsNullOrWhiteSpace(keyFile))
-            return X509Certificate2.CreateFromPemFile(certFile, keyFile);
-#pragma warning disable SYSLIB0057 // X509CertificateLoader is not available on all target frameworks.
-        return File.ReadAllText(certFile).Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal)
-            ? X509Certificate2.CreateFromPemFile(certFile)
-            : new X509Certificate2(certFile);
-#pragma warning restore SYSLIB0057
-    }
-
-    private static X509Certificate2Collection LoadCertificates(string certFile)
-    {
-        var certificates = new X509Certificate2Collection();
-        var content = File.ReadAllText(certFile);
-        if (content.Contains("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal))
-            certificates.ImportFromPem(content);
-        else
-#pragma warning disable SYSLIB0057 // X509CertificateLoader is not available on all target frameworks.
-            certificates.Import(certFile);
-#pragma warning restore SYSLIB0057
-        return certificates;
-    }
-
     private static void ValidateRepositoryName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Contains('/', StringComparison.Ordinal))
@@ -1640,7 +1624,7 @@ public sealed class HelmChartRepository : IDisposable
         return uri.AbsoluteUri.TrimEnd('/');
     }
 
-    private static string ResolveCacheDirectory(HelmRepositoryOptions options)
+    internal static string ResolveCacheDirectory(HelmRepositoryOptions options)
         => ResolveCacheDirectory(
             options,
             Environment.GetEnvironmentVariable("HELM_REPOSITORY_CACHE"),
@@ -1697,7 +1681,7 @@ public sealed class HelmChartRepository : IDisposable
         return Path.Combine(userProfile, ".cache", "helm", "repository");
     }
 
-    private static string ResolveRepositoryConfigPath(HelmRepositoryOptions options)
+    internal static string ResolveRepositoryConfigPath(HelmRepositoryOptions options)
         => ResolveRepositoryConfigPath(options, Environment.GetEnvironmentVariable("HELM_REPOSITORY_CONFIG"));
 
     internal static string ResolveRepositoryConfigPath(HelmRepositoryOptions options, string? environmentRepositoryConfigPath)

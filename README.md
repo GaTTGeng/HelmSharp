@@ -11,7 +11,7 @@ HelmSharp is a managed .NET library for rendering Helm-style charts and driving 
 
 The project is under active development. M1 (Helm template parity), M2 (chart packaging and repository parity), M3 (release lifecycle parity), and M4 (Kubernetes apply, wait, and cleanup semantics) are verified with focused fixtures, controlled Kubernetes API tests, a disposable kind lifecycle lane, and selected public Helm charts. Later milestones expand OCI registry support, public SDK hardening, and Sprig/renderer compatibility.
 
-The latest published version is **2.1.0**. The M2 chart-distribution, M3 release-lifecycle, and M4 Kubernetes apply/wait/cleanup runtime capabilities described below and in the linked guides are available in the 2.1.0 NuGet packages.
+The examples target HelmSharp **2.2.0**. Use the same version for all HelmSharp packages. Before upgrading, review the [plugin source, Kubernetes version and rendering changes](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md#220---2026-12-14).
 
 Documentation site: [https://gattgeng.github.io/HelmSharp/](https://gattgeng.github.io/HelmSharp/)
 

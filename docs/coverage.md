@@ -15,9 +15,38 @@ Do not run another test process against the same checkout or shared ports. The c
 
 On success, read `artifacts/coverage/summary.md` or open `artifacts/coverage/coverage.cobertura.xml` in a Cobertura viewer. Paths are relative to the repository. Inspect a class's lines with `hits="0"` and its partial `condition-coverage` values to locate gaps. Only these two files are report outputs; do not attach the test output directory or logs. A failed command does not refresh earlier results. Run `python3 -B scripts/test_collect_coverage.py` to check the report logic with small fixtures.
 
+## Pull request artifact
+
+On pull requests, the normal CI job runs the report fixtures and then `python3 -B scripts/collect_coverage.py --ci` after the existing tests and packaging. This separate, serialized measurement reuses the Release build and measures only `HelmSharp.Tests` on `net10.0`. It does not combine results from multiple frameworks. Use the command above for local work; `--ci` requires a prebuilt checkout and a fresh output directory.
+
+Open **Actions → CI → the pull request run → Artifacts → product-coverage** within three days. The artifact contains only `coverage.cobertura.xml` and `summary.md`. The collector checks the source paths and expected Cobertura fields before upload. It does not include Coverlet JSON, test logs or fixture files. If collection fails, inspect the coverage step for a test failure, missing report pair, unexpected metadata or inconsistent totals.
+
+## Coverage floors on pull requests
+
+After upload, **Check product coverage floors** runs the offline fixtures and checks the same two reports. A failed gate leaves the artifact available for diagnosis. Reproduce from the checkout that generated it:
+
+```sh
+python3 -B scripts/test_check_coverage.py
+python3 -B scripts/check_coverage.py
+```
+
+The checker defaults to `artifacts/coverage`. To inspect a downloaded artifact, pass the directory containing only its two extracted files as the last argument. The checker does not run tests or download data.
+
+| Scope | [PR #486 CI](https://github.com/GaTTGeng/HelmSharp/actions/runs/49168408324) lines | CI branches | Minimum lines | Minimum branches |
+| --- | ---: | ---: | ---: | ---: |
+| All products | 16211/18626 (87.03%) | 10906/14070 (77.51%) | 60% | 45% |
+| HelmSharp.Engine | 3345/3697 (90.47%) | 3326/4146 (80.22%) | 85% | 75% |
+| HelmSharp.Kube | 2052/2684 (76.45%) | 2050/2823 (72.61%) | 72% | 68% |
+| HelmSharp.Release | 524/544 (96.32%) | 143/221 (64.70%) | 92% | 60% |
+
+The aggregate starts at the [#229](https://github.com/GaTTGeng/HelmSharp/issues/229) targets. Each core floor leaves about 3–5 percentage points below the lower of the CI measurement and the earlier baseline below. This gives smaller projects room for changes in the number of executable paths. Ratchet floors up in a reviewed change after repeated measurements show a sustained gain. Do not lower them or exclude product code to make a failing run pass.
+
+- **Exit 1:** at least one metric is below its floor or has no measured points. The checker compares integer counts, not rounded rates. It sums all projects before division and checks each core project separately. Inspect the reported project and metric in the artifact, compare missed lines and branch paths with the diff, add tests and recollect.
+- **Exit 2:** the report pair is missing, duplicated, malformed or inconsistent. Check the checkout and report directory, then collect a fresh pair together. Do not combine runs or edit percentages.
+
 ## Measured baseline
 
-Snapshot of [8b35aeb](https://github.com/GaTTGeng/HelmSharp/commit/8b35aebfa7056b59e87ce27e6c94c3772e22c533) on Linux x64, .NET SDK 10.0.405, runtime 10.0.16, Coverlet collector 10.1.1. The serialized run passed 2196 tests. These are observations, not thresholds. CI artifact publishing and enforcement are separate work.
+Snapshot of [8b35aeb](https://github.com/GaTTGeng/HelmSharp/commit/8b35aebfa7056b59e87ce27e6c94c3772e22c533) on Linux x64, .NET SDK 10.0.405, runtime 10.0.16, Coverlet collector 10.1.1. The serialized run passed 2196 tests.
 
 | Product assembly | Lines | Branches |
 | --- | ---: | ---: |

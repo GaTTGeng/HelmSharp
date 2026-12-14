@@ -36,7 +36,7 @@ if (!result.Succeeded)
 return Results.Text(result.StandardOutput, "text/yaml");
 ```
 
-`HelmSharp.Action` 还提供[类型化结果和诊断基础类型](concepts/operation-results.md)。设计中的各操作专用方法尚未提供；现有命令方法保留原返回类型。
+`HelmSharp.Action` 还提供[类型化结果和诊断基础类型](concepts/operation-results.md)。从 2.2.0 起，部分操作支持类型化结果，详见 [Action 指南](packages/action.md#typed-release-inspection)。现有命令方法保留原返回类型。
 
 ## 使用生成的公共 API 索引
 

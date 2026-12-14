@@ -1,14 +1,14 @@
 using System.Runtime.CompilerServices;
 using System.Text;
-using HelmSharp.Chart;
-using HelmSharp.Engine;
 using HelmSharp.Kube;
 using HelmSharp.Registry;
 using HelmSharp.Release;
 using HelmSharp.Repo;
 using k8s;
-using k8s.Autorest;
 using static HelmSharp.Action.CommandFormatter;
+using static HelmSharp.Action.HookExecutionWriter;
+using static HelmSharp.Action.ManifestRecovery;
+using static HelmSharp.Action.ReleaseHistoryPolicy;
 
 namespace HelmSharp.Action;
 
@@ -45,6 +45,9 @@ public class HelmClient : IHelmClient,
     private readonly DependencyOperation _dependencies;
     private readonly RepositoryOperation _repositories;
     private readonly RegistryOperation _registry;
+    private readonly ReleaseTestOperation _releaseTests;
+    private readonly UpgradeInstallOperation _upgradeInstall;
+    private readonly RollbackOperation _rollback;
 
     /// <summary>
     /// Creates a client using default Kubernetes and chart-repository factories.
@@ -83,6 +86,9 @@ public class HelmClient : IHelmClient,
         _distribution = new ChartDistributionOperation(_contexts, createChartRepository, _dependencies.UpdateAsync);
         _repositories = new RepositoryOperation(_contexts, () => createChartRepository(null));
         _registry = new RegistryOperation(_contexts);
+        _releaseTests = new ReleaseTestOperation(_contexts, _sessions);
+        _upgradeInstall = new UpgradeInstallOperation(_contexts, _charts, _sessions);
+        _rollback = new RollbackOperation(_contexts, _sessions);
     }
 
     /// <summary>Reports the HelmSharp product version (no cluster access).</summary>
@@ -121,18 +127,22 @@ public class HelmClient : IHelmClient,
     /// </summary>
     /// <exception cref="ArgumentException">The request fails validation (missing names, conflicting flags).</exception>
     /// <exception cref="NotSupportedException">The request uses an option the managed lifecycle does not implement.</exception>
-    public async Task<CommandResult> UpgradeInstallAsync(
+    public Task<CommandResult> UpgradeInstallAsync(
         HelmUpgradeInstallRequest request,
         CancellationToken cancellationToken = default)
-    {
-        var output = new StringBuilder();
-        await foreach (var line in UpgradeInstallStreamAsync(request, cancellationToken))
-        {
-            output.AppendLine(line);
-        }
+        => _upgradeInstall.ExecuteAsync(request, cancellationToken);
 
-        return Ok(output.ToString());
-    }
+    /// <summary>
+    /// Installs, upgrades or previews a trusted release once. Returns its identity on success
+    /// and separate evidence of confirmed writes and recovery, without command output.
+    /// </summary>
+    /// <param name="request">The same request used by the command API.</param>
+    /// <param name="cancellationToken">Caller cancellation throws, even if writes have already occurred.</param>
+    /// <returns>Inspect mutation certainty and persisted revision before considering a retry.</returns>
+    public Task<HelmOperationResult<HelmDeployment>> UpgradeInstallResultAsync(
+        HelmUpgradeInstallRequest request,
+        CancellationToken cancellationToken = default)
+        => _upgradeInstall.ExecuteResultAsync(request, cancellationToken);
 
     /// <summary>
     /// Streams progress lines for an install/upgrade: chart load, CRD install, pre-hooks,
@@ -144,1172 +154,8 @@ public class HelmClient : IHelmClient,
         HelmUpgradeInstallRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        // --- 1. Validate request and pin down the operation scope ---
-        // A single timeout covers hooks, apply, and readiness wait, matching Helm's
-        // --timeout semantics for the whole lifecycle operation.
-        RequestValidator.ValidateUpgradeRequest(request);
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var options = context.Options;
-        RequestValidator.ValidateServerSideApplyOption(options);
-        var timeout = context.ResolveTimeout(request.TimeoutSeconds);
-        using var operation = OperationTimeout.Start(cancellationToken, timeout);
-        var operationToken = operation.Token;
-        var ns = context.ResolveNamespace(request.Namespace);
-
-        // --- 2. Load chart and collect the user-supplied values overrides ---
-        yield return $"Loading chart {request.Chart}";
-        var chart = await _charts.ResolveAndLoadAsync(request.Chart, request.Version, options, operationToken);
-
-        // Validate kubeVersion compatibility
-        if (!string.IsNullOrWhiteSpace(chart.KubeVersion) && !string.IsNullOrWhiteSpace(options.KubeVersion))
-        {
-            var (compatible, message) = KubeVersionValidator.ValidateForInstall(chart.KubeVersion, options.KubeVersion);
-            if (!compatible)
-            {
-                yield return $"[WARNING] {message}";
-                throw new InvalidOperationException(message);
-            }
-        }
-
-        var valuesFiles = ValuesFileOrder.Combine(request.ValuesFile, request.ValuesFiles);
-        var providedOverrides = await HelmValues.BuildOverridesAsync(valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues, request.SetStringValues, request.SetJsonValues, operationToken);
-
-        // --- 3. Dry-run early exit ---
-        // Renders the manifest and returns before any cluster access or release-store
-        // writes; DryRunIsUpgrade/DryRunRevision let callers preview an upgrade render.
-        if (request.DryRun)
-        {
-            var dryRunValues = HelmValues.BuildFromOverrides(chart, providedOverrides);
-            var dryRunRenderer = new HelmTemplateRenderer(
-                chart,
-                request.ReleaseName,
-                ns,
-                dryRunValues,
-                options.KubeVersion,
-                options.ApiVersions,
-                request.DryRunIsUpgrade,
-                request.DryRunRevision);
-            var dryRunManifest = dryRunRenderer.Render();
-            if (request.PostRenderer is not null)
-                dryRunManifest = await request.PostRenderer.RunAsync(dryRunManifest, operationToken);
-            if (!string.IsNullOrWhiteSpace(dryRunManifest))
-                yield return dryRunManifest.TrimEnd();
-            yield return $"Release {request.ReleaseName} dry run complete";
-            yield break;
-        }
-
-        // --- 4. Load release history and guard against concurrent operations ---
-        using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
-        var client = session.Client;
-        var store = session.Store;
-        var existingHistory = await LoadReleaseHistoryForUpgradeInstallAsync(
-            store,
-            request.ReleaseName,
-            ns,
-            request.CreateNamespace || !request.Install,
-            operationToken);
-        if (HasActivePendingOperation(existingHistory))
-            throw new InvalidOperationException(OperationInProgress(request.ReleaseName));
-
-        // --- 5. Resolve install-vs-upgrade state and render the manifest ---
-        // isUpgrade drives .Release.IsUpgrade and which pre/post hook events fire;
-        // revision is the number this operation will store if it succeeds.
-        var (isUpgrade, revision) = ReleaseHistoryPolicy.ResolveReleaseRenderState(existingHistory);
-        if (!isUpgrade && !request.Install)
-            throw new InvalidOperationException(ReleaseNotFound(request.ReleaseName));
-
-        var overrides = ResolveUpgradeOverrides(existingHistory, isUpgrade, request.ReuseValues, providedOverrides);
-        var values = HelmValues.BuildFromOverrides(chart, overrides);
-        var renderer = new HelmTemplateRenderer(
-            chart,
-            request.ReleaseName,
-            ns,
-            values,
-            options.KubeVersion,
-            options.ApiVersions,
-            isUpgrade,
-            revision);
-        var manifest = renderer.Render();
-        if (request.PostRenderer is not null)
-            manifest = await request.PostRenderer.RunAsync(manifest, operationToken);
-
-        // --- 6. Namespace and CRDs, before any release resources are applied ---
-        if (request.CreateNamespace)
-        {
-            await KubernetesManifestApplier.EnsureNamespaceAsync(client, ns, operationToken);
-            yield return $"Namespace {ns} is ready";
-        }
-
-        // Pre-install CRDs from the chart's crds/ directory
-        if (!request.SkipCRDs && chart.Crds.Count > 0)
-        {
-            yield return $"Installing {chart.Crds.Count} CRDs...";
-            var crdApplier = new KubernetesManifestApplier(client, options.FieldManager);
-            foreach (var crd in chart.Crds)
-            {
-                var crdYaml = HelmYaml.Serialize(crd);
-                var crdResults = new List<string>();
-                var crdError = (string?)null;
-                try
-                {
-                    await foreach (var resource in crdApplier.ApplyAsync(crdYaml, ns, operationToken))
-                    {
-                        crdResults.Add($"  CRD applied: {resource}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // CRD failures are downgraded to warnings: a partially-managed CRD set
-                    // must not abort the release. The main apply below is the hard failure point.
-                    crdError = ex.Message;
-                }
-                foreach (var line in crdResults) yield return line;
-                if (crdError is not null) yield return $"  CRD warning: {crdError}";
-            }
-        }
-
-        // --- 7. Build the release record for this attempt ---
-        // Status is optimistically "deployed"; any later failure rewrites it via
-        // PersistFailedLifecycleAsync before the original error is rethrown.
-        // Extract hooks from manifest
-        var (mainManifest, hooks) = HelmHookExecutor.ExtractHooks(manifest, ns);
-        var attemptedAt = DateTimeOffset.UtcNow;
-        var firstDeployedAt = existingHistory.Count == 0
-            ? attemptedAt
-            : existingHistory.Min(record => record.FirstDeployedAt ?? record.UpdatedAt);
-        var releaseRecord = new HelmReleaseRecord
-        {
-            Name = request.ReleaseName,
-            Namespace = ns,
-            Revision = revision,
-            Status = "deployed",
-            ChartName = chart.Name,
-            ChartVersion = chart.Version,
-            AppVersion = chart.AppVersion,
-            ChartApiVersion = chart.ApiVersion,
-            ChartDescription = chart.Description,
-            ChartType = chart.Type,
-            ChartKubeVersion = chart.KubeVersion,
-            ChartValuesYaml = chart.ValuesYaml,
-            RawChartJson = HelmV3ReleaseCodec.CreateChartSnapshot(chart),
-            Manifest = mainManifest,
-            ValuesYaml = HelmValues.ToYaml(overrides),
-            ComputedValuesYaml = HelmValues.ToYaml(values),
-            FirstDeployedAt = firstDeployedAt,
-            UpdatedAt = attemptedAt,
-            Description = request.Description ?? (isUpgrade ? "Upgrade complete" : "Install complete"),
-            Notes = renderer.RenderNotes(),
-            Hooks = hooks.Select(ToReleaseHook).ToList(),
-            Labels = ResolveReleaseLabels(existingHistory, isUpgrade, request.Labels)
-        };
-
-        // --- 8. Pre-hooks: run before any resource is applied ---
-        if (!request.DisableHooks && hooks.Count > 0)
-        {
-            var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
-            var preEvent = isUpgrade ? HelmHookEvent.PreUpgrade : HelmHookEvent.PreInstall;
-            await foreach (var hookLine in StreamWithFailureHandlingAsync(
-                               hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, preEvent, ns, operationToken),
-                               // ReSharper disable once AccessToModifiedClosure // Recovery runs before the outer iterator advances or changes this operation state.
-                               error => PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), error, null, mainManifest, existingHistory, isUpgrade, request, ns))
-                               .WithCancellation(operationToken))
-            {
-                yield return hookLine;
-            }
-        }
-
-        // --- 9. Apply the main manifest ---
-        var applier = new KubernetesManifestApplier(client, options.FieldManager);
-        var previousManifest = isUpgrade
-            ? ResolvePreviousManifestForUpgrade(existingHistory, ns)
-            : null;
-        var applyOperation = previousManifest is null
-            ? applier.ApplyAsync(mainManifest, ns, operationToken)
-            : applier.ApplyUpgradeAsync(mainManifest, previousManifest, ns, operationToken);
-        var applied = 0;
-        var appliedResources = new List<string>();
-        Exception? applyError = null;
-        try
-        {
-            await foreach (var resource in applyOperation.WithCancellation(operationToken))
-            {
-                applied++;
-                appliedResources.Add($"Applied {resource}");
-            }
-        }
-        catch (Exception ex)
-        {
-            applyError = ex;
-        }
-
-        // Emit progress lines before recovery output so the failure reads chronologically.
-        foreach (var line in appliedResources)
+        await foreach (var line in _upgradeInstall.ExecuteStreamAsync(request, cancellationToken))
             yield return line;
-
-        if (applyError is not null)
-        {
-            // Failure-recovery branch: persist the failed record, run atomic/cleanup-on-fail
-            // recovery, stream its lines, then rethrow the original apply error.
-            var recovery = await PersistFailedLifecycleAsync(
-                store,
-                WithHookExecution(releaseRecord, hooks),
-                applyError,
-                applier,
-                mainManifest,
-                existingHistory,
-                isUpgrade,
-                request,
-                ns,
-                GetSuccessfullyAppliedManifest(mainManifest, appliedResources, ns));
-            foreach (var line in recovery)
-                yield return line;
-            throw applyError;
-        }
-
-        // --- 10. Post-hooks: run only after a successful apply ---
-        if (!request.DisableHooks && hooks.Count > 0)
-        {
-            var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
-            var postEvent = isUpgrade ? HelmHookEvent.PostUpgrade : HelmHookEvent.PostInstall;
-            await foreach (var hookLine in StreamWithFailureHandlingAsync(
-                               hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, postEvent, ns, operationToken),
-                               // ReSharper disable once AccessToModifiedClosure // Recovery runs before the outer iterator advances or changes this operation state.
-                               error => PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), error, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest))
-                               .WithCancellation(operationToken))
-            {
-                yield return hookLine;
-            }
-        }
-
-        // --- 11. Wait for resources to become ready ---
-        // The wait is driven by a hand-rolled enumerator (not await foreach) so a wait
-        // failure can run recovery and stream its lines before the error is rethrown.
-        if ((request.Wait || request.Atomic) && !request.DryRun)
-        {
-            yield return $"Waiting for resources to be ready (timeout: {timeout}s)...";
-            var waiter = new KubernetesResourceWaiter(client, timeout);
-            await using var waitEnumerator = waiter
-                .WaitForReadyAsync(mainManifest, ns, waitForJobs: request.WaitForJobs, cancellationToken: operationToken)
-                .GetAsyncEnumerator(operationToken);
-            while (true)
-            {
-                string? waitLine = null;
-                Exception? waitError = null;
-                var hasNext = false;
-                try
-                {
-                    hasNext = await waitEnumerator.MoveNextAsync();
-                    if (hasNext)
-                        waitLine = waitEnumerator.Current;
-                }
-                catch (Exception ex)
-                {
-                    waitError = ex;
-                }
-
-                if (waitLine is not null)
-                    yield return waitLine;
-                if (waitError is not null)
-                {
-                    // Failure-recovery branch, same as apply: atomic restores the previous
-                    // revision, cleanup-on-fail deletes what this attempt introduced.
-                    var recovery = await PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), waitError, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest);
-                    foreach (var line in recovery)
-                        yield return line;
-                    throw waitError;
-                }
-                if (!hasNext)
-                    break;
-            }
-        }
-
-        // --- 12. Persist the completed revision ---
-        List<string>? saveRecovery = null;
-        Exception? saveError = null;
-        try
-        {
-            var completedAt = DateTimeOffset.UtcNow;
-            releaseRecord = releaseRecord with
-            {
-                UpdatedAt = completedAt,
-                FirstDeployedAt = existingHistory.Count == 0 ? completedAt : firstDeployedAt,
-                Hooks = hooks.Select(ToReleaseHook).ToList()
-            };
-            await store.SaveAsync(releaseRecord, operationToken);
-        }
-        catch (Exception ex)
-        {
-            // Resources are already live even though the record could not be stored.
-            // Recovery still runs so atomic/cleanup-on-fail semantics hold here too.
-            saveRecovery = await PersistFailedLifecycleAsync(store, WithHookExecution(releaseRecord, hooks), ex, applier, mainManifest, existingHistory, isUpgrade, request, ns, mainManifest);
-            saveError = ex;
-        }
-        if (saveRecovery is not null)
-            foreach (var line in saveRecovery)
-                yield return line;
-        if (saveError is not null)
-            throw saveError;
-
-        // --- 13. Supersede prior revisions and prune history ---
-        // Final-save vs operation-timeout: everything below runs under CancellationToken.None.
-        // Once the new revision is durable, preserve the single-active-revision invariant
-        // even if the caller's operation timeout expires during finalization.
-        await SupersedeDeployedReleasesAsync(store, existingHistory, CancellationToken.None);
-
-        // Enforce max history
-        var maxHistory = request.MaxHistory ?? options.MaxHistory;
-        if (maxHistory > 0)
-        {
-            await PruneOldReleasesAsync(store, request.ReleaseName, ns, maxHistory, CancellationToken.None);
-        }
-
-        yield return $"Release {request.ReleaseName} revision {revision} deployed ({applied} resources)";
-    }
-
-    /// <summary>
-    /// Computes the labels stored on the new revision: upgrades inherit the latest revision's
-    /// labels, then requested labels override them. Returns null when the result is empty.
-    /// </summary>
-    internal static Dictionary<string, string>? ResolveReleaseLabels(
-        IReadOnlyCollection<HelmReleaseRecord> history,
-        bool isUpgrade,
-        IDictionary<string, string>? requestedLabels)
-    {
-        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (isUpgrade)
-        {
-            var inherited = history.MaxBy(record => record.Revision)?.Labels;
-            if (inherited is not null)
-            {
-                foreach (var (key, value) in inherited)
-                    labels[key] = value;
-            }
-        }
-
-        if (requestedLabels is not null)
-        {
-            foreach (var (key, value) in requestedLabels)
-                labels[key] = value;
-        }
-
-        return labels.Count == 0 ? null : labels;
-    }
-
-    internal static string? ResolvePreviousManifestForUpgrade(
-        IReadOnlyCollection<HelmReleaseRecord> history,
-        string defaultNamespace)
-    {
-        var previousRecord = history
-            .Where(record => string.Equals(record.Status, "deployed", StringComparison.OrdinalIgnoreCase))
-            .MaxBy(record => record.Revision);
-
-        var failedRevisions = history
-            .Where(record => (previousRecord is null || record.Revision > previousRecord.Revision) &&
-                             string.Equals(record.Status, "failed", StringComparison.OrdinalIgnoreCase) &&
-                             (record.AppliedManifest is not null || record.DeletedManifest is not null))
-            .OrderBy(record => record.Revision)
-            .ToList();
-        if (failedRevisions.Count == 0)
-            return previousRecord?.Manifest;
-
-        // Failed lifecycle attempts may each apply a different prefix of resources before failing.
-        // Overlay their known successes in revision order; later attempts win per identity,
-        // while resources never reached by any attempt retain the deployed baseline, if present.
-        var documentsByIdentity = KubernetesManifestApplier.SplitDocumentsPublic(previousRecord?.Manifest ?? string.Empty)
-            .Select(document => (Document: document, Identity: ManifestIdentity.Parse(document, defaultNamespace)))
-            .Where(item => item.Identity is not null)
-            .GroupBy(item => ManifestIdentityKey(item.Identity!), StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Last().Document, StringComparer.Ordinal);
-        foreach (var failedRevision in failedRevisions)
-        {
-            foreach (var document in KubernetesManifestApplier.SplitDocumentsPublic(failedRevision.DeletedManifest ?? string.Empty))
-            {
-                var identity = ManifestIdentity.Parse(document, defaultNamespace);
-                if (identity is not null)
-                    documentsByIdentity.Remove(ManifestIdentityKey(identity));
-            }
-
-            foreach (var document in KubernetesManifestApplier.SplitDocumentsPublic(failedRevision.AppliedManifest ?? string.Empty))
-            {
-                var identity = ManifestIdentity.Parse(document, defaultNamespace);
-                if (identity is not null)
-                    documentsByIdentity[ManifestIdentityKey(identity)] = document;
-            }
-        }
-
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine, documentsByIdentity.Values);
-    }
-
-    internal static string GetSuccessfullyAppliedManifest(
-        string manifest,
-        IReadOnlyList<string> appliedResources,
-        string defaultNamespace)
-    {
-        if (appliedResources.Count == 0)
-            return string.Empty;
-
-        var appliedDocuments = new List<string>(appliedResources.Count);
-        var appliedIndex = 0;
-        foreach (var document in KubernetesManifestApplier.SplitDocumentsPublic(manifest))
-        {
-            var identity = ManifestIdentity.Parse(document, defaultNamespace);
-            if (identity is null)
-                continue;
-
-            // Applier progress names are yielded in manifest order, one for each successful
-            // resource, so matching them identifies the exact successful documents before a failure.
-            var namespacedDisplayName = identity.DisplayName;
-            var clusterScopedDisplayName = $"{identity.Kind}/{identity.Name}";
-            if (!string.Equals(appliedResources[appliedIndex], $"Applied {namespacedDisplayName}", StringComparison.Ordinal) &&
-                !string.Equals(appliedResources[appliedIndex], $"Applied {clusterScopedDisplayName}", StringComparison.Ordinal))
-                continue;
-
-            appliedDocuments.Add(document);
-            appliedIndex++;
-            if (appliedIndex == appliedResources.Count)
-                break;
-        }
-
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine, appliedDocuments);
-    }
-
-    internal static string GetSuccessfullyDeletedManifest(
-        string manifest,
-        IReadOnlyList<string> deletedResources,
-        string defaultNamespace)
-    {
-        var reverseManifest = string.Join(
-            Environment.NewLine + "---" + Environment.NewLine,
-            KubernetesManifestApplier.SplitDocumentsPublic(manifest).Reverse());
-        return GetSuccessfullyAppliedManifest(
-            reverseManifest,
-            deletedResources.Select(resource => $"Applied {resource}").ToList(),
-            defaultNamespace);
-    }
-
-    // Guards the single-active-operation invariant: a pending-* record means another
-    // lifecycle is mid-flight and must not be interleaved with a new one.
-    private static bool HasActivePendingOperation(IReadOnlyCollection<HelmReleaseRecord> history)
-    {
-        var latest = history.MaxBy(record => record.Revision);
-        return latest?.Status.StartsWith("pending-", StringComparison.OrdinalIgnoreCase) == true;
-    }
-
-    /// <summary>
-    /// Resolves the user-supplied values overrides for an upgrade. With reuse-values, the last
-    /// deployed revision's stored user values are used as the base and the provided overrides are
-    /// merged on top; otherwise the provided overrides are used as-is.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">Reuse-values was requested without an existing release.</exception>
-    private static Dictionary<string, object?> ResolveUpgradeOverrides(
-        IReadOnlyCollection<HelmReleaseRecord> history,
-        bool isUpgrade,
-        bool reuseValues,
-        Dictionary<string, object?> providedOverrides)
-    {
-        if (!reuseValues)
-            return providedOverrides;
-
-        if (!isUpgrade)
-            throw new InvalidOperationException("ReuseValues requires an existing release.");
-
-        var latest = history
-            .Where(record => string.Equals(record.Status, "deployed", StringComparison.OrdinalIgnoreCase))
-            .MaxBy(record => record.Revision)
-            ?? history.MaxBy(record => record.Revision);
-        if (latest is null)
-            throw new InvalidOperationException("ReuseValues requires an existing release.");
-
-        var result = HelmYaml.DeserializeDictionary(latest.ValuesYaml);
-        MergeValues(result, providedOverrides);
-        return result;
-    }
-
-    // Recursive map merge matching Helm's values coalescing: nested maps are merged key by
-    // key, while scalars and lists from the source replace the target wholesale.
-    private static void MergeValues(
-        Dictionary<string, object?> target,
-        IReadOnlyDictionary<string, object?> source)
-    {
-        foreach (var (key, value) in source)
-        {
-            if (target.TryGetValue(key, out var existing) &&
-                existing is Dictionary<string, object?> targetMap &&
-                value is Dictionary<string, object?> sourceMap)
-            {
-                MergeValues(targetMap, sourceMap);
-                continue;
-            }
-
-            target[key] = value;
-        }
-    }
-
-    // Marks every previously deployed revision as superseded so history retains exactly one
-    // deployed revision (Helm's single-active-revision invariant).
-    private static async Task SupersedeDeployedReleasesAsync(
-        HelmReleaseStore store,
-        IEnumerable<HelmReleaseRecord> history,
-        CancellationToken cancellationToken)
-    {
-        foreach (var record in history.Where(record =>
-                     string.Equals(record.Status, "deployed", StringComparison.OrdinalIgnoreCase)))
-        {
-            await store.MarkStatusAsync(record, "superseded", cancellationToken);
-        }
-    }
-
-    // Relays a streamed operation while intercepting failures so the recover callback can
-    // persist lifecycle evidence (failed record, cleanup, restore) before rethrowing.
-    private static async IAsyncEnumerable<string> StreamWithFailureHandlingAsync(
-        IAsyncEnumerable<string> lines,
-        Func<Exception, Task<List<string>>> recover)
-    {
-        await using var enumerator = lines.GetAsyncEnumerator();
-        while (true)
-        {
-            string? line = null;
-            Exception? error = null;
-            var hasNext = false;
-            try
-            {
-                hasNext = await enumerator.MoveNextAsync();
-                if (hasNext)
-                    line = enumerator.Current;
-            }
-            catch (Exception ex)
-            {
-                error = ex;
-            }
-
-            if (line is not null)
-                yield return line;
-            if (error is not null)
-            {
-                var recovery = await recover(error);
-                foreach (var recoveryLine in recovery)
-                    yield return recoveryLine;
-                throw error;
-            }
-            if (!hasNext)
-                yield break;
-        }
-    }
-
-    /// <summary>
-    /// Records a failed install/upgrade and performs request-driven recovery: with atomic or
-    /// cleanup-on-fail, deletes resources introduced by the attempted revision (or the full
-    /// manifest for a fresh install) and, for atomic upgrades, re-applies the previous deployed
-    /// manifest. Recovery storage writes ignore the caller's cancellation so the failure evidence
-    /// remains inspectable. Returns human-readable recovery lines for the caller's output stream.
-    /// </summary>
-    private static async Task<List<string>> PersistFailedLifecycleAsync(
-        HelmReleaseStore store,
-        HelmReleaseRecord attemptedRecord,
-        Exception error,
-        KubernetesManifestApplier? applier,
-        string mainManifest,
-        IReadOnlyCollection<HelmReleaseRecord> history,
-        bool isUpgrade,
-        HelmUpgradeInstallRequest request,
-        string ns,
-        string? appliedManifest = null)
-    {
-        var output = new List<string>();
-        var failedRecord = attemptedRecord with
-        {
-            Status = "failed",
-            UpdatedAt = DateTimeOffset.UtcNow,
-            Description = $"{(isUpgrade ? "Upgrade" : "Install")} failed: {error.Message}",
-            AppliedManifest = appliedManifest ?? string.Empty
-        };
-
-        try
-        {
-            // Do not use the caller's cancellation token here: a cancellation is itself
-            // lifecycle evidence that must remain inspectable.
-            await store.SaveAsync(failedRecord, CancellationToken.None);
-        }
-        catch
-        {
-            // Preserve the operation error; storage failures cannot safely replace it.
-        }
-
-        // Nothing was applied (e.g. a pre-hook failure), so there is nothing to clean up.
-        if (applier is null)
-            return output;
-
-        // Recovery decision tree (only when atomic or cleanup-on-fail is requested):
-        //   upgrade with a deployed predecessor -> delete attempted-only resources, and
-        //     with atomic also re-apply the previous deployed manifest;
-        //   upgrade with history but no deployed predecessor -> delete the full manifest
-        //     (retry after a failed first install; everything belongs to failed attempts);
-        //   fresh install -> delete the full manifest (nothing pre-existed to preserve).
-        if (isUpgrade && (request.Atomic || request.CleanupOnFail))
-        {
-            var previous = history
-                .Where(record => string.Equals(record.Status, "deployed", StringComparison.OrdinalIgnoreCase))
-                .MaxBy(record => record.Revision);
-            if (previous is not null)
-            {
-                var cleanedResources = new List<string>();
-                var attemptedOnlyManifest = string.Empty;
-                try
-                {
-                    var priorEffectiveManifest = ResolvePreviousManifestForUpgrade(history, ns) ?? previous.Manifest;
-                    var currentAttemptOnly = await GetAttemptedOnlyManifestAsync(
-                        applier,
-                        previous.Manifest,
-                        mainManifest,
-                        ns,
-                        CancellationToken.None);
-                    var earlierFailedAttemptOnly = await GetAttemptedOnlyManifestAsync(
-                        applier,
-                        previous.Manifest,
-                        priorEffectiveManifest,
-                        ns,
-                        CancellationToken.None);
-                    attemptedOnlyManifest = MergeAppliedManifests(currentAttemptOnly, earlierFailedAttemptOnly, ns);
-                    if (!string.IsNullOrWhiteSpace(attemptedOnlyManifest))
-                    {
-                        await foreach (var resource in applier.DeleteAsync(attemptedOnlyManifest, ns, cancellationToken: CancellationToken.None))
-                        {
-                            output.Add($"Removed failed-upgrade resource {resource}");
-                            cleanedResources.Add(resource);
-                        }
-                    }
-                }
-                catch
-                {
-                    output.Add("Unable to fully clean up resources from the failed upgrade.");
-                }
-
-                failedRecord = failedRecord with
-                {
-                    AppliedManifest = RemoveCleanedDocuments(
-                        failedRecord.AppliedManifest ?? string.Empty,
-                        GetSuccessfullyDeletedManifest(attemptedOnlyManifest, cleanedResources, ns),
-                        ns),
-                    DeletedManifest = MergeAppliedManifests(
-                        failedRecord.DeletedManifest ?? string.Empty,
-                        GetSuccessfullyDeletedManifest(attemptedOnlyManifest, cleanedResources, ns),
-                        ns),
-                    UpdatedAt = DateTimeOffset.UtcNow
-                };
-                try
-                {
-                    await store.SaveAsync(failedRecord, CancellationToken.None);
-                }
-                catch
-                {
-                    // Preserve the original apply failure if recovery metadata cannot be saved.
-                }
-
-                // Restoration is independent of failed-upgrade cleanup. In particular,
-                // discovery for an API version removed by the attempted revision may
-                // fail before re-applying the previous CRD can make that API available.
-                if (request.Atomic)
-                {
-                    var restoredResources = new List<string>();
-                    var restorationManifest = ConvertRestorationApiVersions(
-                        previous.Manifest,
-                        mainManifest,
-                        ns);
-                    var priorEffectiveManifest = ConvertRestorationApiVersions(
-                        ResolvePreviousManifestForUpgrade(history, ns) ?? string.Empty,
-                        mainManifest,
-                        ns);
-                    var restorationBaseline = ComposeAtomicRestorationBaseline(
-                        restorationManifest,
-                        priorEffectiveManifest,
-                        failedRecord.AppliedManifest ?? string.Empty,
-                        ns);
-                    try
-                    {
-                        // Only documents confirmed applied by the failed revision belong on
-                        // the old side of the rollback merge; untouched resources use their
-                        // deployed document as both baseline and desired state.
-                        await foreach (var resource in applier.ApplyUpgradeAsync(
-                                           restorationManifest,
-                                           restorationBaseline,
-                                           ns,
-                                           CancellationToken.None))
-                        {
-                            output.Add($"Restored {resource}");
-                            restoredResources.Add($"Applied {resource}");
-                        }
-                    }
-                    catch
-                    {
-                        output.Add("Unable to fully restore the previous deployed revision.");
-                    }
-
-                    // Record any confirmed restoration so a later retry overlays the actual
-                    // recovered subset after earlier failed revisions in its merge baseline.
-                    failedRecord = failedRecord with
-                    {
-                        AppliedManifest = MergeAppliedManifests(
-                            failedRecord.AppliedManifest ?? string.Empty,
-                            GetSuccessfullyAppliedManifest(previous.Manifest, restoredResources, ns),
-                            ns),
-                        DeletedManifest = RemoveCleanedDocuments(
-                            failedRecord.DeletedManifest ?? string.Empty,
-                            GetSuccessfullyAppliedManifest(previous.Manifest, restoredResources, ns),
-                            ns),
-                        UpdatedAt = DateTimeOffset.UtcNow
-                    };
-                    try
-                    {
-                        await store.SaveAsync(failedRecord, CancellationToken.None);
-                    }
-                    catch
-                    {
-                        // A transient write failure must not leave the earlier failed-attempt
-                        // baseline durable after restoration has already changed live resources.
-                        try
-                        {
-                            await store.SaveAsync(failedRecord, CancellationToken.None);
-                        }
-                        catch
-                        {
-                            // Keep the original operation failure if recovery metadata remains unavailable.
-                        }
-                    }
-                }
-            }
-            else
-            {
-                // A retry after a failed initial install has a revision history but no
-                // deployed predecessor. Its resources belong solely to failed attempts.
-                var cleanedResources = new List<string>();
-                try
-                {
-                    await foreach (var resource in applier.DeleteAsync(mainManifest, ns, cancellationToken: CancellationToken.None))
-                    {
-                        output.Add($"Cleaned up {resource}");
-                        cleanedResources.Add(resource);
-                    }
-                }
-                catch
-                {
-                    output.Add("Unable to fully clean up resources from the failed installation.");
-                }
-                var cleanedManifest = GetSuccessfullyDeletedManifest(mainManifest, cleanedResources, ns);
-                failedRecord = failedRecord with
-                {
-                    AppliedManifest = RemoveCleanedDocuments(
-                        failedRecord.AppliedManifest ?? string.Empty,
-                        cleanedManifest,
-                        ns),
-                    DeletedManifest = MergeAppliedManifests(
-                        failedRecord.DeletedManifest ?? string.Empty,
-                        cleanedManifest,
-                        ns),
-                    UpdatedAt = DateTimeOffset.UtcNow
-                };
-                try
-                {
-                    await store.SaveAsync(failedRecord, CancellationToken.None);
-                }
-                catch
-                {
-                    // Preserve the original apply failure if recovery metadata cannot be saved.
-                }
-            }
-            return output;
-        }
-
-        // A full-manifest delete is safe only for a new installation. During an upgrade,
-        // it could remove resources owned by the previously deployed revision.
-        if (!isUpgrade && (request.Atomic || request.CleanupOnFail))
-        {
-            var cleanedResources = new List<string>();
-            try
-            {
-                await foreach (var resource in applier.DeleteAsync(mainManifest, ns, cancellationToken: CancellationToken.None))
-                {
-                    output.Add($"Cleaned up {resource}");
-                    cleanedResources.Add(resource);
-                }
-            }
-            catch
-            {
-                output.Add("Unable to fully clean up resources from the failed installation.");
-            }
-            var cleanedManifest = GetSuccessfullyDeletedManifest(mainManifest, cleanedResources, ns);
-            failedRecord = failedRecord with
-            {
-                AppliedManifest = RemoveCleanedDocuments(failedRecord.AppliedManifest ?? string.Empty, cleanedManifest, ns),
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
-            try
-            {
-                await store.SaveAsync(failedRecord, CancellationToken.None);
-            }
-            catch
-            {
-                // Preserve the original apply failure if recovery metadata cannot be saved.
-            }
-        }
-
-        return output;
-    }
-
-    /// <summary>
-    /// Records a failed rollback: reserves the pending-rollback record if it is not yet
-    /// observable, then marks it failed. Storage errors never replace the operation error.
-    /// </summary>
-    private static async Task PersistFailedRollbackAsync(
-        HelmReleaseStore store,
-        HelmReleaseRecord rollbackRecord,
-        string operationId,
-        Exception error)
-    {
-        try
-        {
-            // A create response can be canceled before the API server makes its write
-            // observable. Retrying the same create-only reservation settles that
-            // ambiguity without replacing another operation's revision.
-            await store.TryCreateAsync(rollbackRecord, CancellationToken.None, operationId);
-            var markedFailed = await store.TryMarkPendingRollbackFailedAsync(
-                rollbackRecord,
-                operationId,
-                $"Rollback failed: {error.Message}",
-                CancellationToken.None);
-            if (markedFailed)
-            {
-                await store.SaveAsync(rollbackRecord with
-                {
-                    Status = "failed",
-                    UpdatedAt = DateTimeOffset.UtcNow,
-                    Description = $"Rollback failed: {error.Message}"
-                }, CancellationToken.None);
-            }
-        }
-        catch
-        {
-            // Preserve the operation failure when its lifecycle evidence cannot be stored.
-        }
-    }
-
-    /// <summary>
-    /// Returns the documents present in <paramref name="attemptedManifest"/> but absent from
-    /// <paramref name="previousManifest"/>, compared by full identity (group/kind/namespace/name).
-    /// Used to delete only the resources a failed upgrade introduced.
-    /// </summary>
-    internal static string GetAttemptedOnlyManifest(string previousManifest, string attemptedManifest, string defaultNamespace)
-    {
-        var previousIdentities = KubernetesManifestApplier.SplitDocumentsPublic(previousManifest)
-            .Select(document => ManifestIdentity.Parse(document, defaultNamespace))
-            .Where(identity => identity is not null)
-            .Select(identity => ManifestIdentityKey(identity!))
-            .ToHashSet(StringComparer.Ordinal);
-
-        var attemptedOnly = KubernetesManifestApplier.SplitDocumentsPublic(attemptedManifest)
-            .Where(document =>
-            {
-                var identity = ManifestIdentity.Parse(document, defaultNamespace);
-                return identity is not null && !previousIdentities.Contains(ManifestIdentityKey(identity));
-            });
-
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine, attemptedOnly);
-    }
-
-    /// <summary>
-    /// Scope-aware variant of <see cref="GetAttemptedOnlyManifest"/>. A document counts as
-    /// attempted-only when the previous revision has no resource with the same canonical group/kind/name;
-    /// when names collide across namespaces, cluster-scoped resources are treated as the same
-    /// object while namespaced ones in a different namespace are kept. Scope resolution falls
-    /// back to API discovery for CRDs (see <see cref="ResolveResourceScopeAsync"/>).
-    /// </summary>
-    internal static async Task<string> GetAttemptedOnlyManifestAsync(
-        KubernetesManifestApplier applier,
-        string previousManifest,
-        string attemptedManifest,
-        string defaultNamespace,
-        CancellationToken cancellationToken)
-    {
-        var previousDocuments = KubernetesManifestApplier.SplitDocumentsPublic(previousManifest)
-            .Select(document => (Document: document, Identity: ManifestIdentity.Parse(document, defaultNamespace)))
-            .Where(item => item.Identity is not null)
-            .Select(item => (item.Document, Identity: item.Identity!))
-            .ToList();
-        var scopeCache = new Dictionary<string, bool>(StringComparer.Ordinal);
-
-        // Three-way match per attempted document: no same-type/name candidate means it is
-        // new; an exact full-identity hit means it already existed; otherwise the name
-        // collides across namespaces and scope decides (see ResolveResourceScopeAsync).
-        var attemptedOnly = new List<string>();
-        foreach (var document in KubernetesManifestApplier.SplitDocumentsPublic(attemptedManifest))
-        {
-            var identity = ManifestIdentity.Parse(document, defaultNamespace);
-            if (identity is null)
-                continue;
-
-            var candidates = previousDocuments
-                .Where(item => string.Equals(
-                    ManifestResourceKey(item.Identity),
-                    ManifestResourceKey(identity),
-                    StringComparison.Ordinal))
-                .ToList();
-            if (candidates.Count == 0)
-            {
-                attemptedOnly.Add(document);
-                continue;
-            }
-
-            if (candidates.Any(candidate => string.Equals(
-                    ManifestIdentityKey(candidate.Identity),
-                    ManifestIdentityKey(identity),
-                    StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            var namespaced = await ResolveResourceScopeAsync(
-                applier,
-                candidates.Append((document, identity)),
-                defaultNamespace,
-                scopeCache,
-                cancellationToken);
-            if (namespaced is not false)
-                attemptedOnly.Add(document);
-        }
-
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine, attemptedOnly);
-    }
-
-    /// <summary>
-    /// Resolves whether a resource type is namespaced: a known typed scope first, otherwise
-    /// API discovery against the cluster. Results are cached per group/kind. Returns null when
-    /// scope cannot be determined (caller then conservatively keeps the document).
-    /// </summary>
-    private static async Task<bool?> ResolveResourceScopeAsync(
-        KubernetesManifestApplier applier,
-        IEnumerable<(string Document, ManifestIdentity Identity)> documents,
-        string defaultNamespace,
-        Dictionary<string, bool> scopeCache,
-        CancellationToken cancellationToken)
-    {
-        foreach (var (document, identity) in documents)
-        {
-            var resourceKey = ManifestResourceTypeKey(identity);
-            if (scopeCache.TryGetValue(resourceKey, out var cachedScope))
-                return cachedScope;
-
-            if (KubernetesManifestApplier.TryGetTypedResourceScope(identity, out var typedScope))
-            {
-                scopeCache[resourceKey] = typedScope;
-                return typedScope;
-            }
-
-            try
-            {
-                var resolved = await applier.ResolveIdentityAsync(document, defaultNamespace, cancellationToken);
-                if (resolved is null)
-                    continue;
-
-                var namespaced = !string.IsNullOrWhiteSpace(resolved.Namespace);
-                scopeCache[resourceKey] = namespaced;
-                return namespaced;
-            }
-            catch (KubernetesResourceOperationException ex)
-                when (ex.InnerException is KubernetesApiResourceNotFoundException ||
-                      ex.InnerException is HttpOperationException { Response.StatusCode: System.Net.HttpStatusCode.NotFound })
-            {
-                // A stored revision can reference an API version that its current CRD no longer serves.
-                // Resource scope is invariant across versions, so try another document for this type.
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// Splits a manifest into deletable documents and resources annotated
-    /// <c>helm.sh/resource-policy: keep</c> (returned separately so they are never deleted).
-    /// Documents without a parseable identity are kept in the deletable set.
-    /// </summary>
-    internal static (string Manifest, IReadOnlyList<string> KeptResources) FilterManifestForDeletion(
-        string manifest,
-        string defaultNamespace)
-    {
-        var keptResources = new List<string>();
-        var deletableDocuments = KubernetesManifestApplier.SplitDocumentsPublic(manifest)
-            .Where(document =>
-            {
-                var identity = ManifestIdentity.Parse(document, defaultNamespace);
-                if (identity is null)
-                    return true;
-
-                var parsed = HelmYaml.DeserializeDictionary(document);
-                if (!parsed.TryGetValue("metadata", out var metadataObject) ||
-                    metadataObject is not IDictionary<string, object?> metadata ||
-                    !metadata.TryGetValue("annotations", out var annotationsObject) ||
-                    annotationsObject is not IDictionary<string, object?> annotations ||
-                    !annotations.TryGetValue("helm.sh/resource-policy", out var policy) ||
-                    !string.Equals(Convert.ToString(policy), "keep", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-
-                keptResources.Add(identity.DisplayName);
-                return false;
-            });
-
-        return (
-            string.Join(Environment.NewLine + "---" + Environment.NewLine, deletableDocuments),
-            keptResources);
-    }
-
-    // Full identity: group/kind/namespace/name — distinguishes same-named resources across namespaces.
-    private static string ManifestIdentityKey(ManifestIdentity identity)
-    {
-        return $"{ManifestResourceTypeKey(identity)}/{identity.Namespace}/{identity.Name}";
-    }
-
-    private static string MergeAppliedManifests(string existingManifest, string replacementManifest, string defaultNamespace)
-    {
-        var documentsByIdentity = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var document in KubernetesManifestApplier.SplitDocumentsPublic(existingManifest)
-                     .Concat(KubernetesManifestApplier.SplitDocumentsPublic(replacementManifest)))
-        {
-            var identity = ManifestIdentity.Parse(document, defaultNamespace);
-            if (identity is not null)
-                documentsByIdentity[ManifestIdentityKey(identity)] = document;
-        }
-
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine, documentsByIdentity.Values);
-    }
-
-    internal static string RemoveCleanedDocuments(string manifest, IReadOnlyCollection<string> cleanedResources, string defaultNamespace)
-    {
-        if (cleanedResources.Count == 0)
-            return manifest;
-
-        // Recovery metadata must no longer claim ownership of resources already deleted during cleanup.
-        var cleanedNames = cleanedResources.ToHashSet(StringComparer.Ordinal);
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine,
-            KubernetesManifestApplier.SplitDocumentsPublic(manifest).Where(document =>
-            {
-                var identity = ManifestIdentity.Parse(document, defaultNamespace);
-                return identity is null ||
-                       !cleanedNames.Contains(identity.DisplayName) &&
-                       !cleanedNames.Contains($"{identity.Kind}/{identity.Name}");
-            }));
-    }
-
-    internal static string RemoveCleanedDocuments(string manifest, string cleanedManifest, string defaultNamespace)
-    {
-        if (string.IsNullOrWhiteSpace(cleanedManifest))
-            return manifest;
-
-        var cleanedIdentities = KubernetesManifestApplier.SplitDocumentsPublic(cleanedManifest)
-            .Select(document => ManifestIdentity.Parse(document, defaultNamespace))
-            .Where(identity => identity is not null)
-            .Select(identity => ManifestIdentityKey(identity!))
-            .ToHashSet(StringComparer.Ordinal);
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine,
-            KubernetesManifestApplier.SplitDocumentsPublic(manifest).Where(document =>
-            {
-                var identity = ManifestIdentity.Parse(document, defaultNamespace);
-                return identity is null || !cleanedIdentities.Contains(ManifestIdentityKey(identity));
-            }));
-    }
-
-    internal static string ConvertRestorationApiVersions(
-        string previousManifest,
-        string attemptedManifest,
-        string defaultNamespace)
-    {
-        var attemptedVersionsByIdentity = KubernetesManifestApplier.SplitDocumentsPublic(attemptedManifest)
-            .Select(document => (Document: document, Identity: ManifestIdentity.Parse(document, defaultNamespace)))
-            .Where(item => item.Identity is not null)
-            .GroupBy(item => ManifestIdentityKey(item.Identity!), StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.Last().Identity!.ApiVersion, StringComparer.Ordinal);
-
-        var restorationDocuments = new List<string>();
-        foreach (var document in KubernetesManifestApplier.SplitDocumentsPublic(previousManifest))
-        {
-            var identity = ManifestIdentity.Parse(document, defaultNamespace);
-            if (identity is null)
-            {
-                restorationDocuments.Add(document);
-                continue;
-            }
-
-            attemptedVersionsByIdentity.TryGetValue(ManifestIdentityKey(identity), out var apiVersion);
-            apiVersion ??= KubernetesManifestSchemaConverter.GetCanonicalApiVersion(identity);
-            if (apiVersion is null || string.Equals(identity.ApiVersion, apiVersion, StringComparison.Ordinal))
-            {
-                restorationDocuments.Add(document);
-                continue;
-            }
-
-            // Keep the previous chart's desired fields while routing only known schema
-            // migrations through a served API version. Unknown conversions keep their
-            // original document rather than submitting it under a potentially invalid schema.
-            restorationDocuments.Add(KubernetesManifestSchemaConverter.TryConvertToApiVersion(document, identity, apiVersion, out var convertedDocument)
-                ? convertedDocument
-                : document);
-        }
-
-        return string.Join(Environment.NewLine + "---" + Environment.NewLine, restorationDocuments);
-    }
-
-    internal static string ComposeAtomicRestorationBaseline(
-        string restorationManifest,
-        string priorEffectiveManifest,
-        string appliedManifest,
-        string defaultNamespace)
-        => MergeAppliedManifests(
-            string.IsNullOrWhiteSpace(priorEffectiveManifest) ? restorationManifest : priorEffectiveManifest,
-            appliedManifest,
-            defaultNamespace);
-
-    // Type + name without namespace — used to find candidates before scope disambiguation.
-    private static string ManifestResourceKey(ManifestIdentity identity)
-        => $"{ManifestResourceTypeKey(identity)}/{identity.Name}";
-
-    // Group/kind key (empty group for core types). Scope is invariant across apiVersions of
-    // the same group/kind, so this is the cache key for scope lookups.
-    private static string ManifestResourceTypeKey(ManifestIdentity identity)
-    {
-        var separator = identity.ApiVersion.IndexOf('/');
-        var apiGroup = separator < 0 ? string.Empty : identity.ApiVersion[..separator];
-        if (apiGroup == "extensions")
-        {
-            // These built-ins moved groups without changing stored object identity. Keep the
-            // aliases limited to known kinds so custom resources cannot be mistaken as existing.
-            apiGroup = identity.Kind switch
-            {
-                "Deployment" or "DaemonSet" or "ReplicaSet" => "apps",
-                "Ingress" or "NetworkPolicy" => "networking.k8s.io",
-                "PodSecurityPolicy" => "policy",
-                _ => apiGroup
-            };
-        }
-
-        return $"{apiGroup}/{identity.Kind}";
-    }
-
-    // Treats a missing namespace as empty history so a first install into a not-yet-created
-    // namespace does not fail before CreateNamespace can create it.
-    private static async Task<List<HelmReleaseRecord>> LoadReleaseHistoryForUpgradeInstallAsync(
-        HelmReleaseStore store,
-        string releaseName,
-        string ns,
-        bool treatMissingNamespaceAsEmptyHistory,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await store.HistoryAsync(releaseName, ns, cancellationToken);
-        }
-        catch (HttpOperationException ex) when (treatMissingNamespaceAsEmptyHistory && (int)ex.Response.StatusCode == 404)
-        {
-            return [];
-        }
     }
 
     /// <summary>
@@ -1340,18 +186,44 @@ public class HelmClient : IHelmClient,
     public async Task<CommandResult> UninstallAsync(
         HelmUninstallRequest request,
         CancellationToken cancellationToken = default)
+        => await UninstallCoreAsync(request, null, cancellationToken);
+
+    /// <summary>Uninstalls once and reports acknowledged deletes, keep policy and history disposition.</summary>
+    /// <param name="request">The same request used by the command API.</param>
+    /// <param name="cancellationToken">Caller cancellation throws, even after writes.</param>
+    /// <returns>Failure evidence is not a successful release or a guarantee that resources were restored.</returns>
+    public Task<HelmOperationResult<HelmRemoval>> UninstallResultAsync(
+        HelmUninstallRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var attempt = new LifecycleAttempt(nameof(IHelmClient.UninstallAsync));
+        return attempt.RunAsync(() => UninstallCoreAsync(request, attempt, cancellationToken),
+            attempt.Removal, cancellationToken);
+    }
+
+    private async Task<CommandResult> UninstallCoreAsync(
+        HelmUninstallRequest request, LifecycleAttempt? attempt, CancellationToken cancellationToken)
     {
         // --- 1. Validate request and pin down the operation scope ---
         if (RequestValidator.GetUninstallError(request) is { } error)
+        {
+            attempt?.Stop("validation.invalid_option", field: string.IsNullOrWhiteSpace(request.ReleaseName)
+                ? nameof(request.ReleaseName) : nameof(request.DeletionPropagation));
             return Fail(error);
+        }
+        attempt?.ValidateUninstall(request);
 
         using var operation = OperationTimeout.StartIfPositive(cancellationToken, request.TimeoutSeconds);
         var operationToken = operation.Token;
 
+        attempt?.LoadingOptions(operationToken);
         var context = await _contexts.CreateAsync(operationToken);
         var options = context.Options;
+        attempt?.Options(options, request.ReleaseName, request.Wait ? context.ResolveTimeout(request.TimeoutSeconds) : null);
         RequestValidator.ValidateServerSideApplyOption(options);
         var ns = context.ResolveNamespace(request.Namespace);
+        attempt?.Start(request.ReleaseName, ns, operationToken);
         using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
         var client = session.Client;
         var store = session.Store;
@@ -1359,8 +231,13 @@ public class HelmClient : IHelmClient,
         // --- 2. Load release history and guard against concurrent operations ---
         var latest = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
         var history = await store.HistoryAsync(request.ReleaseName, ns, operationToken);
+        attempt?.Check(latest);
+        attempt?.CheckHistory(history);
         if (HasActivePendingOperation(history))
+        {
+            attempt?.Stop("release.pending", history.Max(record => record.Revision));
             return Fail(OperationInProgress(request.ReleaseName));
+        }
 
         // --- 3. Second-uninstall purge path ---
         // When KeepHistory was used on the first uninstall, the records remain with status
@@ -1370,12 +247,21 @@ public class HelmClient : IHelmClient,
         {
             if (history is { Count: > 0 } && string.Equals(history[^1].Status, "uninstalled", StringComparison.OrdinalIgnoreCase))
             {
-                await store.PurgeAsync(request.ReleaseName, ns, operationToken);
+                attempt?.Select(history[^1].Revision, historyOnly: true);
+                attempt?.Writing();
+                await store.PurgeAsync(request.ReleaseName, ns, operationToken, attempt is null ? null : attempt.Purged);
+                attempt?.Completed();
                 return Ok($"release \"{request.ReleaseName}\" uninstalled{Environment.NewLine}");
             }
         }
         if (latest is null)
+        {
+            attempt?.Stop("release.not_found");
             return Fail(ReleaseNotFound(request.ReleaseName));
+        }
+        attempt?.Select(latest.Revision);
+        if (attempt is not null && request.KeepHistory && latest.Revision == int.MaxValue)
+            throw new InvalidDataException("No tombstone revision is available.");
 
         var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
         var hookTimeout = context.ResolveUninstallHookTimeout(request.TimeoutSeconds);
@@ -1384,23 +270,31 @@ public class HelmClient : IHelmClient,
         // --- 4. Pre-delete hooks: run before any resource is removed ---
         if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PreDelete)))
         {
+            attempt?.Enter(HelmOperationPhase.Hook);
             try
             {
                 await foreach (var _ in hookExecutor.ExecuteHooksAsync(hooks, HelmHookEvent.PreDelete, ns, operationToken))
                 {
                     // drain
                 }
+                attempt?.HookCompleted(hookExecutor.HasAppliedResource);
             }
             finally
             {
-                await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.SavingHook();
+                var saved = await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.HookSaved(saved);
             }
         }
 
         // --- 5. Delete resources ---
         // Order matters: resources introduced only by failed revisions are cleaned up first,
         // then the latest deployed manifest. Both passes honor helm.sh/resource-policy: keep.
-        var applier = new KubernetesManifestApplier(client, options.FieldManager);
+        attempt?.Enter(HelmOperationPhase.Cleanup);
+        var applier = new KubernetesManifestApplier(client, options.FieldManager)
+        {
+            ObserveDeletion = attempt is null ? null : attempt.Deleted
+        };
         var output = new StringBuilder();
         var deletedManifests = new StringBuilder();
         foreach (var failedRevision in history.Where(record =>
@@ -1416,7 +310,10 @@ public class HelmClient : IHelmClient,
                 operationToken);
             var failedDeletion = FilterManifestForDeletion(failedOnlyManifest, ns);
             foreach (var keptResource in failedDeletion.KeptResources)
+            {
+                attempt?.Kept();
                 output.AppendLine($"Kept {keptResource} (helm.sh/resource-policy: keep)");
+            }
             await foreach (var resource in applier.DeleteAsync(
                                failedDeletion.Manifest,
                                ns,
@@ -1429,7 +326,10 @@ public class HelmClient : IHelmClient,
         }
         var mainDeletion = FilterManifestForDeletion(mainManifest, ns);
         foreach (var keptResource in mainDeletion.KeptResources)
+        {
+            attempt?.Kept();
             output.AppendLine($"Kept {keptResource} (helm.sh/resource-policy: keep)");
+        }
         await foreach (var resource in applier.DeleteAsync(
                            mainDeletion.Manifest,
                            ns,
@@ -1443,6 +343,7 @@ public class HelmClient : IHelmClient,
         // --- 6. Optionally wait until deletions are observed gone ---
         if (request.Wait)
         {
+            attempt?.Enter(HelmOperationPhase.Wait);
             var timeout = context.ResolveTimeout(request.TimeoutSeconds);
             var waiter = new KubernetesResourceWaiter(client, timeout);
             await foreach (var line in waiter.WaitForDeletedAsync(deletedManifests.ToString(), ns, operationToken))
@@ -1452,16 +353,20 @@ public class HelmClient : IHelmClient,
         // --- 7. Post-delete hooks: run only after resources are removed ---
         if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PostDelete)))
         {
+            attempt?.Enter(HelmOperationPhase.Hook);
             try
             {
                 await foreach (var _ in hookExecutor.ExecuteHooksAsync(hooks, HelmHookEvent.PostDelete, ns, operationToken))
                 {
                     // drain
                 }
+                attempt?.HookCompleted(hookExecutor.HasAppliedResource);
             }
             finally
             {
-                await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.SavingHook();
+                var saved = await PersistHookExecutionAsync(store, latest, hooks);
+                attempt?.HookSaved(saved);
             }
         }
 
@@ -1469,10 +374,18 @@ public class HelmClient : IHelmClient,
         // KeepHistory marks the revision "uninstalled" (a later install restarts at revision 1);
         // otherwise the entire history is purged and the release name is free again.
         if (request.KeepHistory)
-            await store.MarkUninstalledAsync(WithHookExecution(latest, hooks), operationToken);
+        {
+            attempt?.Writing(latest.Revision + 1);
+            await store.MarkUninstalledAsync(WithHookExecution(latest, hooks), operationToken,
+                attempt is null ? null : attempt.Saved);
+        }
         else
-            await store.PurgeAsync(request.ReleaseName, ns, operationToken);
+        {
+            attempt?.Writing();
+            await store.PurgeAsync(request.ReleaseName, ns, operationToken, attempt is null ? null : attempt.Purged);
+        }
         output.AppendLine($"release \"{request.ReleaseName}\" uninstalled");
+        attempt?.Completed();
         return Ok(output.ToString());
     }
 
@@ -1507,225 +420,27 @@ public class HelmClient : IHelmClient,
     /// Rolls a release back to <paramref name="revision"/> without waiting for readiness.
     /// A revision of zero selects the previous non-uninstalled revision.
     /// </summary>
-    public async Task<CommandResult> RollbackAsync(
+    public Task<CommandResult> RollbackAsync(
         string releaseName,
         int revision,
         string? @namespace = null,
         CancellationToken cancellationToken = default)
-        => await RollbackAsync(new HelmRollbackRequest
-        {
-            ReleaseName = releaseName,
-            Revision = revision,
-            Namespace = @namespace,
-            Wait = false
-        }, cancellationToken);
+        => _rollback.RollbackAsync(releaseName, revision, @namespace, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<CommandResult> RollbackAsync(
+    public Task<CommandResult> RollbackAsync(
         HelmRollbackRequest request,
         CancellationToken cancellationToken = default)
-    {
-        // --- 1. Validate request and pin down the operation scope ---
-        RequestValidator.ValidateRollbackRequest(request);
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var options = context.Options;
-        RequestValidator.ValidateServerSideApplyOption(options);
-        var timeout = context.ResolveTimeout(request.TimeoutSeconds);
-        using var operation = OperationTimeout.Start(cancellationToken, timeout);
-        var operationToken = operation.Token;
-        var ns = context.ResolveNamespace(request.Namespace);
-        using var session = await _sessions.OpenAsync(options, request.KubeConfigPath, request.KubeConfigContent, operationToken);
-        var client = session.Client;
-        var store = session.Store;
+        => _rollback.RollbackAsync(request, cancellationToken);
 
-        // --- 2. Load release history and guard against concurrent operations ---
-        var current = await store.GetLatestAsync(request.ReleaseName, ns, operationToken);
-        if (current is null)
-            return Fail(ReleaseNotFound(request.ReleaseName));
-
-        var storedHistory = await store.HistoryAsync(request.ReleaseName, ns, operationToken);
-        if (HasActivePendingOperation(storedHistory))
-            return Fail(OperationInProgress(request.ReleaseName));
-
-        // --- 3. Select the target revision ---
-        // Explicit revision > 0 picks that exact record; revision 0 means "previous", the
-        // highest revision below the current one (skipping uninstalled records).
-        var targetRecord = request.Revision > 0
-            ? storedHistory.FirstOrDefault(x => x.Revision == request.Revision)
-            : storedHistory
-                .Where(x => x.Status != "uninstalled" && x.Revision < current.Revision)
-                .OrderByDescending(x => x.Revision)
-                .FirstOrDefault();
-
-        if (targetRecord is null)
-            return Fail($"release has no revision {request.Revision}");
-
-        // --- 4. Build and reserve the pending-rollback record ---
-        // The rollback is stored as a NEW revision (next number) carrying the target's
-        // chart/manifest; reserving it up front marks the operation in-flight so a
-        // concurrent lifecycle is rejected by the pending-op guard above.
-        var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(targetRecord, ns);
-        var (currentMainManifest, _) = StoredHookCodec.ResolveStoredManifest(current, ns);
-        var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
-        var newRevision = await store.NextRevisionAsync(request.ReleaseName, ns, operationToken);
-        var rollbackRecord = new HelmReleaseRecord
-        {
-            Name = request.ReleaseName,
-            Namespace = ns,
-            Revision = newRevision,
-            Status = "pending-rollback",
-            ChartName = targetRecord.ChartName,
-            ChartVersion = targetRecord.ChartVersion,
-            AppVersion = targetRecord.AppVersion,
-            ChartApiVersion = targetRecord.ChartApiVersion,
-            ChartDescription = targetRecord.ChartDescription,
-            ChartType = targetRecord.ChartType,
-            ChartKubeVersion = targetRecord.ChartKubeVersion,
-            ChartValuesYaml = targetRecord.ChartValuesYaml,
-            RawChartJson = targetRecord.RawChartJson,
-            Manifest = mainManifest,
-            ValuesYaml = targetRecord.ValuesYaml,
-            ComputedValuesYaml = targetRecord.ComputedValuesYaml,
-            FirstDeployedAt = targetRecord.FirstDeployedAt,
-            UpdatedAt = DateTimeOffset.UtcNow,
-            Description = request.Description ?? "Rollback complete",
-            Notes = targetRecord.Notes,
-            Hooks = hooks.Select(ToReleaseHook).ToList(),
-            Labels = ResolveReleaseLabels([targetRecord], true, request.Labels)
-        };
-
-        var operationId = Guid.NewGuid().ToString("N");
-        bool reserved;
-        try
-        {
-            reserved = await store.TryCreateAsync(rollbackRecord, operationToken, operationId);
-        }
-        catch (Exception ex)
-        {
-            await PersistFailedRollbackAsync(store, WithHookExecution(rollbackRecord, hooks), operationId, ex);
-            throw;
-        }
-        if (!reserved)
-            return Fail($"release revision {newRevision} already exists for {request.ReleaseName}");
-
-        var output = new StringBuilder();
-        var appliedRollbackResources = new List<string>();
-        var deletedRollbackResources = new List<string>();
-        (string Manifest, IReadOnlyList<string> KeptResources) rollbackDeletion = (string.Empty, []);
-
-        try
-        {
-            // --- 5. Pre-rollback hooks ---
-            if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PreRollback)))
-            {
-                await foreach (var hookLine in hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, HelmHookEvent.PreRollback, ns, operationToken))
-                {
-                    output.AppendLine(hookLine);
-                }
-            }
-
-            // --- 6. Re-apply the target manifest, then remove current-only resources ---
-            // Apply first so shared resources transition in place; afterwards delete what the
-            // current revision added on top of the target (rollback-only delta), so nothing
-            // from the rolled-away revision is left running. Keep-annotated resources survive.
-            var applier = new KubernetesManifestApplier(client, options.FieldManager);
-            var rollbackOnlyManifest = await GetAttemptedOnlyManifestAsync(
-                applier,
-                mainManifest,
-                currentMainManifest,
-                ns,
-                operationToken);
-            rollbackDeletion = FilterManifestForDeletion(rollbackOnlyManifest, ns);
-
-            await foreach (var resource in applier.ApplyAsync(mainManifest, ns, operationToken))
-            {
-                output.AppendLine($"Rolled back {resource}");
-                appliedRollbackResources.Add($"Applied {resource}");
-            }
-
-            foreach (var keptResource in rollbackDeletion.KeptResources)
-                output.AppendLine($"Kept rollback resource {keptResource} (helm.sh/resource-policy: keep)");
-            await foreach (var resource in applier.DeleteAsync(
-                               rollbackDeletion.Manifest,
-                               ns,
-                               propagationPolicy: "Background",
-                               cancellationToken: operationToken))
-            {
-                output.AppendLine($"Removed rollback resource {resource}");
-                deletedRollbackResources.Add(resource);
-            }
-
-            // --- 7. Post-rollback hooks ---
-            if (!request.DisableHooks && hooks.Any(h => h.Events.Contains(HelmHookEvent.PostRollback)))
-            {
-                await foreach (var hookLine in hookExecutor.ExecuteHooksWithFailureHandlingAsync(hooks, HelmHookEvent.PostRollback, ns, operationToken))
-                {
-                    output.AppendLine(hookLine);
-                }
-            }
-
-            // --- 8. Optionally wait for the restored resources to become ready ---
-            if (request.Wait)
-            {
-                output.AppendLine($"Waiting for resources to be ready (timeout: {timeout}s)...");
-                var waiter = new KubernetesResourceWaiter(client, timeout);
-                await foreach (var line in waiter.WaitForReadyAsync(mainManifest, ns, request.WaitForJobs, operationToken))
-                    output.AppendLine(line);
-            }
-        }
-        catch (Exception ex)
-        {
-            // Any failure above marks the pending-rollback record failed before rethrowing.
-            await PersistFailedRollbackAsync(
-                store,
-                WithHookExecution(rollbackRecord with
-                {
-                    AppliedManifest = GetSuccessfullyAppliedManifest(mainManifest, appliedRollbackResources, ns),
-                    DeletedManifest = GetSuccessfullyDeletedManifest(
-                        rollbackDeletion.Manifest, deletedRollbackResources, ns)
-                }, hooks),
-                operationId,
-                ex);
-            throw;
-        }
-
-        try
-        {
-            // --- 9. Persist the new deployed revision ---
-            // The manifest has been applied. Complete the durable release-state transition
-            // independently of the operation deadline so history cannot retain two deployed
-            // revisions when the timeout expires during this final save.
-            await store.SaveAsync(rollbackRecord with
-            {
-                Status = "deployed",
-                UpdatedAt = DateTimeOffset.UtcNow,
-                Hooks = hooks.Select(ToReleaseHook).ToList()
-            }, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            await PersistFailedRollbackAsync(
-                store,
-                WithHookExecution(rollbackRecord with
-                {
-                    AppliedManifest = GetSuccessfullyAppliedManifest(mainManifest, appliedRollbackResources, ns),
-                    DeletedManifest = GetSuccessfullyDeletedManifest(
-                        rollbackDeletion.Manifest, deletedRollbackResources, ns)
-                }, hooks),
-                operationId,
-                ex);
-            throw;
-        }
-        // --- 10. Supersede prior revisions and prune history ---
-        var history = await store.HistoryAsync(request.ReleaseName, ns, CancellationToken.None);
-        await SupersedeDeployedReleasesAsync(store, history.Where(record => record.Revision != newRevision), CancellationToken.None);
-        var maxHistory = request.MaxHistory ?? options.MaxHistory;
-        if (maxHistory > 0)
-            await PruneOldReleasesAsync(store, request.ReleaseName, ns, maxHistory, CancellationToken.None);
-
-        output.AppendLine($"Rollback to revision {targetRecord.Revision} was successful.");
-        return Ok(output.ToString());
-    }
+    /// <summary>Rolls back once and reports the selected source and new deployed revision.</summary>
+    /// <param name="request">The same request used by the command API.</param>
+    /// <param name="cancellationToken">Caller cancellation throws, even after writes.</param>
+    /// <returns>Failure evidence is not a successful release or a guarantee that resources were restored.</returns>
+    public Task<HelmOperationResult<HelmRollback>> RollbackResultAsync(
+        HelmRollbackRequest request,
+        CancellationToken cancellationToken = default)
+        => _rollback.RollbackResultAsync(request, cancellationToken);
 
     /// <summary>
     /// Renders chart templates without applying anything (equivalent to <c>helm template</c>).
@@ -1825,95 +540,13 @@ public class HelmClient : IHelmClient,
     /// Helm CLI compatibility but hook logs are not yet streamed.
     /// </summary>
     /// <returns>Success when every test hook passed; failure output otherwise.</returns>
-    public async Task<CommandResult> TestAsync(
+    public Task<CommandResult> TestAsync(
         string releaseName,
         string? @namespace = null,
         int? timeoutSeconds = null,
         bool showLogs = false,
         CancellationToken cancellationToken = default)
-    {
-        var context = await _contexts.CreateAsync(cancellationToken);
-        var options = context.Options;
-        RequestValidator.ValidateServerSideApplyOption(options);
-        var ns = context.ResolveNamespace(@namespace);
-        var timeout = context.ResolveTimeout(timeoutSeconds);
-        using var operation = OperationTimeout.StartIfPositive(cancellationToken, timeout);
-        var operationToken = operation.Token;
-        using var session = await _sessions.OpenAsync(options, null, null, operationToken);
-        var client = session.Client;
-        var store = session.Store;
-
-        var latest = await store.GetLatestAsync(releaseName, ns, operationToken);
-        if (latest is null)
-            return Fail(ReleaseNotFound(releaseName));
-
-        // Test hooks are ordered by weight first (Helm semantics), then name/kind/path so
-        // equal-weight hooks still run in a deterministic order across invocations.
-        var (_, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
-        var testHooks = hooks
-            .Where(h => h.Events.Contains(HelmHookEvent.Test))
-            .OrderBy(h => h.Weight)
-            .ThenBy(h => h.Name, StringComparer.Ordinal)
-            .ThenBy(h => h.Kind, StringComparer.Ordinal)
-            .ThenBy(h => h.Path, StringComparer.Ordinal)
-            .ToList();
-
-        if (testHooks.Count == 0)
-            return Ok($"No test hooks found for release {releaseName}");
-
-        // Run hooks one at a time: a failing hook is recorded but does not stop the rest,
-        // except that an operation timeout ends the run immediately (nothing left to wait for).
-        var output = new StringBuilder();
-        output.AppendLine($"TESTING: {releaseName}");
-        var hookExecutor = new HelmHookExecutor(client, options.FieldManager, timeout);
-        var passed = 0;
-        var failed = 0;
-
-        try
-        {
-            foreach (var hook in testHooks)
-            {
-                try
-                {
-                    await foreach (var line in hookExecutor.ExecuteHooksAsync(
-                        [hook], HelmHookEvent.Test, ns, operationToken))
-                    {
-                        output.AppendLine(line);
-                    }
-                    passed++;
-                    output.AppendLine($"PASSED: {hook.Name}");
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    // Caller cancellation propagates as-is; it is not a test failure.
-                    throw;
-                }
-                catch (OperationCanceledException ex) when (operation.HasTimedOut)
-                {
-                    // Operation timeout is reported as a failed hook and stops the run.
-                    failed++;
-                    output.AppendLine($"FAILED: {hook.Name}: {ex.Message}");
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    failed++;
-                    output.AppendLine($"FAILED: {hook.Name}: {ex.Message}");
-                }
-            }
-        }
-        finally
-        {
-            await PersistHookExecutionAsync(store, latest, hooks);
-        }
-
-        output.AppendLine();
-        output.AppendLine($"TEST RESULTS: {passed} passed, {failed} failed, {testHooks.Count} total");
-
-        return failed > 0
-            ? Fail(output.ToString())
-            : Ok(output.ToString());
-    }
+        => _releaseTests.TestAsync(releaseName, @namespace, timeoutSeconds, showLogs, cancellationToken);
 
     /// <summary>
     /// Prints the current deployed manifest and the manifest the given request would produce,
@@ -2195,96 +828,4 @@ public class HelmClient : IHelmClient,
         HelmDependencyListRequest request,
         CancellationToken cancellationToken = default)
         => _dependencies.ListAsync(request, cancellationToken);
-
-    private static HelmReleaseHookRecord ToReleaseHook(HelmHook hook)
-        => new()
-        {
-            Name = hook.Name,
-            Kind = hook.Kind,
-            Path = hook.Path,
-            Manifest = hook.Manifest,
-            Events = hook.Events.Select(ToReleaseHookEvent).ToList(),
-            LastRunStartedAt = hook.LastRunStartedAt,
-            LastRunCompletedAt = hook.LastRunCompletedAt,
-            LastRunPhase = hook.LastRunPhase ?? "Unknown",
-            Weight = hook.Weight,
-            DeletePolicies = hook.DeletePolicies.Select(ToReleaseHookDeletePolicy).ToList(),
-            OutputLogPolicies = hook.OutputLogPolicies.ToList()
-        };
-
-    private static HelmReleaseRecord WithHookExecution(
-        HelmReleaseRecord releaseRecord,
-        IEnumerable<HelmHook> hooks)
-        => releaseRecord with { Hooks = hooks.Select(ToReleaseHook).ToList() };
-
-    // Persists hook run metadata (phase, timestamps) onto the still-current revision record.
-    // Uses CancellationToken.None so cancellation of the hook run itself does not lose the
-    // last-run evidence. Reloads the record first to avoid clobbering concurrent status changes.
-    private static async Task PersistHookExecutionAsync(
-        HelmReleaseStore store,
-        HelmReleaseRecord originalRecord,
-        IEnumerable<HelmHook> hooks)
-    {
-        var current = (await store.HistoryAsync(
-                originalRecord.Name,
-                originalRecord.Namespace,
-                CancellationToken.None))
-            .FirstOrDefault(record => record.Revision == originalRecord.Revision);
-        if (current is not null)
-            await store.SaveAsync(WithHookExecution(current, hooks), CancellationToken.None);
-    }
-
-    private static string ToReleaseHookEvent(HelmHookEvent value)
-        => value switch
-        {
-            HelmHookEvent.PreInstall => "pre-install",
-            HelmHookEvent.PostInstall => "post-install",
-            HelmHookEvent.PreUpgrade => "pre-upgrade",
-            HelmHookEvent.PostUpgrade => "post-upgrade",
-            HelmHookEvent.PreDelete => "pre-delete",
-            HelmHookEvent.PostDelete => "post-delete",
-            HelmHookEvent.PreRollback => "pre-rollback",
-            HelmHookEvent.PostRollback => "post-rollback",
-            HelmHookEvent.Test => "test",
-            _ => throw new ArgumentOutOfRangeException(nameof(value), value, null)
-        };
-
-    private static string ToReleaseHookDeletePolicy(HelmHookDeletePolicy value)
-        => value switch
-        {
-            HelmHookDeletePolicy.BeforeHookCreation => "before-hook-creation",
-            HelmHookDeletePolicy.HookSucceeded => "hook-succeeded",
-            HelmHookDeletePolicy.HookFailed => "hook-failed",
-            _ => throw new ArgumentOutOfRangeException(nameof(value), value, null)
-        };
-
-    /// <summary>
-    /// Deletes old release records beyond the max history limit.
-    /// </summary>
-    private static async Task PruneOldReleasesAsync(
-        HelmReleaseStore store,
-        string releaseName,
-        string ns,
-        int maxHistory,
-        CancellationToken ct)
-    {
-        var history = await store.HistoryAsync(releaseName, ns, ct);
-        var toPrune = history
-            .OrderByDescending(x => x.Revision)
-            .Skip(maxHistory)
-            .ToList();
-
-        foreach (var old in toPrune)
-        {
-            try
-            {
-                await store.DeleteAsync(old, ct);
-            }
-            catch
-            {
-                // Best effort pruning
-            }
-        }
-    }
-
 }

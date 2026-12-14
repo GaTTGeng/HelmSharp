@@ -194,7 +194,11 @@ public sealed class HelmReleaseStore
     /// marked <c>superseded</c> and a new revision with status <c>uninstalled</c>
     /// (carrying the deletion timestamp) is appended as the tombstone.
     /// </summary>
-    public async Task MarkUninstalledAsync(HelmReleaseRecord record, CancellationToken cancellationToken)
+    public Task MarkUninstalledAsync(HelmReleaseRecord record, CancellationToken cancellationToken)
+        => MarkUninstalledAsync(record, cancellationToken, null);
+
+    internal async Task MarkUninstalledAsync(
+        HelmReleaseRecord record, CancellationToken cancellationToken, Action<int>? saved)
     {
         // Uninstall tombstone model: history is append-only. The live revision is
         // flipped to "superseded" first, then a new revision numbered +1 with status
@@ -211,18 +215,26 @@ public sealed class HelmReleaseStore
         record.Status = "superseded";
         record.UpdatedAt = updatedAt;
         await SaveAsync(record, cancellationToken);
+        saved?.Invoke(record.Revision);
 
         record.Status = "uninstalled";
         record.UpdatedAt = updatedAt;
         await SaveAsync(uninstalled, cancellationToken);
+        saved?.Invoke(uninstalled.Revision);
     }
 
     /// <summary>Deletes all Helm release Secret records for the supplied release.</summary>
-    public async Task PurgeAsync(string name, string ns, CancellationToken cancellationToken)
+    public Task PurgeAsync(string name, string ns, CancellationToken cancellationToken)
+        => PurgeAsync(name, ns, cancellationToken, null);
+
+    internal async Task PurgeAsync(string name, string ns, CancellationToken cancellationToken, Action? purged)
     {
         var history = await HistoryAsync(name, ns, cancellationToken);
         foreach (var record in history)
+        {
             await DeleteAsync(record, cancellationToken);
+            purged?.Invoke();
+        }
     }
 
     /// <summary>Deletes one stored release revision.</summary>

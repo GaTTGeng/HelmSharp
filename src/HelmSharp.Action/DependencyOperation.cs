@@ -21,18 +21,24 @@ internal sealed class DependencyOperation(
     public async Task<CommandResult> UpdateAsync(
         HelmDependencyUpdateRequest request,
         CancellationToken cancellationToken = default)
+        => (await UpdateCoreAsync(request, cancellationToken)).ToCommand();
+
+    internal async Task<DependencyRun> UpdateCoreAsync(
+        HelmDependencyUpdateRequest request, CancellationToken cancellationToken, DistributionAttempt? attempt = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         var chartPath = Path.GetFullPath(request.ChartPath);
         var options = await contexts.GetOptionsAsync(cancellationToken);
-        var chart = await charts.LoadAsync(chartPath, cancellationToken);
+        var chart = await charts.LoadAsync(chartPath, cancellationToken, distribution: attempt);
         if (chart.Dependencies.Count == 0)
-            return Ok("No dependencies found in Chart.yaml");
+            return DependencyRun.Empty();
 
         var chartsDir = Path.Combine(chartPath, "charts");
+        attempt?.Enter(DistributionStep.Resolve);
         var stagingDirectory = Path.Combine(chartPath, $".helmsharp-dependency-update-{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDirectory);
-        var output = new StringBuilder();
+        var output = attempt is null ? new StringBuilder() : null;
+        var run = new DependencyRun();
         var resolvedDependencies = new List<HelmResolvedDependency>(chart.Dependencies.Count);
         var stagedArchives = new List<string>(chart.Dependencies.Count);
         var localDependencyNames = chart.Dependencies
@@ -65,8 +71,10 @@ internal sealed class DependencyOperation(
                             exactVersion: false,
                             options.ArchiveLimits,
                             cancellationToken);
-                        output.AppendLine(
+                        output?.AppendLine(
                             $"Resolved local dependency: {dependency.Name} ({local.Version}) from charts/{dependency.Name}");
+                        if (attempt is not null)
+                            run.Dependencies.Add(new(dependency.Name, local.Version, dependency.Version ?? local.Version, null));
                         resolvedDependencies.Add(new HelmResolvedDependency(
                             dependency.Name,
                             dependency.Version ?? local.Version,
@@ -89,16 +97,19 @@ internal sealed class DependencyOperation(
                         exactVersion: false,
                         options.ArchiveLimits,
                         cancellationToken);
-                    output.AppendLine(
+                    output?.AppendLine(
                         $"Resolved dependency: {dependency.Name} ({staged.Version}) from {dependency.Repository}");
 
                     resolvedDependencies.Add(new HelmResolvedDependency(
                         dependency.Name,
                         staged.Version,
                         dependency.Repository));
+                    if (attempt is not null)
+                        run.Dependencies.Add(new(dependency.Name, staged.Version, staged.Version,
+                            DependencyRun.Identity(dependency.Repository)));
                     stagedArchives.Add(staged.ArchivePath);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (attempt is null && ex is not OperationCanceledException)
                 {
                     errors.Add($"Dependency '{dependency.Name}' failed: {ex.Message}");
                 }
@@ -107,8 +118,8 @@ internal sealed class DependencyOperation(
             if (errors.Count > 0)
             {
                 foreach (var error in errors)
-                    output.AppendLine($"Error: {error}");
-                return Fail(output.ToString());
+                    output?.AppendLine($"Error: {error}");
+                return DependencyRun.Failure(output!.ToString());
             }
 
             // Install archives before writing the new lock.
@@ -116,25 +127,28 @@ internal sealed class DependencyOperation(
                 chartPath,
                 cancellationToken);
             var digest = HelmDependencyLockFile.ComputeDigest(requestedDependencies, resolvedDependencies);
+            attempt?.Enter(DistributionStep.Install);
             await InstallStagedDependencyArchivesAsync(
                 chartsDir,
                 stagedArchives,
                 localDependencyNames,
                 output,
+                attempt is null ? null : run.Archives,
                 options.ArchiveLimits,
                 cancellationToken);
 
+            attempt?.Enter(DistributionStep.WriteLock);
             var lockChanged = await HelmDependencyLockFile.WriteIfChangedAsync(
                 chartPath,
                 resolvedDependencies,
                 digest,
                 cancellationToken);
-            output.AppendLine(lockChanged ? "Chart.lock updated." : "Chart.lock is already up to date.");
-            return Ok(output.ToString());
+            output?.AppendLine(lockChanged ? "Chart.lock updated." : "Chart.lock is already up to date.");
+            return run.Complete(output?.ToString(), digest, lockChanged);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (attempt is null && ex is not OperationCanceledException)
         {
-            return Fail($"Dependency update failed: {ex.Message}{Environment.NewLine}{output}");
+            return DependencyRun.Failure($"Dependency update failed: {ex.Message}{Environment.NewLine}{output}");
         }
         finally
         {
@@ -153,11 +167,16 @@ internal sealed class DependencyOperation(
     public async Task<CommandResult> BuildAsync(
         HelmDependencyBuildRequest request,
         CancellationToken cancellationToken = default)
+        => (await BuildCoreAsync(request, cancellationToken)).ToCommand();
+
+    internal async Task<DependencyRun> BuildCoreAsync(
+        HelmDependencyBuildRequest request, CancellationToken cancellationToken, DistributionAttempt? attempt = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         var chartPath = Path.GetFullPath(request.ChartPath);
         var options = await contexts.GetOptionsAsync(cancellationToken);
 
+        attempt?.Enter(DistributionStep.Chart);
         // Validate Chart.lock against Chart.yaml before opening a repository or staging files.
         IReadOnlyList<Dictionary<string, object?>> requestedDependencies;
         HelmDependencyLock? lockFile;
@@ -167,17 +186,18 @@ internal sealed class DependencyOperation(
                 chartPath,
                 cancellationToken);
             if (requestedDependencies.Count == 0)
-                return Ok("No dependencies found in Chart.yaml");
+                return DependencyRun.Empty();
 
+            attempt?.Enter(DistributionStep.Lock);
             lockFile = await HelmDependencyLockFile.LoadAsync(chartPath, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (attempt is null && ex is not OperationCanceledException)
         {
-            return Fail($"Invalid Chart.lock: {ex.Message}");
+            return DependencyRun.Failure($"Invalid Chart.lock: {ex.Message}");
         }
 
         if (lockFile is null)
-            return Fail("Chart.lock is missing. Run dependency update before dependency build.");
+            return DependencyRun.Failure("Chart.lock is missing. Run dependency update before dependency build.");
 
         string expectedLockDigest;
         try
@@ -186,20 +206,22 @@ internal sealed class DependencyOperation(
                 requestedDependencies,
                 lockFile.Dependencies);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (attempt is null && ex is not OperationCanceledException)
         {
-            return Fail($"Chart.lock is inconsistent with Chart.yaml: {ex.Message}");
+            return DependencyRun.Failure($"Chart.lock is inconsistent with Chart.yaml: {ex.Message}");
         }
         if (!string.Equals(lockFile.Digest, expectedLockDigest, StringComparison.OrdinalIgnoreCase))
         {
-            return Fail(
+            return DependencyRun.Failure(
                 "Chart.lock is out of sync with Chart.yaml. Run dependency update before dependency build.");
         }
 
         var chartsDirectory = Path.Combine(chartPath, "charts");
+        attempt?.Enter(DistributionStep.Resolve);
         var stagingDirectory = Path.Combine(chartPath, $".helmsharp-dependency-build-{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDirectory);
-        var output = new StringBuilder();
+        var output = attempt is null ? new StringBuilder() : null;
+        var run = new DependencyRun();
         var stagedArchives = new List<string>(lockFile.Dependencies.Count);
         var localDependencyNames = lockFile.Dependencies
             .Where(dependency => string.IsNullOrWhiteSpace(dependency.Repository))
@@ -224,20 +246,22 @@ internal sealed class DependencyOperation(
                     // those directories in place; staged dependencies require the exact pin.
                     if (string.IsNullOrWhiteSpace(dependency.Repository))
                     {
-                        await ResolveVendoredDependencyAsync(
+                        var local = await ResolveVendoredDependencyAsync(
                             chartPath,
                             dependency.Name,
                             dependency.Version,
                             exactVersion: false,
                             options.ArchiveLimits,
                             cancellationToken);
-                        output.AppendLine(
+                        if (attempt is not null)
+                            run.Dependencies.Add(new(dependency.Name, local.Version, dependency.Version, null));
+                        output?.AppendLine(
                             $"Using local locked dependency: {dependency.Name} ({dependency.Version}) " +
                             $"from charts/{dependency.Name}");
                         continue;
                     }
 
-                    output.AppendLine(
+                    output?.AppendLine(
                         $"Downloading locked dependency: {dependency.Name} ({dependency.Version}) " +
                         $"from {dependency.Repository}");
                     var staged = await HelmDependencySource.StageAsync(
@@ -267,9 +291,12 @@ internal sealed class DependencyOperation(
                             cancellationToken);
                     }
 
+                    if (attempt is not null)
+                        run.Dependencies.Add(new(dependency.Name, staged.Version, dependency.Version,
+                            DependencyRun.Identity(dependency.Repository)));
                     stagedArchives.Add(archivePath);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (attempt is null && ex is not OperationCanceledException)
                 {
                     errors.Add($"Dependency '{dependency.Name}' failed: {ex.Message}");
                 }
@@ -278,24 +305,26 @@ internal sealed class DependencyOperation(
             if (errors.Count > 0)
             {
                 foreach (var error in errors)
-                    output.AppendLine($"Error: {error}");
-                return Fail(output.ToString());
+                    output?.AppendLine($"Error: {error}");
+                return DependencyRun.Failure(output!.ToString());
             }
 
             // Install archives only after every dependency passed validation.
+            attempt?.Enter(DistributionStep.Install);
             await InstallStagedDependencyArchivesAsync(
                 chartsDirectory,
                 stagedArchives,
                 localDependencyNames,
                 output,
+                attempt is null ? null : run.Archives,
                 options.ArchiveLimits,
                 cancellationToken);
-            output.AppendLine("Dependencies rebuilt from Chart.lock.");
-            return Ok(output.ToString());
+            output?.AppendLine("Dependencies rebuilt from Chart.lock.");
+            return run.Complete(output?.ToString(), lockFile.Digest);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (attempt is null && ex is not OperationCanceledException)
         {
-            return Fail($"Dependency build failed: {ex.Message}{Environment.NewLine}{output}");
+            return DependencyRun.Failure($"Dependency build failed: {ex.Message}{Environment.NewLine}{output}");
         }
         finally
         {
@@ -315,15 +344,26 @@ internal sealed class DependencyOperation(
         HelmDependencyListRequest request,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        var options = await contexts.GetOptionsAsync(cancellationToken);
-        var chart = await charts.LoadAsync(request.ChartPath, cancellationToken);
-        if (chart.Dependencies.Count == 0)
+        var rows = await InspectAsync(request, cancellationToken);
+        if (rows.Count == 0)
             return Ok($"WARNING: no dependencies at {Path.Combine(request.ChartPath, "charts")}{Environment.NewLine}");
 
         var output = new StringBuilder();
         output.AppendLine("NAME\tVERSION\tREPOSITORY\tSTATUS");
 
+        foreach (var (dep, status) in rows)
+            output.AppendLine($"{dep.Name}\t{dep.Version ?? string.Empty}\t{dep.Repository ?? string.Empty}\t{status}");
+        output.AppendLine();
+        return Ok(output.ToString());
+    }
+
+    internal async Task<List<(HelmChartDependency Dependency, string Status)>> InspectAsync(
+        HelmDependencyListRequest request, CancellationToken cancellationToken, DistributionAttempt? attempt = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var options = await contexts.GetOptionsAsync(cancellationToken);
+        var chart = await charts.LoadAsync(request.ChartPath, cancellationToken, distribution: attempt);
+        var rows = new List<(HelmChartDependency, string)>(chart.Dependencies.Count);
         foreach (var dep in chart.Dependencies)
         {
             var status = await HelmDependencyStatusInspector.InspectAsync(
@@ -332,11 +372,10 @@ internal sealed class DependencyOperation(
                 dep,
                 options.ArchiveLimits,
                 cancellationToken);
-            output.AppendLine($"{dep.Name}\t{dep.Version ?? string.Empty}\t{dep.Repository ?? string.Empty}\t{status}");
+            rows.Add((dep, status));
         }
 
-        output.AppendLine();
-        return Ok(output.ToString());
+        return rows;
     }
 
     private HelmChartRepository OpenRepository(
@@ -376,7 +415,8 @@ internal sealed class DependencyOperation(
         string chartsDirectory,
         IReadOnlyList<string> stagedArchives,
         IReadOnlySet<string> localDependencyNames,
-        StringBuilder output,
+        StringBuilder? output,
+        List<HelmDependencyArchive>? archives,
         HelmChartArchiveLimits? archiveLimits,
         CancellationToken cancellationToken)
     {
@@ -395,12 +435,14 @@ internal sealed class DependencyOperation(
                     cancellationToken))
             {
                 File.Delete(stagedArchive);
+                archives?.Add(new(destinationPath, HelmDependencyArchiveChange.Unchanged));
             }
             else
             {
                 File.Move(stagedArchive, destinationPath, overwrite: true);
+                archives?.Add(new(destinationPath, HelmDependencyArchiveChange.Written));
             }
-            output.AppendLine($"Dependency saved to {destinationPath}");
+            output?.AppendLine($"Dependency saved to {destinationPath}");
         }
 
         foreach (var existingArchive in Directory.EnumerateFiles(
@@ -415,7 +457,8 @@ internal sealed class DependencyOperation(
                     continue;
 
                 File.Delete(existingArchive);
-                output.AppendLine($"Deleted outdated dependency: {existingArchive}");
+                archives?.Add(new(existingArchive, HelmDependencyArchiveChange.Deleted));
+                output?.AppendLine($"Deleted outdated dependency: {existingArchive}");
             }
         }
     }

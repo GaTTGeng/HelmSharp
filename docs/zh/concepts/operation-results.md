@@ -2,7 +2,7 @@
 
 [English](../../concepts/operation-results.md) · [现有 Action API](../../api/generated/action.md) · [兼容性策略](../../versioning.md)
 
-**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。下文各操作专用的结果值与方法仍是设计方案，`IHelmClient` 和 `CommandResult` 未变更。
+**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。2.2.0 已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)、[类型化发布测试](../packages/action.md#typed-release-tests)、[类型化 Chart 分发](../packages/action.md#typed-distribution)、[类型化安装与升级](../packages/action.md#typed-deployment)和[类型化回滚与卸载](../packages/action.md#typed-lifecycle)。另有四个[只读仓库查询入口](../packages/action.md#typed-repository-queries)。其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
 
 命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
 
@@ -34,10 +34,10 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 操作标识使用 `IHelmClient` 方法的完整名称。级别、类别和消息取自以下代码目录，不接受调用方提供的任意文本：
 
 - `Info`: `operation.completed`
-- `Warning`: `dependency.none`, `repository.refresh_failed`
-- `Error`: `validation.invalid_option`, `validation.unsupported`, `release.not_found`, `release.revision_missing`, `release.pending`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `storage.save`, `registry.unavailable`, `test.failed`, `operation.io`, `operation.timeout`
+- `Warning`: `dependency.none`, `dependency.attention`, `lint.no_templates`, `lint.empty_manifest`, `lint.unclosed_expression`, `repository.refresh_failed`, `repository.omitted`, `repository.cache_skipped`, `release.values_reconstructed`, `test.logs_unavailable`, `kube.crd_skipped`
+- `Error`: `validation.invalid_option`, `validation.unsupported`, `dependency.invalid_lock`, `dependency.failed`, `release.not_found`, `release.revision_missing`, `release.pending`, `release.revision_conflict`, `chart.invalid`, `render.failed`, `kube.forbidden`, `kube.failed`, `kube.unconfirmed`, `storage.read`, `storage.save`, `registry.unavailable`, `repository.unconfigured`, `repository.invalid`, `repository.cache_unavailable`, `hub.denied`, `hub.unavailable`, `hub.invalid_response`, `test.failed`, `operation.io`, `operation.timeout`
 
-可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ReleaseName`、`Namespace`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
+可选上下文只包括阶段、正整数修订号、HTTP 状态码（100–599）以及这些请求字段**名称**：`Chart`、`ChartPath`、`ChartReference`、`Remote`、`Keyword`、`RepoUrl`、`SkipSchemaValidation`、`ReleaseName`、`Namespace`、`Selector`、`OutputDir`、`ServerSideApply`、`Revision`、`MaxHistory`、`TimeoutSeconds`、`DeletionPropagation`、`Wait`、`WaitForJobs`、`Atomic`、`DryRun`、`ReuseValues`、`ResetValues`。安装与升级还可标明以下字段名称，不包含值：`DryRunRevision`、`Force`、`Devel`、`GenerateName`、`NameTemplate`、`TakeOwnership`、`RollbackOnFailure`、`RenderSubchartNotes`、`HideSecret`、`CaFile`、`CertFile`、`KeyFile`、`InsecureSkipTlsVerify`、`Username`、`Password`、`PassCredentials`、`PlainHttp`、`Keyring`、`Verify`、`DisableOpenApiValidation`、`EnableDns`、`DependencyUpdate`。应省略其他上下文。未知标识会被拒绝，错误消息不回显原文。步骤可记录执行结果和从零开始的条目序号，不记录 hook 名称或日志。使用 `System.Text.Json` 反序列化时，构造函数会重新检查约束并根据代码重建显示文本。
 
 ## 操作映射
 
@@ -45,82 +45,94 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 现有 `CommandResult.Succeeded` 表示 `ExitCode == 0`。`StandardOutput` 和 `StandardError` 均不能证明集群是否发生写入。异步流发出进度消息后仍可能失败。
 
-拟议列列出结果值 `T` 的名称，不定义新接口。`[]` 表示有序只读集合。标为 adapter 的行只保留现有返回形式。数据有明确类型不代表可以通过 HTTP 直接公开。
+已实现和拟议两列列出结果值 `T` 的名称，不定义新接口。`[]` 表示有序只读集合。标为 adapter 的行只保留现有返回形式。数据有明确类型不代表可以通过 HTTP 直接公开。
 
 ### 发布查询
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+| # | 成员 | 当前 | 已实现的结果值 | 语义 |
 | ---: | --- | --- | --- | --- |
-| 18 | `ListReleasesAsync` | C | `ReleaseSummary[]` | 按筛选条件和数量限制返回有序匹配项；空列表也是成功。 |
-| 42 | `StatusAsync` | C | `ReleaseStatus` | 最新存储记录的标识、Chart、状态、时间和说明。 |
-| 43 | `StatusRevisionAsync` | C | `ReleaseStatus` | 按修订号读取相同字段。 |
-| 16 | `HistoryAsync` | C | `RevisionSummary[]` | 按存储顺序返回各修订，包含失败的尝试。 |
-| 14 | `GetValuesAsync` | C | `ReleaseValues` | 最新用户值或计算值的 YAML，并标明实际类型。 |
-| 15 | `GetValuesRevisionAsync` | C | `ReleaseValues` | 按修订号读取相同字段。 |
-| 12 | `GetManifestAsync` | C | `StoredManifest` | 发布标识、修订号和已存 YAML；不重新渲染。 |
-| 13 | `GetNotesAsync` | C | `StoredNotes` | 修订号及可选的已渲染说明，不返回占位句。 |
-| 11 | `GetHooksAsync` | C | `ReleaseHooks` | 修订号及有序 hook，保留事件、权重、策略和上次执行信息。 |
-| 10 | `GetAllAsync` | C | `ReleaseSnapshot` | 同一修订的元数据、清单和用户值。 |
+| 18 | `ListReleasesAsync` | C | `HelmReleaseSummary[]` | 按筛选条件和数量限制返回有序匹配项；空列表也是成功。 |
+| 42 | `StatusAsync` | C | `HelmReleaseStatus` | 最新存储记录的标识、Chart、状态、时间和说明。 |
+| 43 | `StatusRevisionAsync` | C | `HelmReleaseStatus` | 按修订号读取相同字段。 |
+| 16 | `HistoryAsync` | C | `HelmRevisionSummary[]` | 按存储顺序返回各修订，包含失败的尝试。 |
+| 14 | `GetValuesAsync` | C | `HelmReleaseValues` | 最新用户值或计算值的 YAML，并标明实际类型。 |
+| 15 | `GetValuesRevisionAsync` | C | `HelmReleaseValues` | 按修订号读取相同字段。 |
+| 12 | `GetManifestAsync` | C | `HelmStoredManifest` | 发布标识、修订号和已存 YAML；不重新渲染。 |
+| 13 | `GetNotesAsync` | C | `HelmStoredNotes` | 修订号及可选的已渲染说明，不返回占位句。 |
+| 11 | `GetHooksAsync` | C | `HelmReleaseHooks` | 修订号及有序 hook，保留事件、权重、策略和上次执行信息。 |
+| 10 | `GetAllAsync` | C | `HelmReleaseSnapshot` | 同一修订的元数据、清单和用户值。 |
+
+`HelmReleaseInspection` 提供八个 `*ResultAsync` 方法。状态和 values 查询用同一方法的 `revision` 参数选择版本：传零时诊断对应普通方法，非零时对应 `StatusRevisionAsync` 或 `GetValuesRevisionAsync`。其他六个方法在命令名的 `Async` 前加入 `Result`。每次调用最多读取一次列表或历史，`ClusterMutation` 始终为 `None`。
 
 ### 发布生命周期与测试
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+| # | 成员 | 当前 | 类型化结果值 | 语义 |
 | ---: | --- | --- | --- | --- |
-| 49 | `UpgradeInstallAsync` | C | `Deployment` | 安装或升级、预览标志、尝试及已持久化的修订、恢复证据。 |
+| 49 | `UpgradeInstallAsync` | C | `HelmDeployment` | 安装或升级、预览标志、尝试及已持久化的修订、恢复证据。 |
 | 50 | `UpgradeInstallStreamAsync` | S | Stream adapter | 保留进度、预演输出和完成消息。需要类型化结果时改用对应入口，不重复消费或执行。 |
-| 32 | `RollbackAsync(HelmRollbackRequest)` | C | `Rollback` | 目标修订、已预留的新修订（如有）、最终持久化及恢复情况。 |
-| 33 | `RollbackAsync(string)` | C | `Rollback` | 沿用简写参数默认值，结果同上。 |
-| 47 | `UninstallAsync(HelmUninstallRequest)` | C | `Removal` | 已删除和保留的资源、清除或保留历史、已保存的卸载修订号。 |
-| 48 | `UninstallAsync(string)` | C | `Removal` | 沿用简写参数默认值，结果同上。 |
-| 46 | `TestAsync` | C | `TestRun` | 按 hook 记录通过、失败、超时或未执行；另记执行证据的持久化情况。无原始日志。 |
+| 32 | `RollbackAsync(HelmRollbackRequest)` | C | `HelmRollback` | 目标修订、已预留的新修订（如有）、最终持久化及恢复情况。 |
+| 33 | `RollbackAsync(string)` | C | `HelmRollback` | 沿用简写参数默认值，结果同上。 |
+| 47 | `UninstallAsync(HelmUninstallRequest)` | C | `HelmRemoval` | 已删除和保留的资源、清除或保留历史、已保存的卸载修订号。 |
+| 48 | `UninstallAsync(string)` | C | `HelmRemoval` | 沿用简写参数默认值，结果同上。 |
+| 46 | `TestAsync` | C | `HelmTestRun` | 按 hook 记录通过、失败、超时或未执行；另记执行证据的持久化情况。无原始日志。 |
+
+第 32、33、47、48 行对应内置 `HelmClient` 的两个[请求对象方法](../packages/action.md#typed-lifecycle)。`RollbackResultAsync` 区分目标修订与新修订；`UninstallResultAsync` 区分保存卸载记录和清除历史。删除计数只表示请求得到确认，不证明资源最终消失。
+
+2.2.0 已实现第 46 行：[发布测试](../packages/action.md#typed-release-tests)返回 `HelmTestRun`。执行记录使用 `Evidence.Steps`，即使整个操作失败，也能按序号区分各测试的结果。最后的 `Save` 步骤只表示 hook 元数据的保存结果，不表示所有测试均已通过。
 
 ### 渲染与 Chart 检查
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+2.2.0 中的 `HelmRenderOperations` 已实现下表前十项。在命令名的 `Async` 前加入 `Result` 即可调用。[渲染迁移示例](../packages/action.md#typed-rendering)说明了文件导出边界和诊断处理。
+
+| # | 成员 | 命令 | 类型化结果值 | 语义 |
 | ---: | --- | --- | --- | --- |
-| 44 | `TemplateAsync` | C | `Render` | 清单 YAML，不混入进度消息。 |
-| 45 | `TemplateWithNotesAsync` | C | `RenderWithNotes` | 清单与可选说明分字段返回。 |
-| 8 | `DiffAsync` | C | `ManifestComparison` | 最近一次已部署的清单（如有）与候选清单；读取集群历史。 |
-| 17 | `LintAsync` | C | `LintReport` | Chart 标识与检查计数；发现的问题进入诊断，有错误则检查失败。 |
-| 39 | `ShowManifestAsync` | C | `ChartManifest` | Chart 渲染出的 YAML，不是已存发布记录。 |
-| 37 | `ShowChartAsync` | C | `ChartMetadata` | Chart 名称、版本、应用版本与元数据。 |
-| 41 | `ShowValuesAsync` | C | `ChartDefaults` | Chart 默认值 YAML，不是发布时覆盖的值。 |
-| 40 | `ShowReadmeAsync` | C | `ChartReadme` | 可选的 README 内容，不返回占位提示。 |
-| 38 | `ShowCrdsAsync` | C | `ChartCrds` | 有序 CRD 文档集合，允许为空。 |
-| 36 | `ShowAllAsync` | C | `ChartContents` | 元数据、默认值、按路径组织的模板、CRD 和可选说明。 |
+| 44 | `TemplateAsync` | C | `HelmRender` | 清单 YAML，不混入进度消息。 |
+| 45 | `TemplateWithNotesAsync` | C | `HelmRenderWithNotes` | 清单与可选说明分字段返回。 |
+| 8 | `DiffAsync` | C | `HelmManifestComparison` | 最近一次已部署的清单（如有）与候选清单；读取集群历史。 |
+| 17 | `LintAsync` | C | `HelmLintReport` | Chart 标识与检查计数；发现的问题进入诊断，有错误则检查失败。 |
+| 39 | `ShowManifestAsync` | C | `HelmChartManifest` | Chart 渲染出的 YAML，不是已存发布记录。 |
+| 37 | `ShowChartAsync` | C | `HelmChartMetadata` | Chart 名称、版本、应用版本与元数据。 |
+| 41 | `ShowValuesAsync` | C | `HelmChartDefaults` | Chart 默认值 YAML，不是发布时覆盖的值。 |
+| 40 | `ShowReadmeAsync` | C | `HelmChartReadme` | 可选的 README 内容，不返回占位提示。 |
+| 38 | `ShowCrdsAsync` | C | `HelmChartCrds` | 有序 CRD 文档集合，允许为空。 |
+| 36 | `ShowAllAsync` | C | `HelmChartContents` | 元数据、默认值、按路径组织的模板、CRD 和可选说明。 |
 | 1 | `CreateAsync` | C | Command adapter | 保留生成脚手架后的确认消息；本决策不新增创作 API。 |
 
 ### 分发与依赖
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+2.2.0 中的 [`HelmDistributionOperations`](../packages/action.md#typed-distribution) 使用以下 11 个入口。将命令名末尾的 `Async` 替换为 `ResultAsync`。
+
+| # | 成员 | 命令 | 类型化载荷 | 语义 |
 | ---: | --- | --- | --- | --- |
-| 19 | `PackageAsync(HelmPackageRequest)` | C | `ChartPackage` | 归档文件路径和打包后的 Chart 标识。 |
-| 20 | `PackageAsync(string)` | C | `ChartPackage` | 按独立参数传入选项，归档结果同上。 |
-| 21 | `PullAsync(HelmPullRequest)` | C | `ChartDownload` | 本地输出路径，以及能确认时的已解析 Chart 引用。 |
-| 22 | `PullAsync(string)` | C | `ChartDownload` | 按独立参数传入选项，下载结果同上。 |
-| 23 | `PushAsync` | C | `Publication` | OCI 引用、清单摘要及已解析引用。 |
-| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `DependencyBuild` | 锁定的依赖、暂存归档结果和提交状态。 |
-| 3 | `DependencyBuildAsync(string)` | C | `DependencyBuild` | 以 Chart 路径发起构建，结果同上。 |
-| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `DependencyStatus[]` | 名称、版本、仓库标识和观测到的状态。 |
-| 5 | `DependencyListAsync(string)` | C | `DependencyStatus[]` | 按 Chart 路径查询，结果同上。 |
-| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `DependencyUpdate` | 解析后的版本、锁文件写入和归档结果。 |
-| 7 | `DependencyUpdateAsync(string)` | C | `DependencyUpdate` | 按 Chart 路径更新，结果同上。 |
+| 19 | `PackageAsync(HelmPackageRequest)` | C | `HelmChartPackage` | 归档文件路径和打包后的 Chart 标识。 |
+| 20 | `PackageAsync(string)` | C | `HelmChartPackage` | 按独立参数传入选项，归档结果同上。 |
+| 21 | `PullAsync(HelmPullRequest)` | C | `HelmChartDownload` | 本地输出路径，以及能确认时的已解析 Chart 引用。 |
+| 22 | `PullAsync(string)` | C | `HelmChartDownload` | 按独立参数传入选项，下载结果同上。 |
+| 23 | `PushAsync` | C | `OciChartPushResult` | OCI 引用、清单摘要及已解析引用。 |
+| 2 | `DependencyBuildAsync(HelmDependencyBuildRequest)` | C | `HelmDependencyBuild` | 锁定的依赖、暂存归档结果和提交状态。 |
+| 3 | `DependencyBuildAsync(string)` | C | `HelmDependencyBuild` | 以 Chart 路径发起构建，结果同上。 |
+| 4 | `DependencyListAsync(HelmDependencyListRequest)` | C | `IReadOnlyList<HelmDependencyStatus>` | 名称、版本、仓库标识和观测到的状态。 |
+| 5 | `DependencyListAsync(string)` | C | `IReadOnlyList<HelmDependencyStatus>` | 按 Chart 路径查询，结果同上。 |
+| 6 | `DependencyUpdateAsync(HelmDependencyUpdateRequest)` | C | `HelmDependencyUpdate` | 解析后的版本、锁文件写入和归档结果。 |
+| 7 | `DependencyUpdateAsync(string)` | C | `HelmDependencyUpdate` | 按 Chart 路径更新，结果同上。 |
 
 ### 仓库、搜索与元数据
 
-| # | 成员 | 当前 | 拟议 | 语义 |
+2.2.0 中的 [`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) 已实现第 29、35（仅本地缓存）、34 和 51 行。其余行不属于本次只读查询。
+
+| # | 成员 | 命令 | 已实现或拟议的载荷 | 语义 |
 | ---: | --- | --- | --- | --- |
 | 26 | `RepoAddAsync` | C | `RepositoryChange` | 仓库名称及添加结果，不含凭据。 |
 | 30 | `RepoRemoveAsync` | C | `RepositoryChange` | 仓库名称及移除结果。 |
-| 29 | `RepoListAsync` | C | `RepositorySummary[]` | 已配置的名称和脱敏后的端点。 |
+| 29 | `RepoListAsync` | C | `IReadOnlyList<HelmRepositorySummary>` | 已配置的名称和脱敏后的端点。 |
 | 27 | `RepoIndexAsync(HelmRepoIndexRequest)` | C | `RepositoryIndex` | 写入的索引路径及是否请求合并。 |
 | 28 | `RepoIndexAsync(string)` | C | `RepositoryIndex` | 以目录及可选 URL 生成索引，结果同上。 |
 | 31 | `RepoUpdateAsync` | C | `RepositoryRefresh` | 逐仓库结果及计数，而非仅有批次退出码。 |
-| 35 | `SearchRepoAsync` | C | `RepositoryMatch[]` | 仓库以及匹配的 Chart 标识和版本。 |
-| 34 | `SearchHubAsync` | C | `HubMatch[]` | 从服务响应取得包摘要，不解析命令输出的 JSON。 |
+| 35 | `SearchRepoAsync` | C | `IReadOnlyList<HelmRepositoryMatch>` | 仓库以及匹配的 Chart 标识和版本。 |
+| 34 | `SearchHubAsync` | C | `IReadOnlyList<HelmHubMatch>` | 从服务响应取得包摘要，不解析命令输出的 JSON。 |
 | 24 | `RegistryLoginAsync` | C | `CredentialChange` | 规范化主机名与存储结果，不含凭据内容。 |
 | 25 | `RegistryLogoutAsync` | C | `CredentialChange` | 规范化主机名与删除结果，包括原本不存在的情况。 |
-| 51 | `VersionAsync` | C | `ProductVersion` | HelmSharp 产品版本，并非 Helm CLI 版本。 |
+| 51 | `VersionAsync` | C | `HelmProductVersion` | HelmSharp 产品版本，并非 Helm CLI 版本。 |
 | 9 | `EnvAsync` | C | Command adapter | 仅用于显示环境；不得把路径复制进诊断。 |
 
 查询时，修订号 0 表示已存储的最高修订，不一定处于已部署状态；回滚时，0 表示先前未卸载的修订。指定发布或修订不存在是错误，缺少说明或 hook 列表为空则不是。较早记录的计算值可按需重建。发布类结果应一并保留发布名称、命名空间和解析后的修订号。
@@ -162,10 +174,10 @@ Kubernetes 写入包括创建命名空间和 CRD、执行 hook 和测试、存�
 
 **2.0 已经发布。** 历史上的 1.x → 2.0 迁移不意味着要移除 `CommandResult`。采用 1.x 风格的调用方在 2.x 继续使用对应命令方法。独立的类型化入口应通过源码和二进制兼容性检查后，在次版本中增量发布。本决策不启动弃用。将来如需移除稳定 API，应按[兼容性策略](../../versioning.md)提供替代方案和非错误级别的弃用警告，至少保留一个稳定次版本且满六个月，之后才可在符合条件的主版本移除。存储的发布记录不变。
 
-### 两个调用方迁移示例（仅说明设计，目前不可调用）
+### 两个调用方迁移示例
 
-- **HTTP 预览：** 新入口发布前继续使用 `TemplateAsync`。迁移后只调用一次 `TemplateResultAsync`。已授权且成功的请求返回清单字段作为 YAML，校验错误映射到 HTTP 400 并携带白名单内的代码，不返回标准错误原文。带警告的成功可返回 HTTP 200。请求取消应向上传递。
-- **发布自动化：** 将缓冲调用 `UpgradeInstallAsync` 替换为 `UpgradeInstallResultAsync`，不要在消费进度流后再次执行。成功时记录已确认的修订号。待处理操作冲突且状态为 `None` 时，等待现有操作完成。遇到 `Partial` 或 `Unknown` 时，重试前核对历史和受影响的资源。发出写请求后若被取消，单独安排同样的核对并重新抛出异常。
+- **HTTP 预览：** 在 2.2.0 中只调用一次 `HelmRenderOperations.TemplateResultAsync`。已授权且成功的请求返回清单字段作为 YAML，校验错误映射到 HTTP 400 并携带白名单内的代码，不返回标准错误原文。带警告的成功可返回 HTTP 200。请求取消应向上传递。
+- **发布自动化：** 在内置客户端上将缓冲调用 `UpgradeInstallAsync` 替换为 `HelmClient.UpgradeInstallResultAsync`，不要在消费进度流后再次执行。成功时记录已确认的修订号。待处理操作冲突且状态为 `None` 时，等待现有操作完成。遇到 `Partial` 或 `Unknown` 时，重试前核对历史和受影响的资源。发出写请求后若被取消，单独安排同样的核对并重新抛出异常。
 
 ## 后续实现的验证要求
 

@@ -1,6 +1,6 @@
 # Values options contract
 
-The options overload is available on the development branch. For a package without this overload, use the [eight-argument values API](../guide/values.md).
+The options overload is available from 2.2.0. For a package without this overload, use the [eight-argument values API](../guide/values.md).
 
 ## Decision
 

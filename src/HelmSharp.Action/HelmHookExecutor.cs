@@ -75,6 +75,9 @@ internal sealed class HelmHookExecutor
     private readonly string _fieldManager;
     private readonly int _timeoutSeconds;
 
+    // A hook with no applicable resource can complete without a write.
+    internal bool HasAppliedResource { get; private set; }
+
     /// <summary>
     /// Creates an executor that applies hooks with <paramref name="fieldManager"/> and bounds
     /// Job/Pod waiting to <paramref name="timeoutSeconds"/>.
@@ -249,6 +252,7 @@ internal sealed class HelmHookExecutor
                 var applier = new KubernetesManifestApplier(_client, _fieldManager);
                 await foreach (var resource in applier.ApplyAsync(hook.Manifest, ns, cancellationToken))
                 {
+                    HasAppliedResource = true;
                     hookApplied.Add($"  Hook resource applied: {resource}");
                 }
 

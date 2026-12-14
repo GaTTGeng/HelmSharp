@@ -32,6 +32,41 @@ internal static class CollectionFunctionCases
         new("fail", "direct", "\"stop here\"", Error: new("stop here")),
         new("fail", "pipeline", PipelineInput: "\"stop there\"", Error: new("stop there")),
 
+        // Sprig evaluates all arguments before testing them; collections count as one value.
+        new("all", "no-operands"),
+        new("all", "nil", "true nil"),
+        new("all", "false", "true false"),
+        new("all", "negative-zero", "1 -0.0"),
+        new("all", "empty-string", "\"\""),
+        new("all", "nonempty-strings", "\"false\" \" \" \"0\""),
+        new("all", "empty-map", "(dict)"),
+        new("all", "empty-list", PipelineInput: "(list)"),
+        new("all", "bare-list", "list"),
+        new("all", "nonempty-collections", "(list false) (dict \"n\" 0)"),
+        new("all", "mixed", "true -1 2.5 \"yes\"", PipelineInput: "(list nil)"),
+        new("all", "missing-pipeline", "true", PipelineInput: ".Values.missing"),
+        new("all", "zero-time", "(toDate \"2006\" \"bad\")"),
+        new("all", "zero-literal", PipelineInput: "0x0"),
+        new("all", "evaluate-before-test", "$m (set $m \"k\" false)", Setup: "$m := dict"),
+        new("all", "late-failure", "false (fail \"still evaluated\")", Error: new("still evaluated")),
+        new("all", "nil-command", PipelineInput: "nil", Error: new("nil is not a command")),
+        new("any", "no-operands"),
+        new("any", "all-empty", "nil false 0 0.0 \"\" (list) (dict)"),
+        new("any", "nonempty-string", "\"false\""),
+        new("any", "whitespace", PipelineInput: "\" \""),
+        new("any", "mixed", "false (dict) -2.5 nil"),
+        new("any", "nonempty-map", "false", PipelineInput: "(dict \"ok\" false)"),
+        new("any", "missing-pipeline", PipelineInput: ".Values.missing"),
+        new("any", "typed-nil-slice", "(fromJsonArray \"null\")"),
+        new("any", "typed-nonempty-slice", "(fromJsonArray \"[null]\")"),
+        new("any", "empty-file-map", "(.Files.Glob \"absent/*\")"),
+        new("any", "typed-zero", "(int \"0\") (float64 \"0\") (addf)"),
+        new("any", "result-type", "true", PipelineOutput: "kindOf"),
+        new("any", "bare-zero-argument-call", "all"),
+        new("any", "late-failure", "true (fail \"still evaluated\")", PipelineInput: "false",
+            Error: new("still evaluated")),
+        new("any", "nil-command", PipelineInput: "nil", Error: new("nil is not a command")),
+
         // Observe both the returned map and the original binding after mutation.
         new("dict", "ordered-pairs", "\"enabled\" false \"count\" 3 \"nested\" " + Map),
         new("get", "present", Map + " \"b\""),
@@ -79,6 +114,55 @@ internal static class CollectionFunctionCases
         new("initial", "direct", Items),
         new("rest", "pipeline", PipelineInput: Items),
         new("slice", "end-exclusive", "(list 0 1 2 3) 1 3"),
+        .. ChunkCases("chunk"),
+        .. ChunkCases("mustChunk"),
+        .. SelectorCases("mustFirst", "first"),
+        .. SelectorCases("mustLast", "last"),
+        .. SelectorCases("mustInitial", "initial"),
+        .. SelectorCases("mustRest", "rest"),
+        new("mustFirst", "nil-element", "(list nil 1)"),
+        new("mustLast", "nil-element", "(list 1 nil)"),
+        new("mustFirst", "grouped-nil", "(nil)", Error: new("nil is not a command")),
+        new("mustLast", "nil-command", PipelineInput: "(nil)", Error: new("nil is not a command")),
+        new("mustFirst", "shared-map", "(list $source)", Setup: Source,
+            Observe: "list (set $result \"added\" 2) $source"),
+        new("mustFirst", "typed-number", "(int64 1)", Error: new("Cannot find first on type int64")),
+        new("mustLast", "wrong-map", Map, Error: new("Cannot find last on type map")),
+        new("mustInitial", "empty-kind", "(list)", PipelineOutput: "kindOf"),
+        new("mustRest", "empty-kind", PipelineInput: "list", PipelineOutput: "kindOf"),
+        new("mustRest", "display", "(list 1 nil (dict \"x\" 2))", PipelineOutput: "toString"),
+        new("mustInitial", "nested", "(list (list 1 2) false 3)"),
+
+        // The list is first, so a piped value after a list is an index.
+        new("mustSlice", "whole", Items),
+        new("mustSlice", "whole-pipe", PipelineInput: Items),
+        new("mustSlice", "start-pipe", Items, PipelineInput: "1"),
+        new("mustSlice", "end-pipe", Items + " 1", PipelineInput: "2"),
+        new("mustSlice", "end-exclusive", Items + " 0 2"),
+        new("mustSlice", "end-of-list", Items + " 3"),
+        new("mustSlice", "empty-range", Items + " 1 1"),
+        new("mustSlice", "empty-list", "(list) -1 3"),
+        new("mustSlice", "within-slice", "(mustSlice (list 1 2 3) 1 3) 0 1"),
+        new("mustSlice", "empty-slice", "(mustSlice (list 1 2 3) 0 0) 0 1"),
+        // A managed slice cannot be extended beyond its visible items.
+        new("mustSlice", "beyond-slice", "(mustSlice (list 1 2 3) 0 1) 0 3",
+            Difference: new("[1,2,3]", null, ManagedError: typeof(InvalidOperationException))),
+        new("mustSlice", "typed-nil", "(fromJsonArray \"null\")"),
+        new("mustSlice", "indices", Items + " \"01\" \"0x02\""),
+        new("mustSlice", "coercion", Items + " true 2.9"),
+        new("mustSlice", "missing-index", Items, PipelineInput: ".Values.missing"),
+        new("mustSlice", "nil-index", Items + " nil 2"),
+        new("mustSlice", "grouped-nil-index", Items + " (nil)", Error: new("nil is not a command")),
+        new("mustSlice", "ignored-extra", Items + " 1 2 0"),
+        new("mustSlice", "evaluate-extra", Items + " 1 2 (fail \"still evaluated\")", Error: new("still evaluated")),
+        new("mustSlice", "negative", Items + " -1", Error: BoundsError),
+        new("mustSlice", "inverted", Items + " 2 1", Error: BoundsError),
+        new("mustSlice", "end-past-list", "(list 1 2) 0 3", Error: BoundsError),
+        new("mustSlice", "wide-index", Items + " 4294967296", Error: BoundsError),
+        new("mustSlice", "nil-list", "nil", Error: NilList("mustSlice")),
+        new("mustSlice", "string", "\"abc\" 0 1", Error: new("list should be type of slice or array but string")),
+        new("mustSlice", "list-last", "1", PipelineInput: Items, Error: new("list should be type of slice or array but int")),
+        new("mustSlice", "missing-list", Error: new("wrong number of args for mustSlice: want at least 1 got 0")),
         new("reverse", "direct", "(list 1 2 3)"),
         new("mustReverse", "pipeline", PipelineInput: "(list 1 2 3)"),
         new("sortAlpha", "ordinal", "(list \"z\" \"B\" \"a\")"),
@@ -106,6 +190,49 @@ internal static class CollectionFunctionCases
         new("deepEqual", "nested", "(dict \"k\" (list 1 true)) (dict \"k\" (list 1 true))"),
         new("deepEqual", "different-types", "(list 1) (list \"1\")"),
     ];
+
+    private static FunctionError BoundsError => new("error calling mustSlice: reflect.Value.Slice: slice index out of bounds");
+
+    private static FunctionError NilList(string name) =>
+        new($"error calling {name}: runtime error: invalid memory address or nil pointer dereference");
+
+    private static FunctionCase[] SelectorCases(string name, string operation) =>
+    [
+        new(name, "direct", Items),
+        new(name, "pipeline", PipelineInput: "list 1 nil false"),
+        new(name, "empty", "(list)"),
+        new(name, "singleton", "(list 1)"),
+        new(name, "typed-nil", "(fromJsonArray \"null\")"),
+        new(name, "nil", "nil", Error: NilList(name)),
+        new(name, "missing-pipeline", PipelineInput: ".Values.missing", Error: NilList(name)),
+        new(name, "wrong-type", "\"bad\"", Error: new($"error calling {name}: Cannot find {operation} on type string")),
+        new(name, "extra", Items, PipelineInput: "1", Error: new($"wrong number of args for {name}: want 1 got 2")),
+    ];
+
+    private static FunctionCase[] ChunkCases(string name)
+    {
+        var size = new FunctionError($"error calling {name}: runtime error: makeslice: len out of range");
+        return
+        [
+            new(name, "partial-tail", "2 (list 1 2 3 4 5)"),
+            new(name, "pipeline", "2", PipelineInput: "list 1 nil false 4"),
+            new(name, "empty", "2 (list)"),
+            new(name, "wide-size", "$n (list 1 2)", Setup: "$n := int \"4294967296\""),
+            new(name, "integral-constant", "2.0 " + Items),
+            new(name, "nested-display", "2 (list (dict \"x\" 1) nil (list 3 4))", PipelineOutput: "toString"),
+            new(name, "zero", "0 (list 1)", Error: size),
+            new(name, "negative-empty", "-2 (list)", Error: size),
+            new(name, "negative-singleton", "-2 (list 1)"),
+            new(name, "negative-no-groups", "-2 (list 1 2 3)"),
+            new(name, "negative-rejected", "-2 (list 1 2 3 4)", Error: size),
+            new(name, "nil", "2 nil", Error: NilList(name)),
+            new(name, "wrong-type", "2 \"abc\"", Error: new($"error calling {name}: Cannot chunk type string")),
+            new(name, "type-before-size", "0 false", Error: new("Cannot chunk type bool")),
+            new(name, "typed-size", "(int64 1) " + Items, Error: new("wrong type for value; expected int")),
+            new(name, "quoted-size", "\"2\" " + Items, Error: new("expected integer; found \"2\"")),
+            new(name, "missing-argument", "2", Error: new($"wrong number of args for {name}: want 2 got 1")),
+        ];
+    }
 
     private static FunctionCase Prepend(string name) =>
         new(name, "argument-order", "(list \"tail\") \"head\"",

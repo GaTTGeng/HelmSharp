@@ -6,15 +6,31 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-14
+
+Use the same version for all HelmSharp packages in your application. The new capability interfaces, typed results and values overload are optional. Existing `IHelmClient` implementations need no new members. The persisted release format is unchanged.
+
 ### Changed
 
-- Plugin installs now require HTTPS by default and check every redirect. Move HTTP sources to HTTPS; explicitly enabling `AllowInsecureHttp` removes transport protection. The original constructor still accepts trusted local directories; replace linked inputs with regular files. Use [`HelmPluginInstallOptions`](docs/packages/action.md#trusted-plugin-sources-unreleased) to restrict hosts and paths, inject a single-hop transport, or opt into local directories. Existing installed plugins and metadata are unchanged (#327).
-
-- Check the whole chart `kubeVersion` range before upgrade/install, including upper bounds that could previously be ignored. Direct `KubeVersionValidator` calls now distinguish prereleases from stable versions. Review compound ranges before upgrading; use a lower bound such as `>=1.22.0-0` to include prereleases in direct checks. See the [compatibility notes](docs/helm-compatibility.md#chart-kubeversion-checks) (#150).
+- **Plugin installation (2.x security exception):** `HelmPluginManager.InstallAsync` requires HTTPS by default and checks every destination (up to five redirects). Move HTTP sources to HTTPS and remove embedded credentials and fragments. `AllowInsecureHttp` explicitly permits an initial HTTP request without transport protection. HTTPS cannot redirect to HTTP. The original constructor still accepts trusted local directories. Replace links with regular files. With explicit [`HelmPluginInstallOptions`](docs/packages/action.md#trusted-plugin-sources), opt into local sources separately. Existing plugins and metadata need no migration. Downgrading removes the new source and archive checks (#327).
+- The same exception applies to mismatched plugin formats. Put the correct extension on the original URL, not just the final redirect. Use a non-archive URL such as `demo.sh` for plain scripts previously served at a `.zip` URL and update path allowlists. A mismatch stops installation; there is no fallback to a script (#329).
+- Check the whole chart `kubeVersion` range before upgrade/install, including upper bounds that could previously be ignored. Direct `KubeVersionValidator` calls now distinguish prereleases from stable versions. Review compound ranges before upgrading; use a lower bound such as `>=1.22.0-0` to include prereleases in direct checks. A partial bound such as `>1.30` excludes the entire minor; use `>1.30.0` to include later patches. Install and upgrade compare the numeric cluster version, as in Helm CLI v4.2.2. See the [compatibility notes](docs/helm-compatibility.md#chart-kubeversion-checks) (#150).
 
 ### Added
 
+- Support Sprig’s `all` and `any` in templates. Both evaluate every argument and treat nonempty strings, including `"false"`, as present (#338).
+- Support `add1f`, `addf`, `subf`, `mulf`, `divf`, `maxf` and `minf` in templates. Pipelines supply the last operand, and division by zero stops rendering (#342).
+- Support `regexQuoteMeta`, `mustRegexFind`, `mustRegexFindAll`, `mustRegexMatch`, `mustRegexReplaceAll` and `mustRegexSplit`. Strict calls report invalid patterns and use the final pipeline argument for the input, replacement or limit. See the [matching limits](docs/template-function-compatibility.md) (#344).
+- Support `osBase`, `osClean`, `osDir`, `osExt` and `osIsAbs` in templates. These helpers use the [renderer host’s path rules](docs/template-function-compatibility.md) without accessing the filesystem. Existing unprefixed helpers are unchanged (#346).
+- Support Sprig’s `biggest` in direct and pipeline calls. It compares signed 64-bit integers without changing the managed `max` helper’s floating-point behavior (#341).
+- Support `seq` and `toStrings` in direct and pipeline calls. Both helpers fail rendering above the documented item limits instead of truncating the result (#340).
+- Support `chunk`, `mustChunk`, `mustFirst`, `mustInitial`, `mustLast`, `mustRest` and `mustSlice` in templates. A new slice cannot extend beyond the current slice’s visible elements (#339).
+- Add `fromJsonArray`, `fromYamlArray`, `mustFromJson`, `mustToPrettyJson` and `mustToRawJson` to the managed renderer. The array helpers return a one-item diagnostic list for invalid data; the strict JSON helpers fail rendering on conversion errors (#349).
 - Support `toYamlPretty` in direct and pipeline calls, with two-space list indentation and an empty result on encoding failure. Existing `toYaml` output is unchanged (#351).
+- Support `fromToml` and `toToml` in managed templates. Engine uses Tomlyn 2.11.2 for bounded, in-memory decoding. See [TOML limits and differences](docs/template-function-compatibility.md#helm-only-additions) before migrating charts (#350).
+- Add an opt-in `HelmSharp.Engine` activity for manifest rendering. It reports the outcome without attaching chart data or exception details (#415).
+- Trace chart version selection in a loaded repository index with the opt-in `HelmSharp.Repo` activity source. The span excludes network requests, chart metadata and exception details (#415).
+- Support `abbrevboth` and `splitn` in direct and pipeline calls, with UTF-8 byte offsets for abbreviation and bounded splitting into numbered fields. See the [template compatibility matrix](docs/template-function-compatibility.md) (#343).
 - Compare 60 text, regex, path, URL, JSON, encoding and digest helpers with Helm CLI v4.2.2 in both direct and pipeline calls. Keep 34 observed differences separate from matching cases (#359).
 - Exercise 34 numeric, semantic version and Go template helpers against Helm CLI v4.2.2. Record differing results and rejected calls separately from matching cases (#361).
 - Compare 51 collection, default, reflection and merge helpers with Helm CLI v4.2.2. Track ten observed differences separately from matching cases without changing the renderer (#360).
@@ -24,15 +40,24 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add opt-in `AddHelmClientCapabilities()` registration for a shared scoped client in `HelmSharp.Action`, with a new dependency on `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2. Existing custom clients retain their own bindings and lifetimes (#302).
 - Add `HelmValuesOptions` and an additive `HelmValues.BuildAsync` overload with per-call snapshots, validated override paths and source-specific errors. Both existing overloads and their merge behavior remain supported (#304).
 - Add typed operation results, catalog-based diagnostics and structured evidence of cluster writes to `HelmSharp.Action`. Existing command methods and output are unchanged (#294).
+- Add [typed release inspection](docs/packages/action.md#typed-release-inspection) through `HelmReleaseInspection`. Read stored revisions without parsing command output; existing `IHelmClient` methods and text are unchanged (#295).
+- Add [typed rendering and chart inspection](docs/packages/action.md#typed-rendering) through `HelmRenderOperations`. Read manifests, notes, comparisons, lint findings and chart contents separately from command output (#296).
+- Add [typed release tests](docs/packages/action.md#typed-release-tests) through `HelmReleaseTestOperations`. Inspect each test outcome and metadata save separately without parsing command output or collecting pod logs (#366).
+- Add [typed install and upgrade results](docs/packages/action.md#typed-deployment) to the built-in `HelmClient`. Inspect the selected revision, confirmed writes and recovery separately without replaying a deployment (#364).
+- Add [typed rollback and uninstall results](docs/packages/action.md#typed-lifecycle) on `HelmClient`. Distinguish a rollback target from its new revision and acknowledged deletes from retained resources, missing resources and history cleanup (#365).
+- Add [typed chart distribution and dependency results](docs/packages/action.md#typed-distribution) through `HelmDistributionOperations`. Get package paths, download selectors, acknowledged OCI digests and dependency outcomes without parsing command text (#367).
+- Add [read-only repository queries](docs/packages/action.md#typed-repository-queries) through `HelmRepositoryQueries`. Read repository names and origins, cached chart matches, Artifact Hub package identities and the HelmSharp version without parsing command output (#368).
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 - Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).
 - Support elapsed time adjustments with `dateModify`, `date_modify`, `mustDateModify` and `must_date_modify`, plus the `date_in_zone` alias for formatting in a time zone (#347).
-- Pin remote plugins with `HelmPluginInstallOptions.ExpectedSha256`. Set `RequireSha256` to reject missing pins or supply `VerifyContentAsync` for an additional host check. Verification runs before installation and preserves the exact downloaded script bytes. [Plugin integrity](docs/packages/action.md#trusted-plugin-sources-unreleased) (#328).
+- Install remote ZIP plugins using a `.zip` URL. Previous versions treated that suffix as a script rather than extracting the archive (#329).
+- Pin remote plugins with `HelmPluginInstallOptions.ExpectedSha256`. Set `RequireSha256` to reject missing pins or supply `VerifyContentAsync` for an additional host check. Verification runs before installation and preserves the exact downloaded script bytes. [Plugin integrity](docs/packages/action.md#trusted-plugin-sources) (#328).
 
 ### Fixed
 
-- Publish plugin files and metadata together after a successful install. Failed or cancelled writes no longer expose a partial plugin to `List` or `RunAsync`. Existing installs are not replaced. See [trusted sources and the external sandbox requirement](docs/packages/action.md#trusted-plugin-sources-unreleased) (#330).
-- Extract remote plugin `.zip` files as ZIP and `.tgz` / `.tar.gz` files as gzip-compressed tar. Use the actual archive extension: mismatches no longer fall back to scripts. [Extraction limits and entry rules](docs/packages/action.md#trusted-plugin-sources-unreleased) apply before writing files (#329).
+- Parse string operands of `int`, `int64`, `add1` and the integer math helpers using Helm’s signed base prefixes. Use `"10"` for decimal ten: `"010"` now means eight, as in Helm CLI v4.2.2. Invalid or out-of-range strings convert to zero. `atoi` and `toDecimal` keep their existing bases (#383).
+- Publish plugin files and metadata together after a successful install. Failed or cancelled writes no longer expose a partial plugin to `List` or `RunAsync`. Existing installs are not replaced. See [trusted sources and the external sandbox requirement](docs/packages/action.md#trusted-plugin-sources) (#330).
+- Extract `.tgz` and `.tar.gz` plugin downloads as gzip-compressed tar, not ZIP. If you renamed a ZIP to `.tgz`, serve it as `.zip` instead. [Extraction limits and entry rules](docs/packages/action.md#trusted-plugin-sources) apply before writing files (#329).
 - Preserve leading and trailing whitespace from named templates and apply trim markers to source text, matching Helm CLI v4.2.2. Charts that relied on implicit trimming can use `include "name" . | trim` (#358).
 - Preserve percent-encoded non-UTF-8 bytes through `urlParse`, field quoting and `urlJoin`. Bare fields still render as text with `%HH` escapes for invalid bytes (#390).
 
@@ -376,7 +401,8 @@ This was achieved by fixing two parser bugs that blocked full-chart rendering (#
 - Open source project documentation.
 - GitHub Actions workflows for CI and NuGet release publishing.
 
-[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.1.0...HEAD
+[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.2.0...HEAD
+[2.2.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.1...2.1.0
 [2.0.1]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.0...2.0.1
 [2.0.0]: https://github.com/GaTTGeng/HelmSharp/compare/1.3.2...2.0.0
