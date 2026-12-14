@@ -3,7 +3,7 @@
 `HelmSharp.Engine` evaluates Helm-style templates in managed code. It is the package for applications that need manifest text but do not need a Kubernetes lifecycle client.
 
 ```powershell
-dotnet add package HelmSharp.Engine --version 2.1.0
+dotnet add package HelmSharp.Engine --version 2.2.0
 ```
 
 Install `HelmSharp.Chart` with it. The usual entry point is `HelmTemplateRenderer`: give it a loaded chart, a merged values dictionary, release identity, and optional Kubernetes capabilities, then call `Render()` or `RenderNotes()`.
@@ -17,7 +17,7 @@ Install `HelmSharp.Chart` with it. The usual entry point is `HelmTemplateRendere
 
 [Render for a target cluster](../guide/template-rendering.md) covers release and capabilities context. For member lookup, see the [generated Engine API](../api/generated/engine.md).
 
-## Manifest rendering traces (unreleased)
+## Manifest rendering traces
 
 Subscribe to the `HelmSharp.Engine` activity source with a .NET `ActivityListener`, or include that source name in your OpenTelemetry tracing configuration. The engine does not install a listener or exporter.
 

@@ -2,7 +2,7 @@
 
 [English](../../concepts/operation-results.md) · [现有 Action API](../../api/generated/action.md) · [兼容性策略](../../versioning.md)
 
-**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。开发分支已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)、[类型化发布测试](../packages/action.md#typed-release-tests)、[类型化 Chart 分发](../packages/action.md#typed-distribution)、[类型化安装与升级](../packages/action.md#typed-deployment)和[类型化回滚与卸载](../packages/action.md#typed-lifecycle)。另有四个[只读仓库查询入口](../packages/action.md#typed-repository-queries)。其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
+**实现进度：** `HelmSharp.Action` 已定义 [#293](https://github.com/GaTTGeng/HelmSharp/issues/293) 中的通用结果、诊断和证据类型。2.2.0 已实现[类型化发布查询](../packages/action.md#typed-release-inspection)、[类型化渲染与 Chart 检查](../packages/action.md#typed-rendering)、[类型化发布测试](../packages/action.md#typed-release-tests)、[类型化 Chart 分发](../packages/action.md#typed-distribution)、[类型化安装与升级](../packages/action.md#typed-deployment)和[类型化回滚与卸载](../packages/action.md#typed-lifecycle)。另有四个[只读仓库查询入口](../packages/action.md#typed-repository-queries)。其他未注明已实现的操作仍是设计方案。`IHelmClient` 和 `CommandResult` 未变更。
 
 命令行需要可打印的文本，部署服务则需要确认哪个修订已写入、能否安全重试。退出码无法同时回答这两个问题。
 
@@ -78,11 +78,11 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 第 32、33、47、48 行对应内置 `HelmClient` 的两个[请求对象方法](../packages/action.md#typed-lifecycle)。`RollbackResultAsync` 区分目标修订与新修订；`UninstallResultAsync` 区分保存卸载记录和清除历史。删除计数只表示请求得到确认，不证明资源最终消失。
 
-开发分支已实现第 46 行：[发布测试](../packages/action.md#typed-release-tests)返回 `HelmTestRun`。执行记录使用 `Evidence.Steps`，即使整个操作失败，也能按序号区分各测试的结果。最后的 `Save` 步骤只表示 hook 元数据的保存结果，不表示所有测试均已通过。
+2.2.0 已实现第 46 行：[发布测试](../packages/action.md#typed-release-tests)返回 `HelmTestRun`。执行记录使用 `Evidence.Steps`，即使整个操作失败，也能按序号区分各测试的结果。最后的 `Save` 步骤只表示 hook 元数据的保存结果，不表示所有测试均已通过。
 
 ### 渲染与 Chart 检查
 
-开发分支上的 `HelmRenderOperations` 已实现下表前十项。在命令名的 `Async` 前加入 `Result` 即可调用。[渲染迁移示例](../packages/action.md#typed-rendering)说明了文件导出边界和诊断处理。
+2.2.0 中的 `HelmRenderOperations` 已实现下表前十项。在命令名的 `Async` 前加入 `Result` 即可调用。[渲染迁移示例](../packages/action.md#typed-rendering)说明了文件导出边界和诊断处理。
 
 | # | 成员 | 命令 | 类型化结果值 | 语义 |
 | ---: | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 ### 分发与依赖
 
-开发分支的 [`HelmDistributionOperations`](../packages/action.md#typed-distribution) 使用以下 11 个入口。将命令名末尾的 `Async` 替换为 `ResultAsync`。
+2.2.0 中的 [`HelmDistributionOperations`](../packages/action.md#typed-distribution) 使用以下 11 个入口。将命令名末尾的 `Async` 替换为 `ResultAsync`。
 
 | # | 成员 | 命令 | 类型化载荷 | 语义 |
 | ---: | --- | --- | --- | --- |
@@ -118,7 +118,7 @@ var result = new HelmOperationResult<IReadOnlyList<string>>(
 
 ### 仓库、搜索与元数据
 
-开发分支的 [`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) 已实现第 29、35（仅本地缓存）、34 和 51 行。其余行不属于本次只读查询。
+2.2.0 中的 [`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) 已实现第 29、35（仅本地缓存）、34 和 51 行。其余行不属于本次只读查询。
 
 | # | 成员 | 命令 | 已实现或拟议的载荷 | 语义 |
 | ---: | --- | --- | --- | --- |
@@ -176,7 +176,7 @@ Kubernetes 写入包括创建命名空间和 CRD、执行 hook 和测试、存�
 
 ### 两个调用方迁移示例
 
-- **HTTP 预览：** 在开发分支上只调用一次 `HelmRenderOperations.TemplateResultAsync`。已授权且成功的请求返回清单字段作为 YAML，校验错误映射到 HTTP 400 并携带白名单内的代码，不返回标准错误原文。带警告的成功可返回 HTTP 200。请求取消应向上传递。
+- **HTTP 预览：** 在 2.2.0 中只调用一次 `HelmRenderOperations.TemplateResultAsync`。已授权且成功的请求返回清单字段作为 YAML，校验错误映射到 HTTP 400 并携带白名单内的代码，不返回标准错误原文。带警告的成功可返回 HTTP 200。请求取消应向上传递。
 - **发布自动化：** 在内置客户端上将缓冲调用 `UpgradeInstallAsync` 替换为 `HelmClient.UpgradeInstallResultAsync`，不要在消费进度流后再次执行。成功时记录已确认的修订号。待处理操作冲突且状态为 `None` 时，等待现有操作完成。遇到 `Partial` 或 `Unknown` 时，重试前核对历史和受影响的资源。发出写请求后若被取消，单独安排同样的核对并重新抛出异常。
 
 ## 后续实现的验证要求
