@@ -36,7 +36,7 @@ if (!result.Succeeded)
 return Results.Text(result.StandardOutput, "text/yaml");
 ```
 
-`HelmSharp.Action` also defines [typed result and diagnostic primitives](concepts/operation-results.md). The operation-specific methods in that design are not yet available; existing command methods keep their original return types.
+`HelmSharp.Action` also defines [typed result and diagnostic primitives](concepts/operation-results.md). Starting in 2.2.0, the [Action guide](packages/action.md#typed-release-inspection) covers the operations that offer typed results. Existing command methods keep their original return types.
 
 ## Use the generated public API index
 

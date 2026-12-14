@@ -1,6 +1,6 @@
 # ADR: Discover Helm client capabilities before calling them
 
-**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** All 16 [capability interfaces](../packages/action.md#request-only-the-operations-you-use) are implemented on the development branch, not in `2.1.0`. The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
+**Design for [#224](https://github.com/GaTTGeng/HelmSharp/issues/224), not a list of shipped APIs.** All 16 [capability interfaces](../packages/action.md#request-only-the-operations-you-use) are available from `2.2.0`. The contracts below describe which operations an application can request from a client. They do not describe the Kubernetes APIs visible to a chart through `.Capabilities`.
 
 ## Decision
 

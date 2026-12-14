@@ -6,11 +6,15 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-14
+
+Use the same version for all HelmSharp packages in your application. The new capability interfaces, typed results and values overload are optional. Existing `IHelmClient` implementations need no new members. The persisted release format is unchanged.
+
 ### Changed
 
-- Plugin installs now require HTTPS by default and check every redirect. Move HTTP sources to HTTPS; explicitly enabling `AllowInsecureHttp` removes transport protection. The original constructor still accepts trusted local directories; replace linked inputs with regular files. Use [`HelmPluginInstallOptions`](docs/packages/action.md#trusted-plugin-sources-unreleased) to restrict hosts and paths, inject a single-hop transport, or opt into local directories. Existing installed plugins and metadata are unchanged (#327).
-
-- Check the whole chart `kubeVersion` range before upgrade/install, including upper bounds that could previously be ignored. Direct `KubeVersionValidator` calls now distinguish prereleases from stable versions. Review compound ranges before upgrading; use a lower bound such as `>=1.22.0-0` to include prereleases in direct checks. See the [compatibility notes](docs/helm-compatibility.md#chart-kubeversion-checks) (#150).
+- **Plugin installation (2.x security exception):** `HelmPluginManager.InstallAsync` requires HTTPS by default and checks every destination (up to five redirects). Move HTTP sources to HTTPS and remove embedded credentials and fragments. `AllowInsecureHttp` explicitly permits an initial HTTP request without transport protection. HTTPS cannot redirect to HTTP. The original constructor still accepts trusted local directories. Replace links with regular files. With explicit [`HelmPluginInstallOptions`](docs/packages/action.md#trusted-plugin-sources), opt into local sources separately. Existing plugins and metadata need no migration. Downgrading removes the new source and archive checks (#327).
+- The same exception applies to mismatched plugin formats. Put the correct extension on the original URL, not just the final redirect. Use a non-archive URL such as `demo.sh` for plain scripts previously served at a `.zip` URL and update path allowlists. A mismatch stops installation; there is no fallback to a script (#329).
+- Check the whole chart `kubeVersion` range before upgrade/install, including upper bounds that could previously be ignored. Direct `KubeVersionValidator` calls now distinguish prereleases from stable versions. Review compound ranges before upgrading; use a lower bound such as `>=1.22.0-0` to include prereleases in direct checks. A partial bound such as `>1.30` excludes the entire minor; use `>1.30.0` to include later patches. Install and upgrade compare the numeric cluster version, as in Helm CLI v4.2.2. See the [compatibility notes](docs/helm-compatibility.md#chart-kubeversion-checks) (#150).
 
 ### Added
 
@@ -46,13 +50,14 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 - Add a test-only function ownership manifest and named Helm CLI v4.2.2 parity probes for `substr` and `uuidv4` (#357).
 - Support `toDate`, `mustToDate`, `htmlDate`, `htmlDateInZone` and `ago` in the managed renderer, including date parsing with Go reference layouts (#348).
 - Support elapsed time adjustments with `dateModify`, `date_modify`, `mustDateModify` and `must_date_modify`, plus the `date_in_zone` alias for formatting in a time zone (#347).
-- Pin remote plugins with `HelmPluginInstallOptions.ExpectedSha256`. Set `RequireSha256` to reject missing pins or supply `VerifyContentAsync` for an additional host check. Verification runs before installation and preserves the exact downloaded script bytes. [Plugin integrity](docs/packages/action.md#trusted-plugin-sources-unreleased) (#328).
+- Install remote ZIP plugins using a `.zip` URL. Previous versions treated that suffix as a script rather than extracting the archive (#329).
+- Pin remote plugins with `HelmPluginInstallOptions.ExpectedSha256`. Set `RequireSha256` to reject missing pins or supply `VerifyContentAsync` for an additional host check. Verification runs before installation and preserves the exact downloaded script bytes. [Plugin integrity](docs/packages/action.md#trusted-plugin-sources) (#328).
 
 ### Fixed
 
-- Parse string operands of `int`, `int64`, `add1` and the integer math helpers using Helm’s signed base prefixes. Use `"10"` for decimal ten: `"010"` now means eight. Invalid or out-of-range strings convert to zero. `atoi` and `toDecimal` keep their existing bases (#383).
-- Publish plugin files and metadata together after a successful install. Failed or cancelled writes no longer expose a partial plugin to `List` or `RunAsync`. Existing installs are not replaced. See [trusted sources and the external sandbox requirement](docs/packages/action.md#trusted-plugin-sources-unreleased) (#330).
-- Extract remote plugin `.zip` files as ZIP and `.tgz` / `.tar.gz` files as gzip-compressed tar. Use the actual archive extension: mismatches no longer fall back to scripts. [Extraction limits and entry rules](docs/packages/action.md#trusted-plugin-sources-unreleased) apply before writing files (#329).
+- Parse string operands of `int`, `int64`, `add1` and the integer math helpers using Helm’s signed base prefixes. Use `"10"` for decimal ten: `"010"` now means eight, as in Helm CLI v4.2.2. Invalid or out-of-range strings convert to zero. `atoi` and `toDecimal` keep their existing bases (#383).
+- Publish plugin files and metadata together after a successful install. Failed or cancelled writes no longer expose a partial plugin to `List` or `RunAsync`. Existing installs are not replaced. See [trusted sources and the external sandbox requirement](docs/packages/action.md#trusted-plugin-sources) (#330).
+- Extract `.tgz` and `.tar.gz` plugin downloads as gzip-compressed tar, not ZIP. If you renamed a ZIP to `.tgz`, serve it as `.zip` instead. [Extraction limits and entry rules](docs/packages/action.md#trusted-plugin-sources) apply before writing files (#329).
 - Preserve leading and trailing whitespace from named templates and apply trim markers to source text, matching Helm CLI v4.2.2. Charts that relied on implicit trimming can use `include "name" . | trim` (#358).
 - Preserve percent-encoded non-UTF-8 bytes through `urlParse`, field quoting and `urlJoin`. Bare fields still render as text with `%HH` escapes for invalid bytes (#390).
 
@@ -396,7 +401,8 @@ This was achieved by fixing two parser bugs that blocked full-chart rendering (#
 - Open source project documentation.
 - GitHub Actions workflows for CI and NuGet release publishing.
 
-[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.1.0...HEAD
+[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.2.0...HEAD
+[2.2.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.1...2.1.0
 [2.0.1]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.0...2.0.1
 [2.0.0]: https://github.com/GaTTGeng/HelmSharp/compare/1.3.2...2.0.0

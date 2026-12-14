@@ -24,4 +24,12 @@ The release notes above link to each NuGet package. For each package, the public
 
 **Registry:** The [older installation guide](https://github.com/GaTTGeng/HelmSharp/blob/616c6f1b25ee00f94727b437e22ec68f0bc3be97/docs/guide/installation.md#L48) called the OCI client experimental. Neither the API documentation nor the release notes defined an experimental API with an explicit opt-in. The 2.1.0 option to allow plaintext credential fallback controls runtime behavior, not API stability. The Registry contracts are stable; this does not promise complete [Helm compatibility](../helm-compatibility.md).
 
-**Development branch:** The [current API index](index.md) also lists additions such as `IHelmRenderer` and `HelmOperationResult<T>` that did not ship in these three releases. Their appearance in the index is neither a release nor an experimental designation. The stable default applies when they ship in a stable package unless the policy's experimental requirements are met.
+## 2.2.0 additions
+
+The 2.2.0 packages expose **159 public types, including 24 interfaces**, on each of the same three targets. All additions follow the stable default; none requires an experimental opt-in. Compared with 2.1.0:
+
+- [Action](generated/action.md) grows from 23 to 96 public types, including the 16 new [capability interfaces](../packages/action.md#request-only-the-operations-you-use) and result types such as `HelmOperationResult<T>`. The existing `IHelmClient` contract is unchanged.
+- [Chart](generated/chart.md) grows from 9 to 10 with `HelmValuesOptions`. The new `HelmValues.BuildAsync` overload keeps both earlier overloads available.
+- Public type counts in the other seven packages are unchanged.
+
+These counts come from the 2.2.0 build assemblies, not the moving branch index. See [plugin source requirements](../packages/action.md#trusted-plugin-sources) for the installation changes under the [security exception](../versioning.md#security-fixes).

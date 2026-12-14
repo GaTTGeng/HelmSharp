@@ -3,14 +3,14 @@
 `HelmSharp.Action` 是面向应用的 Helm 风格操作包。API、worker、operator 或 CLI 只要除了清单文本之外还拥有其他职责，就应从它开始。
 
 ```powershell
-dotnet add package HelmSharp.Action --version 2.1.0
+dotnet add package HelmSharp.Action --version 2.2.0
 ```
 
 它会带入 chart、渲染、Kubernetes、release、仓库、registry、存储和 post-renderer 层。应用只渲染 YAML 时，应使用 `HelmSharp.Chart` 与 `HelmSharp.Engine`。
 
 ## 入口
 
-`HelmClient` 实现 `IHelmClient`，并接收 `IHelmOptionsProvider`。将产品默认值——命名空间、field manager 和超时——放在这个 provider 中。`TemplateAsync` 从 `HelmTemplateRequest.KubeVersion` 和 `ApiVersions` 获取目标 capabilities，因此每个渲染请求都要设置这些字段。方法返回 `CommandResult`，调用方无需把异常再解析成命令行形态，就能处理输出与错误。
+`HelmClient` 实现 `IHelmClient`，并接收 `IHelmOptionsProvider`。将产品默认值——命名空间、field manager 和超时——放在这个 provider 中。`TemplateAsync` 从 `HelmTemplateRequest.KubeVersion` 和 `ApiVersions` 获取目标 capabilities，因此每个渲染请求都要设置这些字段。这些命令方法返回 `CommandResult`，调用方无需把异常再解析成命令行形态，就能处理输出与错误。
 
 | 操作 | 请求或方法 | 先阅读 |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 ## 类型化发布查询 {#typed-release-inspection}
 
-开发分支新增 `HelmReleaseInspection`，尚未包含在 `2.1.0` 中。使用已有的 `IHelmOptionsProvider` 创建 `new HelmReleaseInspection(optionsProvider)`。它使用内置客户端的配置和只读存储，不会把第三方 `IHelmClient` 自动转换成内置客户端。发布名必须是非空的 Kubernetes 标签值。需要原有命令输出时，继续调用原方法即可。
+2.2.0 新增 `HelmReleaseInspection`。使用已有的 `IHelmOptionsProvider` 创建 `new HelmReleaseInspection(optionsProvider)`。它使用内置客户端的配置和只读存储，不会把第三方 `IHelmClient` 自动转换成内置客户端。发布名必须是非空的 Kubernetes 标签值。需要原有命令输出时，继续调用原方法即可。
 
 **状态接口。** 用一次 `StatusResultAsync` 替代 `StatusAsync` 加 JSON 解析。先验证调用方有权查询指定的发布和命名空间，再只返回所需字段。读取成功不代表发布成功：最新修订可能是失败或已卸载状态。
 
@@ -40,7 +40,7 @@ dotnet add package HelmSharp.Action --version 2.1.0
 
 ## 类型化渲染与 Chart 检查 {#typed-rendering}
 
-开发分支新增此接口，尚未包含在 `2.1.0` 中。[结果映射](../concepts/operation-results.md)列出了所有类型化方法的结果值。
+2.2.0 新增这组方法。[结果映射](../concepts/operation-results.md)列出了所有类型化方法的结果值。
 
 这十个类型化操作由独立的 `HelmRenderOperations` 提供。把命令名末尾的 `Async` 换成 `ResultAsync` 即可，无需给现有 `IHelmClient` 实现新增成员。只有比较清单时会读取发布历史。十个操作都返回 `HelmClusterMutation.None`，但仍可能下载 Chart 或调用自定义后处理器。
 
@@ -71,7 +71,7 @@ static async Task<string?> PreviewAsync(
 
 ## 类型化安装与升级 {#typed-deployment}
 
-开发分支新增 `HelmClient.UpgradeInstallResultAsync`，尚未包含在 `2.1.0` 中。它只在内置客户端上提供，不要求现有 `IHelmClient` 实现方修改代码。先授权目标并确认 Chart 可信。命令、流和类型化入口共用一次执行逻辑，三者只选一种，不要为了取得结果再次部署。
+2.2.0 新增 `HelmClient.UpgradeInstallResultAsync`。它只在内置客户端上提供，不要求现有 `IHelmClient` 实现方修改代码。先授权目标并确认 Chart 可信。命令、流和类型化入口共用一次执行逻辑，三者只选一种，不要为了取得结果再次部署。
 
 <<< @/snippets/HelmSharp.DocsSnippets/DeploymentExample.cs#deploy{csharp}
 
@@ -81,7 +81,7 @@ static async Task<string?> PreviewAsync(
 
 ## 类型化回滚与卸载 {#typed-lifecycle}
 
-开发分支在内置 `HelmClient` 上新增两个入口，尚未包含在 `2.1.0` 中，不要求 `IHelmClient` 实现方新增方法。用一次类型化调用**替代**对应命令。这不是预览，会执行原有生命周期及已配置的 hook。请先确认调用方有权限，且已存储的发布内容可信。
+2.2.0 在内置 `HelmClient` 上新增两个入口，不要求 `IHelmClient` 实现方新增方法。用一次类型化调用**替代**对应命令。这不是预览，会执行原有生命周期及已配置的 hook。请先确认调用方有权限，且已存储的发布内容可信。
 
 **回滚。** 修订号为零时选择当前修订之前最近的未卸载修订。请求对象默认等待就绪；若要沿用简写命令的行为，设置 `Wait = false`。
 
@@ -99,7 +99,7 @@ static async Task<string?> PreviewAsync(
 
 ## 类型化发布测试 {#typed-release-tests}
 
-开发分支新增 `HelmReleaseTestOperations`，尚未包含在 `2.1.0` 中。只对已获授权的可信发布运行测试。hook 可能创建或删除资源，并更新发布存储。用一次 `TestResultAsync` **替代** `TestAsync`，不要为了获取输出重复执行。超时时间必须为正数。
+2.2.0 新增 `HelmReleaseTestOperations`。只对已获授权的可信发布运行测试。hook 可能创建或删除资源，并更新发布存储。用一次 `TestResultAsync` **替代** `TestAsync`，不要为了获取输出重复执行。超时时间必须为正数。
 
 <<< @/snippets/HelmSharp.DocsSnippets/ReleaseTestExample.cs#test{csharp}
 
@@ -109,7 +109,7 @@ static async Task<string?> PreviewAsync(
 
 ## 类型化 Chart 分发与依赖 {#typed-distribution}
 
-开发分支已提供 `HelmDistributionOperations`，尚未包含在 `2.1.0` 中。将[操作映射](../concepts/operation-results.md)中这 11 行方法名末尾的 `Async` 换成 `ResultAsync`。每项操作只执行一次，不要为获取路径或摘要再调用命令版。
+2.2.0 提供 `HelmDistributionOperations`。将[操作映射](../concepts/operation-results.md)中这 11 行方法名末尾的 `Async` 换成 `ResultAsync`。每项操作只执行一次，不要为获取路径或摘要再调用命令版。
 
 <<< @/snippets/HelmSharp.DocsSnippets/DistributionExample.cs#package{csharp}
 
@@ -120,7 +120,7 @@ static async Task<string?> PreviewAsync(
 
 ## 只读仓库查询 {#typed-repository-queries}
 
-开发分支提供 `HelmRepositoryQueries`，尚未包含在 `2.1.0` 中。使用 `new HelmRepositoryQueries()` 读取 Helm 默认位置，也可传入应用控制的配置文件路径和索引缓存目录。文件不存在时可读取缓存目录内的旧版 `repositories.json`；若只传入配置文件路径，则不会回退到环境中的旧目录。不要使用 HTTP 请求中的路径。
+2.2.0 提供 `HelmRepositoryQueries`。使用 `new HelmRepositoryQueries()` 读取 Helm 默认位置，也可传入应用控制的配置文件路径和索引缓存目录。文件不存在时可读取缓存目录内的旧版 `repositories.json`；若只传入配置文件路径，则不会回退到环境中的旧目录。不要使用 HTTP 请求中的路径。
 
 **HTTP 接口。** 先验证调用方对目录的访问权限。用 `RepoListResultAsync` 读取名称和 HTTP(S) 来源，仅返回接口需要的字段。来源只含协议、主机和非默认端口，不可当作下载地址。无法确认来源时返回 null。名称或来源被省略时，检查 `repository.omitted`。
 
@@ -136,7 +136,7 @@ static async Task<string?> PreviewAsync(
 
 ## 只依赖需要的操作
 
-以下接口已在开发分支实现，尚未包含在 `2.1.0` 中。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。
+2.2.0 新增以下接口。内置 `HelmClient` 同时实现这些接口和 `IHelmClient`。原有调用方和第三方实现无需改动。这些接口缩小了业务代码的依赖范围，不改变 NuGet 包的依赖关系。
 
 只渲染模板或附带说明的模板时，传入 `IHelmRenderer` 即可。若要与已部署的 release 对比，请单独使用 `IHelmReleaseDiff`，因为对比需要读取集群中的发布历史。
 
@@ -174,7 +174,7 @@ static async Task<string?> PreviewAsync(
 
 ## 迁移到按作用域注册的客户端
 
-开发分支上的 `HelmSharp.Action` 引用了 `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2。使用宿主应用的容器，导入 `HelmSharp.Action` 和 `Microsoft.Extensions.DependencyInjection` 即可。注册是可选的，原有的直接构造方式仍然可用。
+2.2.0 中的 `HelmSharp.Action` 引用了 `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2。使用宿主应用的容器，导入 `HelmSharp.Action` 和 `Microsoft.Extensions.DependencyInjection` 即可。注册是可选的，原有的直接构造方式仍然可用。
 
 **内置客户端。** 保留应用已有的 `IHelmOptionsProvider` 注册，通常使用 scoped 生命周期。在启动时，将宿主的服务集合传给以下方法。原来单独注册的 `AddScoped<IHelmClient, HelmClient>()` 或 `AddScoped<HelmClient>()` 可以保留。
 
@@ -194,13 +194,13 @@ static async Task<string?> PreviewAsync(
 
 评审时使用试运行。安装、升级、回滚和保留历史的卸载会留下供后续检查的 Secret 生命周期记录；默认卸载会清除历史。成功升级和回滚会 supersede 之前的已部署 revision。只有在构造生命周期记录并启动持久化处理后发生的失败才会保留失败 revision；验证、Chart 加载或渲染、客户端或历史初始化以及命名空间创建可能更早失败，因而不会留下 revision。未实现的选项会在变更集群前失败，不会被悄悄忽略。
 
-传统 HTTP 仓库和本地依赖已支持。完整 OCI 认证和全部 Helm CLI 开关并不是 `2.1.0` 的保证；当前边界请看[兼容性](../helm-compatibility.md)。
+传统 HTTP 仓库和本地依赖已支持。完整 OCI 认证和全部 Helm CLI 开关并不是 `2.2.0` 的保证；当前边界请看[兼容性](../helm-compatibility.md)。
 
 ## 插件名称与存储边界
 
 `HelmPluginManager` 将配置的插件目录视为安全边界。请传入一个可移植的插件名称，而不是路径：名称可包含 ASCII 字母、数字、点、下划线和连字符，且必须以字母或数字开头和结尾。安装、卸载和运行操作都会拒绝绝对路径、目录分隔符、`.`、`..`、空白字符、`CON` 或 `NUL` 等 Windows 设备名，以及链接形式的插件目录。
 
-### 可信插件来源（尚未发布）
+### 可信插件来源
 
 **插件拥有宿主进程的操作系统权限。** `RunAsync` 不提供沙箱。使用 HTTPS 或固定下载摘要都不能保证代码安全。不要通过服务 API 让不可信租户直接安装或运行插件。若服务必须处理不可信代码，请使用外部沙箱隔离。请确保源目录和插件根目录均由可信方管理。
 
@@ -226,6 +226,7 @@ await plugins.InstallAsync("demo", "https://packages.example.org/releases/demo.z
 - 摘要格式为 64 位十六进制数，可带 `sha256:` 前缀。只要提供了摘要就会核对。启用 `RequireSha256` 后，若缺少摘要，即使已设置自定义验证函数，构造管理器时也会报错。两项都未设置时不要求摘要。
 - 核对的是最终响应体的完整字节，先校验，再解压或解码。匹配只说明这份内容与可信摘要一致，不能证明发布者身份、归档安全性或代码执行安全性，也不能发现安装后的改动。
 - `VerifyContentAsync` 可对独立的字节副本执行额外检查。若配置了摘要，先核对摘要。函数返回 false、抛出异常或被取消都会阻止安装。通过校验的脚本按原始字节写入；未设置摘要和验证函数时，仍按原有方式将文本转换为 UTF-8。
+- 纯文本脚本请使用 `/releases/demo.sh` 等非归档 URL。若旧地址以 `.zip` 结尾却返回脚本，请更换原始 URL，并同步更新路径白名单。格式不匹配时会拒绝安装，不会把文件当成脚本。
 - 原始 URL 的扩展名必须与下载内容一致：`.zip` 对应 ZIP，`.tgz` 和 `.tar.gz` 对应单个 gzip 压缩的 tar 包。不要将 ZIP 改名为 `.tgz`。仅支持使用相对路径的普通文件和目录，拒绝链接、特殊条目、路径冲突和顶层 `plugin.json`，该元数据文件由管理器生成。
 - 解压保留子目录，不恢复归档中的权限位，不运行安装命令。下载上限 32 MiB，单文件上限 16 MiB，解压总量上限 64 MiB（包括 tar 头和填充），最多 1,024 个条目（包括 tar 元数据），路径最多 32 层，压缩展开比不超过 200:1。无效归档在写入任何条目前被拒绝。
 - 显式传入选项时，需设置 `AllowLocalDirectories` 才能使用本地路径。目录没有单一的响应体可供验证，因此配置摘要或验证函数后不再接受本地目录。可信本地目录请使用独立管理器，确保目录已存在，且不含符号链接或重解析点。Windows 下复制本地文件内容时不继承只读属性，以便在安装失败时清理。

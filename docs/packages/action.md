@@ -3,7 +3,7 @@
 `HelmSharp.Action` is the application-facing package for Helm-style operations. Install it for an API, worker, operator, or CLI that owns more than manifest text.
 
 ```powershell
-dotnet add package HelmSharp.Action --version 2.1.0
+dotnet add package HelmSharp.Action --version 2.2.0
 ```
 
 It brings in the chart, renderer, Kubernetes, release, repository, registry, storage, and post-renderer layers. Use `HelmSharp.Chart` plus `HelmSharp.Engine` instead when an application only renders YAML.
@@ -12,7 +12,7 @@ Set `PostRenderer` on `HelmTemplateRequest` or `HelmUpgradeInstallRequest` to tr
 
 ## The entry point
 
-`HelmClient` implements `IHelmClient` and accepts an `IHelmOptionsProvider`. Keep product defaults—namespace, field manager, and timeout—in that provider. `TemplateAsync` takes target capabilities from `HelmTemplateRequest.KubeVersion` and `ApiVersions`, so set those fields on each rendering request. Methods return `CommandResult`, so callers can handle output and errors without parsing exceptions into a command-line shape.
+`HelmClient` implements `IHelmClient` and accepts an `IHelmOptionsProvider`. Keep product defaults—namespace, field manager, and timeout—in that provider. `TemplateAsync` takes target capabilities from `HelmTemplateRequest.KubeVersion` and `ApiVersions`, so set those fields on each rendering request. These command methods return `CommandResult`, so callers can handle output and errors without parsing exceptions into a command-line shape.
 
 | Operation | Request or method | Read first |
 | --- | --- | --- |
@@ -26,7 +26,7 @@ Inspection reads stored revisions; it does not re-render today's version of a ch
 
 ## Typed release inspection {#typed-release-inspection}
 
-On the development branch (not in `2.1.0`), create `new HelmReleaseInspection(optionsProvider)` with your existing `IHelmOptionsProvider`. It uses the built-in client's configuration and read-only store. It does not adapt a third-party `IHelmClient`. Use a nonempty release name valid as a Kubernetes label value. Keep the original methods if you need their command output.
+In 2.2.0, create `new HelmReleaseInspection(optionsProvider)` with your existing `IHelmOptionsProvider`. It uses the built-in client's configuration and read-only store. It does not adapt a third-party `IHelmClient`. Use a nonempty release name valid as a Kubernetes label value. Keep the original methods if you need their command output.
 
 **Status endpoint.** Replace `StatusAsync` and JSON parsing with one `StatusResultAsync` call. Authorize the release and namespace first, then return only the fields your caller needs. A successful read can describe a failed or uninstalled revision.
 
@@ -42,7 +42,7 @@ On the development branch (not in `2.1.0`), create `new HelmReleaseInspection(op
 
 ## Typed rendering and chart inspection {#typed-rendering}
 
-Available on the development branch, not in `2.1.0`. The [operation map](../concepts/operation-results.md) lists all ten payloads.
+Available from `2.2.0`. The [operation map](../concepts/operation-results.md) lists all ten payloads.
 
 Use `HelmRenderOperations` for these ten operations. Replace the command suffix `Async` with `ResultAsync`. This is a separate service, not a new requirement on `IHelmClient`. Only diff reads release history. All ten report `HelmClusterMutation.None`; that does not rule out a chart download or a caller-supplied post-renderer.
 
@@ -73,7 +73,7 @@ static async Task<string?> PreviewAsync(
 
 ## Typed installation and upgrade {#typed-deployment}
 
-On the development branch (not in `2.1.0`), use `HelmClient.UpgradeInstallResultAsync` on the built-in client. Existing `IHelmClient` implementations need no new member. Authorize the target and trust the chart first. Choose **one** entry point: the command, the stream and the typed method share the same lifecycle. Never deploy again to obtain a result.
+In 2.2.0, use `HelmClient.UpgradeInstallResultAsync` on the built-in client. Existing `IHelmClient` implementations need no new member. Authorize the target and trust the chart first. Choose **one** entry point: the command, the stream and the typed method share the same lifecycle. Never deploy again to obtain a result.
 
 <<< @/snippets/HelmSharp.DocsSnippets/DeploymentExample.cs#deploy{csharp}
 
@@ -83,7 +83,7 @@ On the development branch (not in `2.1.0`), use `HelmClient.UpgradeInstallResult
 
 ## Typed rollback and uninstall {#typed-lifecycle}
 
-On the development branch, replace the corresponding command with **one** call on the built-in `HelmClient`. Both methods run the existing lifecycle, including configured hooks. Authorize the release and trust its stored content first. Neither method is a preview. They are not in `2.1.0` and do not add requirements to `IHelmClient`.
+In 2.2.0, replace the corresponding command with **one** call on the built-in `HelmClient`. Both methods run the existing lifecycle, including configured hooks. Authorize the release and trust its stored content first. Neither method is a preview. They add no requirements to `IHelmClient`.
 
 **Rollback.** Revision zero selects the previous non-uninstalled revision. Set `Wait = false` to match the short command overload; the request default is true.
 
@@ -101,7 +101,7 @@ A successful rollback reports both the selected source and the new deployed revi
 
 ## Typed release tests {#typed-release-tests}
 
-`HelmReleaseTestOperations` is on the development branch, not in `2.1.0`. Authorize the release first and run only trusted hooks: they can create or delete resources and update release storage. Call `TestResultAsync` **instead of** `TestAsync`, not in addition to it. Use a positive timeout.
+`HelmReleaseTestOperations` is available from `2.2.0`. Authorize the release first and run only trusted hooks: they can create or delete resources and update release storage. Call `TestResultAsync` **instead of** `TestAsync`, not in addition to it. Use a positive timeout.
 
 <<< @/snippets/HelmSharp.DocsSnippets/ReleaseTestExample.cs#test{csharp}
 
@@ -111,7 +111,7 @@ A successful rollback reports both the selected source and the new deployed revi
 
 ## Typed chart distribution and dependencies {#typed-distribution}
 
-`HelmDistributionOperations` is on the development branch, not in `2.1.0`. Replace `Async` with `ResultAsync` for the eleven [mapped signatures](../concepts/operation-results.md). Call one surface, not both: a second call repeats the work.
+`HelmDistributionOperations` is available from `2.2.0`. Replace `Async` with `ResultAsync` for the eleven [mapped signatures](../concepts/operation-results.md). Call one surface, not both: a second call repeats the work.
 
 <<< @/snippets/HelmSharp.DocsSnippets/DistributionExample.cs#package{csharp}
 
@@ -122,7 +122,7 @@ A successful rollback reports both the selected source and the new deployed revi
 
 ## Read-only repository queries {#typed-repository-queries}
 
-`HelmRepositoryQueries` is on the development branch, not in `2.1.0`. Use `new HelmRepositoryQueries()` for Helm locations or supply an application-controlled configuration file path and index cache directory. If the file is absent, the cache can supply a legacy `repositories.json`. Specifying just a configuration file disables fallback to the ambient catalog. Never take those paths from an HTTP request.
+`HelmRepositoryQueries` is available from `2.2.0`. Use `new HelmRepositoryQueries()` for Helm locations or supply an application-controlled configuration file path and index cache directory. If the file is absent, the cache can supply a legacy `repositories.json`. Specifying just a configuration file disables fallback to the ambient catalog. Never take those paths from an HTTP request.
 
 **HTTP endpoint.** Authorize the caller for this catalog first. Use `RepoListResultAsync` to read names and HTTP(S) origins, then return only the required fields. An origin contains the scheme, host and non-default port, not a fetch URL. Unavailable origins are null. Check `repository.omitted` when names or origins were omitted.
 
@@ -138,7 +138,7 @@ Direct URL searches write an index, so typed search rejects any explicit `repoUr
 
 ## Request only the operations you use
 
-The following interfaces are on the development branch, not in `2.1.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.
+The following interfaces are available from `2.2.0`. The built-in `HelmClient` implements these interfaces alongside `IHelmClient`. Existing clients and callers need no changes. These contracts narrow the dependency in your code, not the package dependencies.
 
 A renderer needs no release history. Pass an `IHelmRenderer` for templates with or without notes. Ask for `IHelmReleaseDiff` separately when comparing a chart with a deployed release: diff reads cluster history.
 
@@ -176,7 +176,7 @@ For a legacy provider known to implement **every** operation in a contract, use 
 
 ## Migrate to scoped client registration
 
-On the development branch, `HelmSharp.Action` references `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2. Use your host's container and import `HelmSharp.Action` and `Microsoft.Extensions.DependencyInjection`. Direct construction still works; registration is optional.
+In 2.2.0, `HelmSharp.Action` references `Microsoft.Extensions.DependencyInjection.Abstractions` 8.0.2. Use your host's container and import `HelmSharp.Action` and `Microsoft.Extensions.DependencyInjection`. Direct construction still works; registration is optional.
 
 **Built-in client.** Keep your `IHelmOptionsProvider` registration, typically scoped. At startup, call the following method on the host's service collection. A single existing `AddScoped<IHelmClient, HelmClient>()` or `AddScoped<HelmClient>()` registration can stay in place.
 
@@ -196,13 +196,13 @@ Bind only known capabilities at startup. For example, for a scoped legacy client
 
 Use dry run for review. Install, upgrade, rollback, and retained uninstalls leave Secret-backed lifecycle evidence for later inspection; a default uninstall purges its history. Successful upgrades and rollbacks supersede the prior deployed revision. Once a lifecycle record has been constructed and persistence handling is active, a failure retains a failed revision; validation, chart loading or rendering, client/history initialization, and namespace-creation failures can occur earlier and leave no revision. Unsupported options fail before cluster mutation rather than being silently ignored.
 
-Traditional HTTP repositories and local dependencies are supported. Full OCI authentication and every Helm CLI switch are not `2.1.0` guarantees; check [Compatibility](../helm-compatibility.md) for the current boundary.
+Traditional HTTP repositories and local dependencies are supported. Full OCI authentication and every Helm CLI switch are not `2.2.0` guarantees; check [Compatibility](../helm-compatibility.md) for the current boundary.
 
 ## Plugin names and storage boundaries
 
 `HelmPluginManager` treats its configured plugin directory as a security boundary. Pass a single portable plugin name, not a path: names may contain ASCII letters, digits, dots, underscores, and hyphens, and must begin and end with a letter or digit. Absolute paths, directory separators, `.` and `..`, whitespace, Windows device names such as `CON` or `NUL`, and linked plugin directories are rejected by install, uninstall, and run operations.
 
-### Trusted plugin sources (unreleased)
+### Trusted plugin sources
 
 **A plugin runs with the host process's OS privileges.** `RunAsync` is not a sandbox. Neither HTTPS nor a pinned download makes code safe to run. Never let untrusted tenants install or run plugins through a service API. If a service must handle untrusted code, isolate it in an external sandbox. Keep the source tree and plugin root under trusted control.
 
@@ -228,6 +228,7 @@ Before publication, a failed write or cancellation triggers cleanup of that inst
 - Supply 64 hexadecimal digits, optionally prefixed with `sha256:`. A supplied pin is always checked. `RequireSha256` rejects a missing pin at construction, even if a verifier is configured. Without either setting, no digest is required.
 - The pin covers the complete final response body, before extraction or text decoding. A match establishes only that these bytes match the trusted digest. It says nothing about publisher identity, archive safety, later modifications or whether the code is safe to run.
 - `VerifyContentAsync` can apply a host-defined check to a private copy of the bytes after any digest matches. Returning false, throwing or cancelling stops installation. A verified script is written byte for byte. Without a pin or verifier the previous text-to-UTF-8 conversion remains.
+- For a plain script, use a non-archive URL such as `/releases/demo.sh`. If an older source served text from a `.zip` URL, change the original URL and any path allowlist. A mismatched archive is rejected, never installed as a script.
 - Match the original URL extension to the download: `.zip` for ZIP or `.tgz` / `.tar.gz` for one gzip-compressed tar. Do not rename ZIP to `.tgz`. Archive signatures must match the declared format. Keep names relative, with ordinary files and directories only. Links, special entries, conflicting paths and a top-level `plugin.json` are rejected. The manager owns that metadata file.
 - Extraction preserves subdirectories, not archive permission bits. It never runs setup commands. Limits are 32 MiB downloaded, 16 MiB per file, 64 MiB expanded (including tar headers and padding), 1,024 entries including tar metadata, 32 path components and a 200:1 expansion ratio. An invalid archive is rejected before any entry is written.
 - Local paths require `AllowLocalDirectories` when using explicit options. A digest or verifier always disables local paths: directories have no single response body to verify. Use a separate manager for trusted, existing directories without links or reparse points. Windows copies local file contents without inheriting read-only attributes so a failed installation can be removed.

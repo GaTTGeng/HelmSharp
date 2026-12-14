@@ -24,4 +24,12 @@
 
 **Registry：**[早期安装指南](https://github.com/GaTTGeng/HelmSharp/blob/616c6f1b25ee00f94727b437e22ec68f0bc3be97/docs/zh/guide/installation.md#L46)曾把 OCI 客户端称为“试验性”，但 API 文档和发布说明均未指定需要主动启用的实验性 API。2.1.0 允许回退到明文存储凭据的选项只改变运行时行为，不改变 API 的稳定性。Registry 的公共契约稳定，不代表它与 Helm 的所有行为都一致，具体范围见[兼容性约定](../helm-compatibility.md)。
 
-**开发分支：**[当前 API 索引](index.md)还列出了 `IHelmRenderer` 和 `HelmOperationResult<T>` 等新增声明。上述三个版本均未发布这些 API。列入索引不等于已经发布，也不表示它们是实验性 API。随稳定版包发布时，除非符合策略规定的实验性条件，否则默认归为稳定 API。
+## 2.2.0 新增 API
+
+2.2.0 在上述三个目标框架上各有 **159 个公共类型，其中 24 个接口**。新增 API 均按默认规则归为稳定 API，没有需要主动启用的实验性 API。相较于 2.1.0：
+
+- [Action](generated/action.md) 从 23 个公共类型增加到 96 个，其中包括 16 个新增的[能力接口](../packages/action.md#只依赖需要的操作)和 `HelmOperationResult<T>` 等结果类型。原有的 `IHelmClient` 契约不变。
+- [Chart](generated/chart.md) 新增 `HelmValuesOptions`，公共类型从 9 个增加到 10 个。`HelmValues.BuildAsync` 新增重载，同时保留原有的两个重载。
+- 其他七个包的公共类型数量不变。
+
+以上数字来自 2.2.0 构建的程序集，而不是随分支变化的索引。按[安全修复例外](../../versioning.md#security-fixes)（英文）调整的插件安装行为见[插件来源要求](../packages/action.md#可信插件来源)。

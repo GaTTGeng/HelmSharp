@@ -2,7 +2,7 @@
 
 [简体中文](../zh/concepts/operation-results.md) · [Current Action API](../api/generated/action.md) · [Compatibility policy](../versioning.md)
 
-**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). The development branch implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution), [typed installation and upgrade](../packages/action.md#typed-deployment) and [typed rollback and uninstall](../packages/action.md#typed-lifecycle). Four [read-only repository queries](../packages/action.md#typed-repository-queries) are also available. Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
+**Implementation status:** `HelmSharp.Action` now defines the common result, diagnostics and evidence types from [#293](https://github.com/GaTTGeng/HelmSharp/issues/293). Version 2.2.0 implements [typed release inspection](../packages/action.md#typed-release-inspection), [typed rendering and chart inspection](../packages/action.md#typed-rendering), [typed release tests](../packages/action.md#typed-release-tests), [typed chart distribution](../packages/action.md#typed-distribution), [typed installation and upgrade](../packages/action.md#typed-deployment) and [typed rollback and uninstall](../packages/action.md#typed-lifecycle). Four [read-only repository queries](../packages/action.md#typed-repository-queries) are also available. Other operation-specific methods are proposals unless marked as implemented. `IHelmClient` and `CommandResult` have not changed.
 
 A CLI needs printable text. A deployment service needs to know which revision was written and whether it is safe to retry. An exit code cannot answer both questions.
 
@@ -78,11 +78,11 @@ The implemented and proposed columns name the payload `T`, not a new interface. 
 
 Rows 32–33 and 47–48 share two [request-based methods](../packages/action.md#typed-lifecycle) on `HelmClient`. `RollbackResultAsync` reports the selected target separately from the new revision. `UninstallResultAsync` distinguishes a tombstone save from a history purge. Cleanup counts describe acknowledgements, not proof of final absence.
 
-Row 46 is implemented on the development branch. [Release tests](../packages/action.md#typed-release-tests) return `HelmTestRun` on success. The structured execution log in `Evidence.Steps` identifies each test by index even when the run fails. A final `Save` step reports hook metadata persistence, not whether the tests passed.
+Row 46 is implemented in 2.2.0. [Release tests](../packages/action.md#typed-release-tests) return `HelmTestRun` on success. The structured execution log in `Evidence.Steps` identifies each test by index even when the run fails. A final `Save` step reports hook metadata persistence, not whether the tests passed.
 
 ### Rendering and chart inspection
 
-On the development branch, `HelmRenderOperations` implements the first ten rows. Insert `Result` before `Async` in the command name. See the [rendering migration example](../packages/action.md#typed-rendering) for file export and diagnostic handling.
+In 2.2.0, `HelmRenderOperations` implements the first ten rows. Insert `Result` before `Async` in the command name. See the [rendering migration example](../packages/action.md#typed-rendering) for file export and diagnostic handling.
 
 | # | Member | Command | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ On the development branch, `HelmRenderOperations` implements the first ten rows.
 
 ### Distribution and dependencies
 
-On the development branch, [`HelmDistributionOperations`](../packages/action.md#typed-distribution) implements all eleven rows. Replace the command suffix `Async` with `ResultAsync`.
+In 2.2.0, [`HelmDistributionOperations`](../packages/action.md#typed-distribution) implements all eleven rows. Replace the command suffix `Async` with `ResultAsync`.
 
 | # | Member | Command | Typed payload | Meaning |
 | ---: | --- | --- | --- | --- |
@@ -118,7 +118,7 @@ On the development branch, [`HelmDistributionOperations`](../packages/action.md#
 
 ### Repositories, search and metadata
 
-[`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) implements rows 29, 35 (cached indexes only), 34 and 51 on the development branch. The other rows are outside this read-only subset.
+[`HelmRepositoryQueries`](../packages/action.md#typed-repository-queries) implements rows 29, 35 (cached indexes only), 34 and 51 in 2.2.0. The other rows are outside this read-only subset.
 
 | # | Member | Command | Typed or proposed payload | Meaning |
 | ---: | --- | --- | --- | --- |
@@ -176,7 +176,7 @@ The original 1.x plan was additive: use `<Operation>ResultAsync` (for example `S
 
 ### Two caller migrations
 
-- **HTTP preview:** on the development branch call `HelmRenderOperations.TemplateResultAsync` once. For an authorized successful request, return the manifest field as YAML. Map a validation error to HTTP 400 with an allowlisted code, not stderr. A warning can accompany HTTP 200. Propagate request cancellation.
+- **HTTP preview:** in 2.2.0, call `HelmRenderOperations.TemplateResultAsync` once. For an authorized successful request, return the manifest field as YAML. Map a validation error to HTTP 400 with an allowlisted code, not stderr. A warning can accompany HTTP 200. Propagate request cancellation.
 - **Release automation:** on the built-in client replace the buffered `UpgradeInstallAsync` call with `HelmClient.UpgradeInstallResultAsync`, not an additional call after consuming the stream. Record the confirmed revision on success. For a pending conflict with `None`, wait for the active operation. For `Partial` or `Unknown`, inspect history and affected resources before retrying. On cancellation after dispatch, schedule the same reconciliation separately and rethrow.
 
 ## Verification for follow-up changes

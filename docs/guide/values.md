@@ -4,7 +4,7 @@ Values are the boundary between your application and a chart. Build them once, k
 
 ## Preview a chart with two overrides
 
-`HelmValuesOptions` is on the development branch. If your package lacks it, including 2.1.0, use the [existing overload](#existing-overload). Both eight-argument overloads remain supported.
+`HelmValuesOptions` is available from 2.2.0. For 2.1.0 or earlier, use the [existing overload](#existing-overload). Both eight-argument overloads remain supported.
 
 Copy the methods below into a static class in a C# 12 project with implicit usings, references to HelmSharp.Chart and HelmSharp.Engine, and these imports:
 

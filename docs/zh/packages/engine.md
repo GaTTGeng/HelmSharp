@@ -3,7 +3,7 @@
 `HelmSharp.Engine` 在托管代码中执行 Helm 风格模板。应用需要清单文本、但不需要 Kubernetes 生命周期客户端时，使用这个包。
 
 ```powershell
-dotnet add package HelmSharp.Engine --version 2.1.0
+dotnet add package HelmSharp.Engine --version 2.2.0
 ```
 
 它需要与 `HelmSharp.Chart` 一起安装。常用入口是 `HelmTemplateRenderer`：传入已加载 Chart、合并后的 values、release 标识和可选 Kubernetes capabilities，再调用 `Render()` 或 `RenderNotes()`。
@@ -17,7 +17,7 @@ dotnet add package HelmSharp.Engine --version 2.1.0
 
 release 和 capabilities 上下文见[按目标集群渲染](../guide/template-rendering.md)，成员查询见[生成的 Engine API](../api/generated/engine.md)。
 
-## 清单渲染追踪（尚未发布）
+## 清单渲染追踪
 
 通过 .NET `ActivityListener` 订阅 `HelmSharp.Engine` 活动源，或将此源名称添加到应用的 OpenTelemetry 追踪配置中。引擎不注册监听器或导出器。
 

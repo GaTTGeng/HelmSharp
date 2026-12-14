@@ -1,6 +1,6 @@
 # Values 配置契约
 
-开发分支已支持配置对象重载。尚未包含该重载的包可继续使用[八参数 Values API](../guide/values.md)。
+从 2.2.0 起支持配置对象重载。尚未包含该重载的包可继续使用[八参数 Values API](../guide/values.md)。
 
 ## 设计决策
 
