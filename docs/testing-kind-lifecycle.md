@@ -31,13 +31,23 @@ Requirements:
 
 - Docker
 - [kind](https://kind.sigs.k8s.io/)
-- .NET 8 SDK or newer
+- .NET 10 SDK for restore and build, plus a .NET 8 runtime for the test target used in CI
 - A disposable cluster (do not point this at production)
+
+From the repository root, build the test target and run the dry-run fixtures **before creating a cluster**. Restore evaluates all target frameworks, including `net10.0`, even though this lane runs only on `net8.0`. With the .NET 8 SDK alone, the restore command below fails with `NETSDK1045`.
+
+```powershell
+dotnet restore tests/HelmSharp.Tests/HelmSharp.Tests.csproj
+dotnet build tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net8.0 --no-restore
+dotnet test tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net8.0 --no-build --no-restore --filter "FullyQualifiedName~KindLifecycleFixtureTests"
+```
+
+After the fixtures pass, use a fresh disposable cluster for the opt-in tests. Run only the `net8.0` build, as in CI:
 
 ```powershell
 kind create cluster --name helmsharp-kind
 $env:HELM_SHARP_KIND_TESTS = "1"
-dotnet test tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --filter "Category=Kind"
+dotnet test tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net8.0 --no-build --no-restore --filter "Category=Kind"
 kind delete cluster --name helmsharp-kind
 ```
 
