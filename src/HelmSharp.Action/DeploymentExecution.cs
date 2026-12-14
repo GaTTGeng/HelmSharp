@@ -24,6 +24,8 @@ internal sealed class DeploymentExecution(
     int timeout,
     DeploymentAttempt? attempt)
 {
+    internal IReadOnlyCollection<HelmReleaseRecord> History => existingHistory;
+    internal bool Atomic => request.Atomic;
     internal bool ReuseValues => request.ReuseValues;
     internal DeploymentAttempt? Attempt => attempt;
     internal HelmReleaseStore Store => session.Store;
