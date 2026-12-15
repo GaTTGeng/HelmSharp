@@ -1,6 +1,6 @@
 # Public API index
 
-Use this index to look up a type or member after choosing a workflow. Roslyn inspects the supported projects across their target frameworks. The generated pages show namespaces, type kinds, full C# signatures, source links and available XML comments. The index is not complete reference documentation: a declaration without a comment has no generated explanation.
+Use this index to look up a type or member after choosing a workflow. Roslyn inspects the supported projects on this branch for `net10.0`. The generated pages show namespaces, type kinds, full C# signatures, source links and available XML comments. The index is not complete reference documentation: a declaration without a comment has no generated explanation.
 
 The index is generated from the current source branch and can differ from a published NuGet package. For a version-pinned application, use that package version's release notes and source. The [2.x stability inventory](stability.md) lists each package’s classification, extension interfaces and release-specific evidence.
 
@@ -30,7 +30,7 @@ For chart rendering, start with `HelmTemplateRenderer` in the [Engine index](gen
 
 ## Regenerate after public API changes
 
-From the repository root, restore the solution with the .NET 8, 9 and 10 SDKs installed. Use Python 3 for the read-only check and PowerShell 7 for regeneration.
+From the repository root, restore the solution with the .NET 10 SDK installed. Use Python 3 for the read-only check and PowerShell 7 for regeneration.
 
 ```powershell
 dotnet restore HelmSharp.sln

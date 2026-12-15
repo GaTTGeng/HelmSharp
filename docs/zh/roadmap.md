@@ -40,7 +40,7 @@ M1 至 M5 均已完成。[2.0.0](https://github.com/GaTTGeng/HelmSharp/releases/
 1. 行为被聚焦的单元测试、集成测试或基准输出测试捕获。
 2. 兼容性页面说明已支持内容和剩余边界。
 3. 公共 API 变化包含从用户视角出发的示例。
-4. `net8.0`、`net9.0`、`net10.0` 的 Release 构建和测试通过。
+4. 本分支的 `net10.0` Release 构建和测试通过。
 
 ## 参与贡献
 

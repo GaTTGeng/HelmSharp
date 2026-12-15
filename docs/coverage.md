@@ -4,20 +4,20 @@
 
 ## Reproduce the measurement
 
-Use the solution's supported SDKs, Helm **v4.2.2** on `PATH` and Python 3.10 or newer. Run from a clean checkout. After restore, collection uses the project's existing Coverlet collector; it does not install a global tool or need a cluster.
+Use the .NET 10 SDK, Helm **v4.2.2** on `PATH` and Python 3.10 or newer. Run from a clean checkout. After restore, collection uses the project's existing Coverlet collector; it does not install a global tool or need a cluster.
 
 ```sh
 dotnet restore HelmSharp.sln
 python3 -B scripts/collect_coverage.py
 ```
 
-Do not run another test process against the same checkout or shared ports. The command builds and tests `HelmSharp.Tests` once in Release on `net10.0`. MSBuild, VSTest and xUnit run serially. Testing one framework avoids crediting the same code three times. Helm CLI golden tests are included; the opt-in Kind category is not. This sample does not replace normal cross-target, API index or [Kind lifecycle tests](./testing-kind-lifecycle.md).
+Do not run another test process against the same checkout or shared ports. The command builds and tests `HelmSharp.Tests` once in Release on `net10.0`. MSBuild, VSTest and xUnit run serially. Helm CLI golden tests are included; the opt-in Kind category is not. This sample does not replace normal solution, API index or [Kind lifecycle tests](./testing-kind-lifecycle.md).
 
 On success, read `artifacts/coverage/summary.md` or open `artifacts/coverage/coverage.cobertura.xml` in a Cobertura viewer. Paths are relative to the repository. Inspect a class's lines with `hits="0"` and its partial `condition-coverage` values to locate gaps. Only these two files are report outputs; do not attach the test output directory or logs. A failed command does not refresh earlier results. Run `python3 -B scripts/test_collect_coverage.py` to check the report logic with small fixtures.
 
 ## Pull request artifact
 
-On pull requests, the normal CI job runs the report fixtures and then `python3 -B scripts/collect_coverage.py --ci` after the existing tests and packaging. This separate, serialized measurement reuses the Release build and measures only `HelmSharp.Tests` on `net10.0`. It does not combine results from multiple frameworks. Use the command above for local work; `--ci` requires a prebuilt checkout and a fresh output directory.
+On pull requests, the normal CI job runs the report fixtures and then `python3 -B scripts/collect_coverage.py --ci` after the existing tests and packaging. This separate, serialized measurement reuses the Release build and measures only `HelmSharp.Tests` on `net10.0`. Use the command above for local work; `--ci` requires a prebuilt checkout and a fresh output directory.
 
 Open **Actions → CI → the pull request run → Artifacts → product-coverage** within three days. The artifact contains only `coverage.cobertura.xml` and `summary.md`. The collector checks the source paths and expected Cobertura fields before upload. It does not include Coverlet JSON, test logs or fixture files. If collection fails, inspect the coverage step for a test failure, missing report pair, unexpected metadata or inconsistent totals.
 

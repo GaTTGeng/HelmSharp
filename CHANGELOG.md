@@ -6,6 +6,10 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Builds from this branch target `net10.0` only across all nine packages. Applications targeting .NET 8 or 9 must [retarget to .NET 10](docs/guide/installation.md) or stay on compatible 2.x packages such as 2.2.0. This change is for a [future major release](docs/target-framework-decision.md), not a 2.x update.
+
 ## [2.2.0] - 2026-12-14
 
 Use the same version for all HelmSharp packages in your application. The new capability interfaces, typed results and values overload are optional. Existing `IHelmClient` implementations need no new members. The persisted release format is unchanged.

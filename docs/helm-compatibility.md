@@ -16,7 +16,7 @@ A behavior is treated as supported when it:
 
 - is reachable through a documented managed API;
 - has focused automated coverage;
-- behaves consistently across `net8.0`, `net9.0`, and `net10.0`;
+- passes the checks for this branch’s `net10.0` target;
 - matches Helm where the rendered output, release state, or failure behavior is observable by users.
 
 Exact CLI colors, progress text, terminal formatting, and plugin execution are not compatibility goals unless they affect chart output or automation.

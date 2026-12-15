@@ -1,6 +1,14 @@
 # Target framework decision record
 
-**Proposed for review · 2026-12-13 · [M7 research #395](https://github.com/GaTTGeng/HelmSharp/issues/395)**
+## Unreleased source change
+
+The nine libraries, examples, tests and Kind job on this branch target only `net10.0`. Published 2.2.0 packages retain the .NET 8, 9 and 10 assets. See [installation and migration](guide/installation.md) if you still need an older target.
+
+Removing .NET 8 and 9 is a breaking change, not a 2.x update. Under the conservative reading of the [deprecation policy](versioning.md) below, document migration prominently in a stable release that still supports the older targets. Retain them through at least one stable minor release and for at least six months after the first stable release carrying that notice. Removal can ship only in a subsequent major release. This branch does not start that clock or set a release date.
+
+## Original research proposal
+
+**Historical record · 2026-12-13 · [M7 research #395](https://github.com/GaTTGeng/HelmSharp/issues/395)**
 
 Keep the [current 2.x package targets](guide/installation.md) unchanged. Recommend .NET 10 LTS for new deployments. Test .NET 11 as a **consumer** before adding another library target: the existing packages already render the sample chart on that host. Do not commit to a legacy port without a concrete host and a maintained dependency path. No support, deprecation or release decision has been made.
 
@@ -13,7 +21,7 @@ These are scenarios inferred from [the examples](https://github.com/GaTTGeng/Hel
 | Host | Requirement and evidence |
 | --- | --- |
 | Preview service or build tool | `Chart` + `Engine` render without a cluster. In a fresh `net11.0` console project, reference only `HelmSharp.Action` version `[2.1.0]`, copy `examples/RenderChart/Program.cs` and pass the absolute path to `examples/sample-chart`. All nine HelmSharp packages selected `lib/net10.0` in `obj/project.assets.json`; the output contained the `my-release-sample` Deployment. This tests fallback, not native .NET 11 packaging. |
-| Deployment service or operator | `Action` brings the full graph. Check Kubernetes apply/wait, persisted releases and provenance before claiming another supported host. The existing [kind job](https://github.com/GaTTGeng/HelmSharp/blob/3b91221ce8653cff64af71b8968c64d0218b3327/.github/workflows/kind-lifecycle.yml) runs on `net8.0` only. Both example projects also target 8. |
+| Deployment service or operator | `Action` brings the full graph. Check Kubernetes apply/wait, persisted releases and provenance before claiming another supported host. The [kind job at that commit](https://github.com/GaTTGeng/HelmSharp/blob/3b91221ce8653cff64af71b8968c64d0218b3327/.github/workflows/kind-lifecycle.yml) ran on `net8.0` only. Both example projects also targeted 8. |
 | Desktop add-in on .NET Framework | Loading the current packages in-process is blocked. First establish whether the host can run a supported .NET worker out of process or needs an in-process, render-only subset. No Windows runtime validation is claimed. |
 
 ### Candidate effects
@@ -22,7 +30,7 @@ For each set below, the SDK 11.0.101 copy of `NuGet.Frameworks` was queried with
 
 | Library targets | .NET 8 host | .NET 9 host | .NET 11 host | Library builds / main test runs |
 | --- | --- | --- | --- | --- |
-| 8, 9, 10 today | 8 | 9 | 10 | 27 / 3 |
+| 8, 9, 10 (2.x) | 8 | 9 | 10 | 27 / 3 |
 | 9, 10 | none | 9 | 10 | 18 / 2 |
 | 8, 10 | 8 | 8 | 10 | 18 / 2 |
 | 10 only | none | none | 10 | 9 / 1 |

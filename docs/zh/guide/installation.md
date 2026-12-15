@@ -1,6 +1,8 @@
 # 安装 HelmSharp
 
-HelmSharp 支持 `net8.0`、`net9.0` 和 `net10.0`。同一个应用中的 HelmSharp 包应保持同一版本；下面以 `2.2.0` 为例。
+以下示例使用已发布的 HelmSharp `2.2.0`，支持 `net8.0`、`net9.0` 和 `net10.0`。同一个应用中的 HelmSharp 包应保持同一版本。
+
+**未发布的破坏性变更：** 本分支的九个包只提供 `lib/net10.0`。使用源码构建的包前，请安装 .NET 10 SDK，将应用项目改为 `<TargetFramework>net10.0</TargetFramework>`，更新 CI 和部署环境的运行时或容器镜像，然后重新还原依赖、构建并测试。暂时不能迁移的 .NET 8 或 9 应用应固定使用兼容的 2.x 版本，例如 `2.2.0`。参见[目标框架决策记录](../target-framework-decision.md)。
 
 ## 按任务选择最小包
 

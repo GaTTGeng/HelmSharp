@@ -4,7 +4,7 @@
 
 This page lists publicly consumable types, full C# signatures, source links, and available XML documentation authored in source.
 
-Target frameworks: `net8.0`, `net9.0`, `net10.0`
+Target frameworks: `net10.0`
 
 ## `CommandResult`
 

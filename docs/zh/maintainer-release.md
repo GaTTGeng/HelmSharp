@@ -45,6 +45,8 @@ dotnet test tests/HelmSharp.Tests --no-restore --filter FullyQualifiedName~Workf
 
 ## 兼容性审查
 
+**不要将仅含 `net10.0` 的构建作为 2.x 版本发布。** 维护 2.x 时保留现有三个目标框架。移除旧目标前，先核对[迁移通知及弃用期限](target-framework-decision.md)，再考虑发布新的主版本。
+
 创建发布标签或手动发布前，逐项完成以下检查：
 
 - [ ] 对照上一稳定版包的公共 API，检查调用方和接口实现方的源码兼容性与二进制兼容性，包括新增重载和接口成员。根据 [2.x 版本与兼容性策略](../versioning.md)（英文）核对实验性 API 的主动启用机制和弃用期限。

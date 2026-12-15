@@ -4,7 +4,7 @@
 
 此页按命名空间和类型列出公开可调用类型、完整 C# 签名、源码位置以及源码中已编写的 XML 文档。
 
-目标框架：`net8.0`、`net9.0`、`net10.0`
+目标框架：`net10.0`
 
 ## `HelmChartRepository`
 
@@ -70,7 +70,7 @@ Gets the Helm-compatible repositories.yaml configuration path.
 public Task AddRepositoryAsync(string name, string url, string? username = null, string? password = null, CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L189`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L189)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L194`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L194)
 
 Registers a chart repository in the Helm-compatible repositories.yaml. Adding an identical existing entry is a no-op; a conflicting entry with the same name must be removed first.
 
@@ -86,7 +86,7 @@ Registers a chart repository in the Helm-compatible repositories.yaml. Adding an
 public void Dispose()
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1862`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1862)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1846`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1846)
 
 Disposes the underlying HTTP client and OCI registry client.
 
@@ -94,7 +94,7 @@ Disposes the underlying HTTP client and OCI registry client.
 public Task<HelmRepoIndex> FetchRepoIndexAsync(HelmRepository repository, CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L409`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L409)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L414`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L414)
 
 Fetches an index using the TLS and credential options configured for a repository.
 
@@ -107,7 +107,7 @@ Fetches an index using the TLS and credential options configured for a repositor
 public Task<HelmRepoIndex> FetchRepoIndexAsync(string repoUrl, string? username = null, string? password = null, CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L368`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L368)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L373`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L373)
 
 Fetches index.yaml from a repository URL and caches it for offline search.
 
@@ -122,7 +122,7 @@ Fetches index.yaml from a repository URL and caches it for offline search.
 public Task<HelmRepoIndex> FetchRepoIndexAsync(string repoUrl, string? username, string? password, string? repositoryName, CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L383`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L383)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L388`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L388)
 
 Fetches and caches a repository index using the provided repository name for the cache filename.
 
@@ -138,7 +138,7 @@ Fetches and caches a repository index using the provided repository name for the
 public Task<List<HelmRepository>> ListRepositoriesAsync(CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L234`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L234)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L239`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L239)
 
 Lists configured repositories sorted by name.
 
@@ -181,7 +181,7 @@ Downloads a chart to a local directory. Supports: - Local paths (returned as-is)
 public Task<string> PushToOciAsync(string chartTgzPath, string registry, string repository, string tag, string? username = null, string? password = null, CancellationToken ct = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1749`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1749)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1733`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1733)
 
 Pushes a packaged chart to an OCI registry using the Helm OCI media types (chart content layer, Helm config, OCI image manifest).
 
@@ -201,7 +201,7 @@ Pushes a packaged chart to an OCI registry using the Helm OCI media types (chart
 public Task RemoveRepositoryAsync(string name, CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L219`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L219)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L224`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L224)
 
 Removes a repository from the configuration and deletes its cached index.
 
@@ -213,7 +213,7 @@ Removes a repository from the configuration and deletes its cached index.
 public Task<List<HelmChartSearchResult>> SearchRepoAsync(string keyword, CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L250`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L250)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L255`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L255)
 
 Searches cached indexes for all configured repositories. This operation does not access the network. Run a repository update first to populate the caches.
 
@@ -228,7 +228,7 @@ Searches cached indexes for all configured repositories. This operation does not
 public Task<List<HelmChartSearchResult>> SearchRepoAsync(string repoUrl, string keyword, string? username = null, string? password = null, CancellationToken cancellationToken = default)
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L294`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L294)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L299`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L299)
 
 Searches for charts in a repository by keyword, fetching the index from the network.
 
@@ -246,7 +246,7 @@ Searches for charts in a repository by keyword, fetching the index from the netw
 | --- | --- |
 | 命名空间 | `HelmSharp.Repo` |
 | 类型类别 | `class` |
-| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1983`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1983) |
+| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1967`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1967) |
 
 ```csharp
 public class HelmChartSearchResult
@@ -260,7 +260,7 @@ A chart matched by repository search.
 public string? AppVersion { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1995`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1995)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1979`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1979)
 
 Application version of the matched chart version, when present.
 
@@ -268,7 +268,7 @@ Application version of the matched chart version, when present.
 public string? Description { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1992`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1992)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1976`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1976)
 
 Chart description, when present in the index entry.
 
@@ -276,7 +276,7 @@ Chart description, when present in the index entry.
 public string Name { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1986`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1986)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1970`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1970)
 
 Chart name, prefixed with repo/ when searching all configured repositories.
 
@@ -284,7 +284,7 @@ Chart name, prefixed with repo/ when searching all configured repositories.
 public string Version { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1989`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1989)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1973`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1973)
 
 Latest stable version matching the search.
 
@@ -294,7 +294,7 @@ Latest stable version matching the search.
 | --- | --- |
 | 命名空间 | `HelmSharp.Repo` |
 | 类型类别 | `class` |
-| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1948`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1948) |
+| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1932`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1932) |
 
 ```csharp
 public class HelmChartVersion
@@ -308,7 +308,7 @@ One published chart version entry from a repository index.
 public string? AppVersion { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1960`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1960)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1944`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1944)
 
 Optional application version from Chart.yaml.
 
@@ -316,7 +316,7 @@ Optional application version from Chart.yaml.
 public string? Created { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1966`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1966)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1950`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1950)
 
 Publication timestamp of this version entry.
 
@@ -324,7 +324,7 @@ Publication timestamp of this version entry.
 public string? Description { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1957`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1957)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1941`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1941)
 
 Optional chart description from Chart.yaml.
 
@@ -332,7 +332,7 @@ Optional chart description from Chart.yaml.
 public string? Digest { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1963`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1963)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1947`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1947)
 
 Expected SHA-256 digest of the chart archive, used for download verification.
 
@@ -340,7 +340,7 @@ Expected SHA-256 digest of the chart archive, used for download verification.
 public string Name { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1951`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1951)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1935`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1935)
 
 Chart name.
 
@@ -348,7 +348,7 @@ Chart name.
 public List<string> Urls { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1969`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1969)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1953`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1953)
 
 Download URLs for the chart archive; relative URLs resolve against the repository base.
 
@@ -356,7 +356,7 @@ Download URLs for the chart archive; relative URLs resolve against the repositor
 public string Version { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1954`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1954)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1938`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1938)
 
 SemVer chart version.
 
@@ -462,7 +462,7 @@ Gets or sets an exact version or semantic version constraint. The latest stable 
 | --- | --- |
 | 命名空间 | `HelmSharp.Repo` |
 | 类型类别 | `class` |
-| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1925`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1925) |
+| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1909`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1909) |
 
 ```csharp
 public class HelmRepoIndex
@@ -476,7 +476,7 @@ A parsed chart repository index.yaml (Helm repository index format v1).
 public string ApiVersion { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1928`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1928)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1912`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1912)
 
 Index format version; Helm emits v1.
 
@@ -484,7 +484,7 @@ Index format version; Helm emits v1.
 public Dictionary<string, List<HelmChartVersion>> Entries { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1934`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1934)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1918`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1918)
 
 Chart name to published version entries, newest content as published by the repository.
 
@@ -492,7 +492,7 @@ Chart name to published version entries, newest content as published by the repo
 public string Generated { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1931`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1931)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1915`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1915)
 
 Timestamp of when the index was generated.
 
@@ -790,7 +790,7 @@ Generates an index.yaml and returns diagnostics using explicit chart archive bud
 | --- | --- |
 | 命名空间 | `HelmSharp.Repo` |
 | 类型类别 | `class` |
-| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1877`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1877) |
+| 源文件 | [`src/HelmSharp.Repo/HelmChartRepository.cs#L1861`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1861) |
 
 ```csharp
 public class HelmRepository
@@ -804,7 +804,7 @@ A chart repository entry from the Helm-compatible repositories.yaml configuratio
 public string? CaFile { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1898`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1898)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1882`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1882)
 
 Optional custom CA bundle used in place of the system trust store.
 
@@ -812,7 +812,7 @@ Optional custom CA bundle used in place of the system trust store.
 public string? CertFile { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1892`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1892)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1876`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1876)
 
 Optional client certificate file for mutual TLS.
 
@@ -820,7 +820,7 @@ Optional client certificate file for mutual TLS.
 public bool InsecureSkipTlsVerify { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1901`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1901)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1885`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1885)
 
 Skips TLS certificate verification for this repository.
 
@@ -828,7 +828,7 @@ Skips TLS certificate verification for this repository.
 public string? KeyFile { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1895`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1895)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1879`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1879)
 
 Optional private key file paired with HelmSharp.Repo.HelmRepository.CertFile.
 
@@ -836,7 +836,7 @@ Optional private key file paired with HelmSharp.Repo.HelmRepository.CertFile.
 public string Name { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1880`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1880)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1864`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1864)
 
 Short name used in repo/chart references.
 
@@ -844,7 +844,7 @@ Short name used in repo/chart references.
 public bool PassCredentialsAll { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1907`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1907)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1891`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1891)
 
 Sends credentials to every request, including cross-origin redirects and chart archive URLs. When false, credentials only go to the repository origin.
 
@@ -852,7 +852,7 @@ Sends credentials to every request, including cross-origin redirects and chart a
 public string? Password { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1889`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1889)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1873`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1873)
 
 Optional basic-auth password.
 
@@ -860,7 +860,7 @@ Optional basic-auth password.
 public string Url { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1883`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1883)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1867`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1867)
 
 Repository base URL; index.yaml is appended for index fetches.
 
@@ -868,7 +868,7 @@ Repository base URL; index.yaml is appended for index fetches.
 public string? Username { get; set; }
 ```
 
-源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1886`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1886)
+源文件：[`src/HelmSharp.Repo/HelmChartRepository.cs#L1870`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Repo/HelmChartRepository.cs#L1870)
 
 Optional basic-auth username.
 

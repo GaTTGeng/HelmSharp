@@ -11,7 +11,7 @@ HelmSharp is a managed .NET library for rendering Helm-style charts and driving 
 
 The project is under active development. M1 (Helm template parity), M2 (chart packaging and repository parity), M3 (release lifecycle parity), and M4 (Kubernetes apply, wait, and cleanup semantics) are verified with focused fixtures, controlled Kubernetes API tests, a disposable kind lifecycle lane, and selected public Helm charts. Later milestones expand OCI registry support, public SDK hardening, and Sprig/renderer compatibility.
 
-The examples target HelmSharp **2.2.0**. Use the same version for all HelmSharp packages. Before upgrading, review the [plugin source, Kubernetes version and rendering changes](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md#220---2026-12-14).
+The installation examples use HelmSharp **2.2.0**. Use the same version for all HelmSharp packages. Before upgrading, review the [plugin source, Kubernetes version and rendering changes](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md#220---2026-12-14).
 
 Documentation site: [https://gattgeng.github.io/HelmSharp/](https://gattgeng.github.io/HelmSharp/)
 
@@ -37,23 +37,23 @@ For most applications, start with `HelmSharp.Action`.
 
 ## Requirements
 
-- .NET 8, .NET 9, and .NET 10 SDKs for building all target frameworks locally.
+- Use the .NET 10 SDK to build this source tree and both examples.
 - A Kubernetes cluster and kubeconfig for release install, upgrade, rollback, uninstall, and status operations.
 - No `helm` binary is required.
-- Supported package target frameworks: `net8.0`, `net9.0`, and `net10.0`.
+- **Breaking change, not yet released:** this branch targets only `net10.0`. Published 2.2.0 packages still include `net8.0`, `net9.0` and `net10.0`. See the [migration guide](https://github.com/GaTTGeng/HelmSharp/blob/master/docs/guide/installation.md).
 - .NET Framework is not supported unless a future release adds a `netstandard` target.
 
 ## Installation
 
 ```powershell
-dotnet add package HelmSharp.Action
+dotnet add package HelmSharp.Action --version 2.2.0
 ```
 
 For lower-level use cases:
 
 ```powershell
-dotnet add package HelmSharp.Chart
-dotnet add package HelmSharp.Engine
+dotnet add package HelmSharp.Chart --version 2.2.0
+dotnet add package HelmSharp.Engine --version 2.2.0
 ```
 
 ## Quick Start
