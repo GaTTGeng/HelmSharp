@@ -31,23 +31,23 @@ Helm CLI 仅可用作测试对照，绝不会成为 SDK 运行时依赖。
 
 - Docker
 - [kind](https://kind.sigs.k8s.io/)
-- .NET 10 SDK（还原和构建）和 .NET 8 运行时（执行与 CI 相同目标框架的测试）
+- .NET 10 SDK 和运行时（与 CI 使用相同的 `net10.0` 目标）
 - 一次性测试集群（不要指向生产环境）
 
-**创建集群前**，在仓库根目录构建测试项目并在本地试渲染测试 Chart。此通道只在 `net8.0` 上执行，但还原时会检查包括 `net10.0` 在内的全部目标框架。只安装 .NET 8 SDK 时，下面的还原命令会报 `NETSDK1045` 错误。
+**创建集群前**，在仓库根目录构建测试项目并在本地试渲染测试 Chart。
 
 ```powershell
 dotnet restore tests/HelmSharp.Tests/HelmSharp.Tests.csproj
-dotnet build tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net8.0 --no-restore
-dotnet test tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net8.0 --no-build --no-restore --filter "FullyQualifiedName~KindLifecycleFixtureTests"
+dotnet build tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net10.0 --no-restore
+dotnet test tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net10.0 --no-build --no-restore --filter "FullyQualifiedName~KindLifecycleFixtureTests"
 ```
 
-试渲染通过后，使用全新的一次性集群运行以下测试。与 CI 一样，只运行 `net8.0` 这一组测试：
+试渲染通过后，使用全新的一次性集群运行以下测试。与 CI 一样，只运行 `net10.0` 这一组测试：
 
 ```powershell
 kind create cluster --name helmsharp-kind
 $env:HELM_SHARP_KIND_TESTS = "1"
-dotnet test tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net8.0 --no-build --no-restore --filter "Category=Kind"
+dotnet test tests/HelmSharp.Tests/HelmSharp.Tests.csproj --configuration Release --framework net10.0 --no-build --no-restore --filter "Category=Kind"
 kind delete cluster --name helmsharp-kind
 ```
 

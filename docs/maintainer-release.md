@@ -45,6 +45,8 @@ The test checks job-level reusable workflows and step-level actions in `.github/
 
 ## Compatibility review
 
+**Do not publish `net10.0`-only builds as 2.x.** Preserve all three targets for 2.x maintenance. Check the [migration notice and deprecation window](target-framework-decision.md) before considering this removal for a future major release.
+
 Complete this checklist before tagging a release or publishing manually:
 
 - [ ] Compare the public API with the previous stable packages. Check source and binary compatibility for callers and implementers, including new overloads and interface members. Verify experimental opt-ins and deprecation windows against the [2.x versioning policy](versioning.md).

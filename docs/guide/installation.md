@@ -1,6 +1,8 @@
 # Install HelmSharp
 
-HelmSharp targets `net8.0`, `net9.0`, and `net10.0`. Every package in an application should use the same HelmSharp version; the examples below use `2.2.0`.
+The examples use published HelmSharp `2.2.0` packages, which support `net8.0`, `net9.0` and `net10.0`. Use the same version for all HelmSharp packages in an application.
+
+**Breaking change, not yet released:** all nine packages built from this branch contain only `lib/net10.0`. Before using these builds, install the .NET 10 SDK, set `<TargetFramework>net10.0</TargetFramework>` in your application project, and update CI and deployment runtimes or container images. Restore, rebuild and test the application. If you must target .NET 8 or 9, pin a compatible 2.x version such as `2.2.0` instead. See the [target framework decision record](../target-framework-decision.md).
 
 ## Pick the smallest package for the job
 

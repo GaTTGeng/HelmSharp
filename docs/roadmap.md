@@ -40,7 +40,7 @@ A compatibility item is ready when:
 1. The behavior is captured by a focused unit, integration, or golden test.
 2. The compatibility page says what is supported and what remains open.
 3. Public API changes have examples from a user point of view.
-4. Release builds and tests pass for `net8.0`, `net9.0`, and `net10.0`.
+4. Release builds and tests pass for this branch’s `net10.0` target.
 
 ## Contributing
 

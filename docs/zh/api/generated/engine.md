@@ -4,7 +4,7 @@
 
 此页按命名空间和类型列出公开可调用类型、完整 C# 签名、源码位置以及源码中已编写的 XML 文档。
 
-目标框架：`net8.0`、`net9.0`、`net10.0`
+目标框架：`net10.0`
 
 ## `ActionNode`
 
@@ -258,7 +258,7 @@ True if the else-if delimiter had a trim marker.
 | --- | --- |
 | 命名空间 | `HelmSharp.Engine` |
 | 类型类别 | `class` |
-| 源文件 | [`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L13`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L13) |
+| 源文件 | [`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L14`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L14) |
 
 ```csharp
 public sealed class HelmTemplateRenderer
@@ -272,7 +272,7 @@ Renders Helm chart templates to manifests with Helm CLI-compatible output. Imple
 public HelmTemplateRenderer(HelmChart chart, string releaseName, string releaseNamespace, Dictionary<string, object?> values)
 ```
 
-源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L80`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L80)
+源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L83`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L83)
 
 Creates a renderer for a fresh install (revision 1, no kubeVersion/apiVersions overrides). Values are copied and merged with chart defaults by HelmSharp.Chart.HelmValues.PrepareForRender(HelmSharp.Chart.HelmChart,System.Collections.Generic.Dictionary{System.String,System.Object},HelmSharp.Chart.HelmDependencyNode@).
 
@@ -280,7 +280,7 @@ Creates a renderer for a fresh install (revision 1, no kubeVersion/apiVersions o
 public HelmTemplateRenderer(HelmChart chart, string releaseName, string releaseNamespace, Dictionary<string, object?> values, string? kubeVersion, IEnumerable<string>? apiVersions, bool isUpgrade, int revision = 1)
 ```
 
-源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L101`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L101)
+源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L104`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L104)
 
 Creates a renderer with full Helm-environment controls.
 
@@ -301,7 +301,7 @@ Creates a renderer with full Helm-environment controls.
 public string Render()
 ```
 
-源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L148`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L148)
+源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L151`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L151)
 
 Renders all non-helper templates in the chart.
 
@@ -315,7 +315,7 @@ Renders all non-helper templates in the chart.
 public string RenderNotes()
 ```
 
-源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L619`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L619)
+源文件：[`src/HelmSharp.Engine/HelmTemplateRenderer.cs#L643`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Engine/HelmTemplateRenderer.cs#L643)
 
 Renders the chart's NOTES.txt (the post-install user message) and returns it trimmed. Returns empty string when the chart has no NOTES.txt. NOTES.txt is excluded from HelmSharp.Engine.HelmTemplateRenderer.Render output.
 

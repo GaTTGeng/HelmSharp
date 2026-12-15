@@ -21,7 +21,7 @@ body:
     attributes:
       label: .NET Version
       description: Which .NET version are you targeting?
-      placeholder: "net8.0"
+      placeholder: "net10.0"
     validations:
       required: true
 

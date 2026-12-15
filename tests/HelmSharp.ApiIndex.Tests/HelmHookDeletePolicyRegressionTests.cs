@@ -85,13 +85,13 @@ public sealed class HelmHookDeletePolicyRegressionTests
 
         Assert.Equal("HelmSharp.Action", inventory.ProjectName);
         Assert.Equal("src/HelmSharp.Action/HelmSharp.Action.csproj", inventory.ProjectPath);
-        Assert.Equal(["net8.0", "net9.0", "net10.0"], inventory.TargetFrameworks);
+        Assert.Equal(["net10.0"], inventory.TargetFrameworks);
 
         var policyType = Assert.Single(inventory.Types, t => t.Name == "HelmHookDeletePolicy");
         Assert.Equal("T:HelmSharp.Action.HelmHookDeletePolicy", policyType.Id);
         Assert.Equal("HelmSharp.Action", policyType.Namespace);
         Assert.Equal(ApiTypeKind.Enum, policyType.Kind);
-        Assert.Equal(["net8.0", "net9.0", "net10.0"], policyType.TargetFrameworks);
+        Assert.Equal(["net10.0"], policyType.TargetFrameworks);
         Assert.Contains(policyType.SourceLocations, l => l.FilePath == "src/HelmSharp.Action/HelmHookExecutor.cs");
 
         Assert.Equal(
@@ -101,7 +101,7 @@ public sealed class HelmHookDeletePolicyRegressionTests
         Assert.All(policyType.Members, member =>
         {
             Assert.Equal(ApiMemberKind.EnumMember, member.Kind);
-            Assert.Equal(["net8.0", "net9.0", "net10.0"], member.TargetFrameworks);
+            Assert.Equal(["net10.0"], member.TargetFrameworks);
         });
 
         Assert.DoesNotContain(inventory.Types, t => t.Name is "HelmHook" or "HelmHookExecutor");
@@ -130,7 +130,7 @@ public sealed class HelmHookDeletePolicyRegressionTests
 
         foreach (var inventory in inventories)
         {
-            Assert.Equal(["net8.0", "net9.0", "net10.0"], inventory.TargetFrameworks);
+            Assert.Equal(["net10.0"], inventory.TargetFrameworks);
             Assert.NotEmpty(inventory.Types);
 
             // No duplicate type IDs.

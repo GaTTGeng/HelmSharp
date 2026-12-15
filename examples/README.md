@@ -1,6 +1,6 @@
 # HelmSharp Examples
 
-These examples are small console applications that show common SDK entry points.
+These examples reference the library projects in this checkout. Build and run them with the .NET 10 SDK.
 
 ## RenderChart
 

@@ -25,11 +25,10 @@ public sealed class HelmClientCompatibilityTests
 
         var contract = Assert.Single(inventory.Types, t => t.FullName == "HelmSharp.Action.IHelmClient");
         var client = Assert.Single(inventory.Types, t => t.FullName == "HelmSharp.Action.HelmClient");
-        foreach (var framework in new[] { "net8.0", "net9.0", "net10.0" })
-        {
-            AssertSignatures(contract, framework, shared);
-            AssertSignatures(client, framework, shared.Concat(classOnly));
-        }
+        var framework = Assert.Single(inventory.TargetFrameworks);
+        Assert.Equal("net10.0", framework);
+        AssertSignatures(contract, framework, shared);
+        AssertSignatures(client, framework, shared.Concat(classOnly));
     }
 
     private static void AssertSignatures(ApiTypeSymbol type, string framework, IEnumerable<string> expected)

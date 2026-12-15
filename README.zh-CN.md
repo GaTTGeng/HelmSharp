@@ -11,7 +11,7 @@ HelmSharp 是一个面向 .NET 的托管 Helm 风格库，用于在不调用 `he
 
 项目仍在积极开发中。M1（Helm 模板对齐）、M2（Chart 打包和仓库对齐）、M3（发布生命周期对齐）以及 M4（Kubernetes 提交、等待和清理语义）均已通过聚焦测试用 Chart、受控 Kubernetes API 测试、一次性 kind 生命周期通道以及选定公开 Helm Chart 校验；后续里程碑将扩展 OCI 注册表、公共 SDK 加固以及 Sprig 与渲染兼容性覆盖。
 
-示例使用 HelmSharp **2.2.0**。请将所有 HelmSharp 包更新至相同版本。升级前请查看[插件来源、Kubernetes 版本校验和渲染的变化](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md#220---2026-12-14)。
+下方安装示例使用 HelmSharp **2.2.0**。请将所有 HelmSharp 包更新至相同版本。升级前请查看[插件来源、Kubernetes 版本校验和渲染的变化](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md#220---2026-12-14)。
 
 文档站点：[https://gattgeng.github.io/HelmSharp/](https://gattgeng.github.io/HelmSharp/)
 
@@ -37,23 +37,23 @@ HelmSharp 是一个面向 .NET 的托管 Helm 风格库，用于在不调用 `he
 
 ## 环境要求
 
-- 本地构建全部目标框架需要 .NET 8、.NET 9 和 .NET 10 SDK。
+- 使用 .NET 10 SDK 构建本仓库的源码和两个示例项目。
 - 安装、升级、回滚、卸载和查询 Release 时需要 Kubernetes 集群和 kubeconfig。
 - 不需要安装 `helm` 命令行工具。
-- NuGet 包支持的目标框架：`net8.0`、`net9.0`、`net10.0`。
+- **未发布的破坏性变更：** 本分支只面向 `net10.0`。已发布的 2.2.0 仍提供 `net8.0`、`net9.0` 和 `net10.0` 程序集。参见[迁移说明](https://github.com/GaTTGeng/HelmSharp/blob/master/docs/zh/guide/installation.md)。
 - 当前不支持 .NET Framework，除非后续版本新增 `netstandard` target。
 
 ## 安装
 
 ```powershell
-dotnet add package HelmSharp.Action
+dotnet add package HelmSharp.Action --version 2.2.0
 ```
 
 如果只需要底层能力：
 
 ```powershell
-dotnet add package HelmSharp.Chart
-dotnet add package HelmSharp.Engine
+dotnet add package HelmSharp.Chart --version 2.2.0
+dotnet add package HelmSharp.Engine --version 2.2.0
 ```
 
 ## 快速开始

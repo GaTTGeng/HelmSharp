@@ -1,6 +1,14 @@
 # 目标框架决策记录
 
-**提案，待评审 · 2026-12-13 · [M7 研究 #395](https://github.com/GaTTGeng/HelmSharp/issues/395)**
+## 尚未发布的源码变更
+
+本分支的九个库、示例、测试和 Kind 作业只面向 `net10.0`。已发布的 2.2.0 仍提供 .NET 8、9、10 三套程序集。需要旧目标的应用请参阅[安装和迁移说明](guide/installation.md)。
+
+移除 .NET 8 和 9 属于破坏性变更，不能作为 2.x 更新发布。按下文对[弃用政策](../versioning.md)的保守解读，先在保留旧目标的稳定版中显著说明迁移办法，至少保留一个稳定次版本，且从首次附带通知的稳定版发布起满六个月，之后才可在新的主版本中移除。本分支不启动该期限，也不确定发布日期。
+
+## 原始研究提案
+
+**历史记录 · 2026-12-13 · [M7 研究 #395](https://github.com/GaTTGeng/HelmSharp/issues/395)**
 
 建议维持 [2.x 现有目标框架](guide/installation.md)，新部署优先选用 .NET 10 LTS。先验证 .NET 11 **应用能否消费现有包**，再决定是否要单独为它编译一套程序集：现有包已经能在 .NET 11 上渲染示例 Chart。旧平台移植则需要明确的宿主需求和可维护的依赖方案。本记录不改变支持范围，不宣布弃用，也不决定发布计划。
 
@@ -13,7 +21,7 @@
 | 宿主场景 | 需求和证据 |
 | --- | --- |
 | 预览服务或构建工具 | 仅用 `Chart` 和 `Engine` 即可离线渲染。另建一个 `net11.0` 控制台项目，只引用版本固定为 `[2.1.0]` 的 `HelmSharp.Action`，复制 `examples/RenderChart/Program.cs`，传入 `examples/sample-chart` 的绝对路径。检查 `obj/project.assets.json`，九个 HelmSharp 包均选中 `lib/net10.0`，渲染结果包含名为 `my-release-sample` 的 Deployment。实测的是兼容性回退，并非专门为 .NET 11 构建的包。 |
-| 部署服务或 Kubernetes Operator | `Action` 引入完整依赖。增加受支持的宿主前，还要验证 Kubernetes 资源提交与等待、Release 持久化及来源证明。[现有 kind 作业](https://github.com/GaTTGeng/HelmSharp/blob/3b91221ce8653cff64af71b8968c64d0218b3327/.github/workflows/kind-lifecycle.yml) 只在 `net8.0` 上执行集群测试，两个示例项目也以 8 为目标。 |
+| 部署服务或 Kubernetes Operator | `Action` 引入完整依赖。增加受支持的宿主前，还要验证 Kubernetes 资源提交与等待、Release 持久化及来源证明。[当时的 kind 作业](https://github.com/GaTTGeng/HelmSharp/blob/3b91221ce8653cff64af71b8968c64d0218b3327/.github/workflows/kind-lifecycle.yml) 只在 `net8.0` 上执行集群测试，两个示例项目也以 8 为目标。 |
 | .NET Framework 桌面插件 | 现有包无法直接加载到宿主进程。需先确定能否使用独立的现代 .NET 工作进程，还是必须在进程内支持纯渲染子集。本次未验证 Windows 运行时。 |
 
 ### 备选方案
@@ -22,7 +30,7 @@
 
 | 包内目标框架 | .NET 8 宿主 | .NET 9 宿主 | .NET 11 宿主 | 库构建数 / 主测试集运行次数 |
 | --- | --- | --- | --- | --- |
-| 8、9、10（现状） | 8 | 9 | 10 | 27 / 3 |
+| 8、9、10（2.x） | 8 | 9 | 10 | 27 / 3 |
 | 9、10 | 无 | 9 | 10 | 18 / 2 |
 | 8、10 | 8 | 8 | 10 | 18 / 2 |
 | 仅 10 | 无 | 无 | 10 | 9 / 1 |
