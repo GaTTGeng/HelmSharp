@@ -278,8 +278,7 @@ public static class HelmChartLoader
                 if (normalized.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
                     normalized.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
                 {
-                    var crdDict = HelmYaml.DeserializeDictionary(DecodeText(content));
-                    if (crdDict.Count > 0) chart.Crds.Add(crdDict);
+                    chart.Crds.AddRange(HelmYaml.DeserializeNonEmptyMappings(DecodeText(content)));
                 }
                 continue;
             }
