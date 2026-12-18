@@ -4,7 +4,7 @@
 
 The nine libraries, examples, tests and Kind job on this branch target only `net10.0`. Published 2.2.0 packages retain the .NET 8, 9 and 10 assets. See [installation and migration](guide/installation.md) if you still need an older target.
 
-Removing .NET 8 and 9 is a breaking change, not a 2.x update. Under the [.NET 8 and .NET 9 target retirement policy](versioning.md#net-8-and-net-9-target-retirement), publish a prominent migration notice in a stable release that retains both targets. At least one stable minor release must carry the notice while retaining both targets. Removal can ship only in a subsequent major release, no earlier than 14 calendar days after the first stable release with the notice is actually published. This branch does not start that period or set a release date. This rule supersedes the original research proposal below for this target transition only; the stable API removal policy is unchanged.
+Removing .NET 8 and 9 is a breaking change, not a 2.x update. The [.NET 8 and .NET 9 target retirement policy](versioning.md#net-8-and-net-9-target-retirement) requires at least one stable minor release that retains both targets and prominently explains the migration. The next major may remove them only after the immediately preceding stable release has been publicly available for at least 14 calendar days and has no known unresolved release-blocking regressions. Count from that release's publication, including a later stable patch if one ships before the major, not from the notice date. This branch does not start the period or set a release date. This rule supersedes the original research proposal below for this target transition only; the stable API removal policy is unchanged.
 
 ## Original research proposal
 

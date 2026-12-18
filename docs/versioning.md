@@ -32,7 +32,7 @@ For example, 2.0.0 removed `GenerateProvFileAsync` and the hash-only `VerifyAsyn
 
 ### .NET 8 and .NET 9 target retirement
 
-For the transition to .NET 10, publish a prominent migration notice in a stable release that still includes the .NET 8 and .NET 9 assets. At least one stable minor release must carry the notice while retaining both targets. Remove them only in a subsequent major release, no earlier than 14 calendar days after the first stable release carrying the notice is actually published. Unreleased source changes, merged documentation, drafts, and prereleases do not start the period, and it is not backdated. Keep previously published packages available. This timeline applies only to these target frameworks; the six-month requirement for stable API removal is unchanged. See the [target framework decision record](target-framework-decision.md).
+For the transition to .NET 10, at least one stable minor release must include both the .NET 8 and .NET 9 assets and carry a prominent migration notice. Remove those targets only in a subsequent major release after at least 14 calendar days have elapsed since publication of the immediately preceding stable release, and only when that release has no known unresolved release-blocking regressions. The notice date is not the start date. If a stable patch is published in the meantime, measure from that patch's publication. Unreleased source changes, drafts, and prereleases do not start the period, and it is not backdated. Keep previously published packages available. This timeline applies only to these target frameworks; the six-month requirement for stable API removal is unchanged. See the [target framework decision record](target-framework-decision.md).
 
 ## Persisted releases and interoperability
 
