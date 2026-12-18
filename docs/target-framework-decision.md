@@ -1,5 +1,15 @@
 # Target framework decision record
 
+## .NET 8 and .NET 9 retirement
+
+HelmSharp 2.3.0 retains `net8.0`, `net9.0`, and `net10.0`. The .NET 8 and .NET 9 assets are planned for removal in a subsequent major release. Under the [target-specific retirement policy](versioning.md#deprecation-and-migration), a stable minor release must first carry this prominent notice and retain these assets. A subsequent major may remove them only at least 14 days after publication of the immediately preceding stable release, with no known blocking regression outstanding.
+
+To migrate, install the latest supported .NET 10 SDK, change the application target to `net10.0`, update CI and runtime/container images, and restore, rebuild, and test the application. If you cannot retarget yet, keep all HelmSharp packages pinned to a compatible 2.x release. Microsoft support for .NET 8 and 9 has ended; the presence of compatible packages does not extend runtime servicing.
+
+## Historical research proposal
+
+The research below predates the retirement notice and does not set its current timing.
+
 **Proposed for review · 2026-12-13 · [M7 research #395](https://github.com/GaTTGeng/HelmSharp/issues/395)**
 
 Keep the [current 2.x package targets](guide/installation.md) unchanged. Recommend .NET 10 LTS for new deployments. Test .NET 11 as a **consumer** before adding another library target: the existing packages already render the sample chart on that host. Do not commit to a legacy port without a concrete host and a maintained dependency path. No support, deprecation or release decision has been made.

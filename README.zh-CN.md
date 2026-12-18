@@ -11,11 +11,17 @@ HelmSharp 是一个面向 .NET 的托管 Helm 风格库，用于在不调用 `he
 
 项目仍在积极开发中。M1（Helm 模板对齐）、M2（Chart 打包和仓库对齐）、M3（发布生命周期对齐）以及 M4（Kubernetes 提交、等待和清理语义）均已通过聚焦测试用 Chart、受控 Kubernetes API 测试、一次性 kind 生命周期通道以及选定公开 Helm Chart 校验；后续里程碑将扩展 OCI 注册表、公共 SDK 加固以及 Sprig 与渲染兼容性覆盖。
 
-示例使用 HelmSharp **2.2.0**。请将所有 HelmSharp 包更新至相同版本。升级前请查看[插件来源、Kubernetes 版本校验和渲染的变化](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md#220---2026-12-14)。
+示例使用 HelmSharp **2.3.0**。请将所有 HelmSharp 包更新至相同版本。升级前请查看[插件来源、Kubernetes 版本校验和渲染的变化](https://github.com/GaTTGeng/HelmSharp/blob/2.2.0/CHANGELOG.md#220---2026-12-14)。
 
 文档站点：[https://gattgeng.github.io/HelmSharp/](https://gattgeng.github.io/HelmSharp/)
 
 文档站现已包含工作流指南、真实集成示例、逐包说明，以及从公开类型和成员生成的 API 参考页。
+
+## .NET 8 和 .NET 9 弃用通知
+
+HelmSharp 2.3.0 保留 `net8.0`、`net9.0` 和 `net10.0`。计划在后续主版本移除 .NET 8 和 9 的包资产。按 [.NET 8/9 退役政策](docs/zh/target-framework-decision.md#net-8-和-net-9-退役)，须先发布同时保留这些资产并醒目标注本通知的稳定次版本。后续主版本移除这些资产时，须距紧邻的上一稳定版实际发布满 14 天，且不存在已知的阻断性回归。
+
+迁移时，请安装最新受支持的 .NET 10 SDK，将应用的目标改为 `net10.0`，升级 CI 及运行时或容器镜像，然后还原、重新生成并测试。暂不能升级的应用，应将所有 HelmSharp 包锁定在兼容的 2.x 版本。微软已结束对 .NET 8/9 的支持，保留兼容包不会延长运行时维护。
 
 ## NuGet 包
 
