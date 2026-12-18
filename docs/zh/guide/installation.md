@@ -1,6 +1,12 @@
 # 安装 HelmSharp
 
-HelmSharp 支持 `net8.0`、`net9.0` 和 `net10.0`。同一个应用中的 HelmSharp 包应保持同一版本；下面以 `2.2.0` 为例。
+HelmSharp 支持 `net8.0`、`net9.0` 和 `net10.0`。同一个应用中的 HelmSharp 包应保持同一版本；下面以 `2.3.0` 为例。
+
+## .NET 8 和 .NET 9 弃用通知
+
+HelmSharp 2.3.0 保留 `net8.0`、`net9.0` 和 `net10.0`。计划在后续主版本移除 .NET 8 和 9 的包资产。按 [.NET 8/9 退役政策](../target-framework-decision.md#net-8-和-net-9-退役)，须先发布同时保留这些资产并醒目标注本通知的稳定次版本。后续主版本移除这些资产时，须距紧邻的上一稳定版实际发布满 14 天，且不存在已知的阻断性回归。
+
+迁移时，请安装最新受支持的 .NET 10 SDK，将应用的目标改为 `net10.0`，升级 CI 及运行时或容器镜像，然后还原、重新生成并测试。暂不能升级的应用，应将所有 HelmSharp 包锁定在兼容的 2.x 版本。微软已结束对 .NET 8/9 的支持，保留兼容包不会延长运行时维护。
 
 ## 按任务选择最小包
 
@@ -14,14 +20,14 @@ HelmSharp 支持 `net8.0`、`net9.0` 和 `net10.0`。同一个应用中的 HelmS
 多数拥有部署职责的服务从 `HelmSharp.Action` 开始：
 
 ```powershell
-dotnet add package HelmSharp.Action --version 2.2.0
+dotnet add package HelmSharp.Action --version 2.3.0
 ```
 
 预览工具则应只依赖渲染所需的两个包：
 
 ```powershell
-dotnet add package HelmSharp.Chart --version 2.2.0
-dotnet add package HelmSharp.Engine --version 2.2.0
+dotnet add package HelmSharp.Chart --version 2.3.0
+dotnet add package HelmSharp.Engine --version 2.3.0
 ```
 
 `HelmSharp.Action` 已引用渲染、Kubernetes、release、仓库、存储、registry 和 post-renderer 包。除非代码确实需要低层 API，否则无需再逐一安装它们。
