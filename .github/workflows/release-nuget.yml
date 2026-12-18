@@ -3,18 +3,7 @@ name: Release NuGet
 on:
   push:
     tags:
-      - '*.*.*'
-  workflow_dispatch:
-    inputs:
-      version:
-        description: NuGet package version, for example 1.0.0 or 1.0.0-preview.1
-        required: true
-        type: string
-      publish:
-        description: Publish packages to NuGet.org
-        required: true
-        default: false
-        type: boolean
+      - '2.*.*'
 
 permissions:
   contents: read
@@ -32,6 +21,10 @@ env:
 jobs:
   pack-and-publish:
     name: Pack and publish
+    if: >-
+      github.repository == 'GaTTGeng/HelmSharp' &&
+      github.event_name == 'push' && github.ref_type == 'tag' && github.ref_protected &&
+      github.event.created && !github.event.deleted && !github.event.forced
     runs-on: ubuntu-latest
 
     steps:
@@ -39,6 +32,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Verify protected maintenance tag
+        run: python3 -B scripts/verify_maintenance_release.py
 
       - name: Setup .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -60,42 +56,6 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
-
-      - name: Resolve package version
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            version="${{ inputs.version }}"
-          else
-            if [[ "$GITHUB_REF_NAME" == v* ]]; then
-              echo "Release tags must use plain SemVer without a leading 'v': $GITHUB_REF_NAME"
-              exit 1
-            fi
-
-            version="$GITHUB_REF_NAME"
-          fi
-
-          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){2}(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid package version: $version"
-            exit 1
-          fi
-
-          assembly_version="${version%%[-+]*}.0"
-
-          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
-          echo "ASSEMBLY_FILE_VERSION=$assembly_version" >> "$GITHUB_ENV"
-          echo "Resolved package version: $version"
-          echo "Resolved assembly/file version: $assembly_version"
-
-      - name: Validate release tag is on master
-        if: github.event_name == 'push'
-        shell: bash
-        run: |
-          git fetch --no-tags origin master
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
-            echo "Release tag $GITHUB_REF_NAME must point to a commit reachable from origin/master."
-            exit 1
-          fi
 
       - name: Restore
         run: dotnet restore HelmSharp.sln
@@ -133,15 +93,16 @@ jobs:
             artifacts/packages/*.snupkg
           if-no-files-found: error
 
+      - name: Recheck maintenance tip before publication
+        run: python3 -B scripts/verify_maintenance_release.py
+
       - name: NuGet login
-        if: github.event_name == 'push' || inputs.publish == true
         id: nuget-login
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: ${{ env.NUGET_USER }}
 
       - name: Publish packages to NuGet.org
-        if: github.event_name == 'push' || inputs.publish == true
         shell: bash
         run: |
           dotnet nuget push artifacts/packages/*.nupkg \
