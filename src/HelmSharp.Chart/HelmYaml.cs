@@ -46,6 +46,23 @@ public static class HelmYaml
                ?? new Dictionary<string, object?>(keyComparer);
     }
 
+    internal static IEnumerable<Dictionary<string, object?>> DeserializeNonEmptyMappings(string yaml)
+    {
+        if (string.IsNullOrWhiteSpace(yaml))
+            yield break;
+
+        var stream = new YamlStream();
+        stream.Load(new StringReader(yaml));
+        foreach (var document in stream.Documents)
+        {
+            if (document.RootNode is YamlMappingNode mapping &&
+                ConvertMappingNode(mapping, StringComparer.OrdinalIgnoreCase) is { Count: > 0 } values)
+            {
+                yield return values;
+            }
+        }
+    }
+
     /// <summary>
     /// Deserializes any YAML value (scalar, list, or mapping) into its native .NET type.
     /// Returns null for YAML null / ~, string for quoted scalars, bool/long/double for
