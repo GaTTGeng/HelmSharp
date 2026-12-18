@@ -45,7 +45,7 @@ The test checks job-level reusable workflows and step-level actions in `.github/
 
 ## Compatibility review
 
-Complete this checklist before tagging a release or publishing manually:
+Complete this checklist before tagging a maintenance release:
 
 - [ ] Compare the public API with the previous stable packages. Check source and binary compatibility for callers and implementers, including new overloads and interface members. Verify experimental opt-ins and deprecation windows against the [2.x versioning policy](versioning.md).
 - [ ] Review changes to defaults, errors, side effects and Helm compatibility. Record the Helm version and cases tested for parity changes. For persisted release changes, test old and new readers against both formats and document any downgrade limits.
@@ -87,25 +87,10 @@ The first checksum run creates `artifacts/SHA256SUMS` without overwriting an exi
 
 For a byte-only check against a **trusted** manifest, run `sha256sum --strict --check SHA256SUMS` from the artifact directory. This does not detect extra files or authenticate the publisher. The local commands neither publish nor change the release workflow.
 
-## Release a version
+## Publish a stable 2.x maintenance release
 
-Use NuGet SemVer tags without a leading `v`:
+Merge the version and changelog through a pull request to `maintenance/2.x`. Wait for the required **Build, test, and pack** check. The owner then verifies that the branch tip still matches the reviewed release commit before creating a protected tag such as `2.3.0`. The tag must match `Version` in `src/Directory.Build.props`; prerelease suffixes, build metadata, leading zeroes and a leading `v` are not supported here.
 
-```powershell
-git tag 1.0.1
-git push origin 1.0.1
-```
+Only the creation of a protected stable tag can start publishing from this maintenance workflow. The tag, event and checkout must all match the current `maintenance/2.x` tip, both before the build and before NuGet login. Keep the maintenance branch on the release commit until the job finishes. There is no manual publish input. The workflow on `master` is unchanged.
 
-The release workflow rejects tags with a leading `v`. A release tag must point to a commit reachable from `origin/master`.
-
-To run a manual release, open the `Release NuGet` workflow, enter the package version, and enable publishing. Manual prerelease package versions such as `1.0.1-preview.1` are supported; the workflow derives stable `AssemblyVersion` and `FileVersion` values from the numeric version core.
-
-## Re-run a failed release
-
-After fixing workflow configuration, re-run the failed workflow from GitHub Actions or with:
-
-```powershell
-gh run rerun <run-id> --repo GaTTGeng/HelmSharp
-```
-
-For the failed `1.0.1` release created before Trusted Publishing was configured, updating the `1.0.1` tag to a commit that contains the Trusted Publishing workflow will start a new release run.
+If a service interruption occurs while the tag is still current, re-run the original job. Never move or delete an existing stable tag. If the commit or package contents must change, prepare and review a new patch version.
