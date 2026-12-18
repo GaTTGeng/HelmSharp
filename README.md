@@ -11,11 +11,17 @@ HelmSharp is a managed .NET library for rendering Helm-style charts and driving 
 
 The project is under active development. M1 (Helm template parity), M2 (chart packaging and repository parity), M3 (release lifecycle parity), and M4 (Kubernetes apply, wait, and cleanup semantics) are verified with focused fixtures, controlled Kubernetes API tests, a disposable kind lifecycle lane, and selected public Helm charts. Later milestones expand OCI registry support, public SDK hardening, and Sprig/renderer compatibility.
 
-The examples target HelmSharp **2.2.0**. Use the same version for all HelmSharp packages. Before upgrading, review the [plugin source, Kubernetes version and rendering changes](https://github.com/GaTTGeng/HelmSharp/blob/master/CHANGELOG.md#220---2026-12-14).
+The examples target HelmSharp **2.3.0**. Use the same version for all HelmSharp packages. Before upgrading, review the [plugin source, Kubernetes version and rendering changes](https://github.com/GaTTGeng/HelmSharp/blob/2.2.0/CHANGELOG.md#220---2026-12-14).
 
 Documentation site: [https://gattgeng.github.io/HelmSharp/](https://gattgeng.github.io/HelmSharp/)
 
 The documentation now includes workflow guides, realistic integration examples, package-by-package guidance, and generated API reference pages for public types and members.
+
+## .NET 8 and .NET 9 deprecation notice
+
+HelmSharp 2.3.0 retains `net8.0`, `net9.0`, and `net10.0`. The .NET 8 and .NET 9 assets are planned for removal in a subsequent major release. Under the [.NET 8/9 retirement policy](docs/target-framework-decision.md#net-8-and-net-9-retirement), a stable minor release must first carry this prominent notice and retain these assets. A subsequent major may remove them only at least 14 days after publication of the immediately preceding stable release, with no known blocking regression outstanding.
+
+To migrate, install the latest supported .NET 10 SDK, change the application target to `net10.0`, update CI and runtime/container images, and restore, rebuild, and test the application. If you cannot retarget yet, keep all HelmSharp packages pinned to a compatible 2.x release. Microsoft support for .NET 8 and 9 has ended; the presence of compatible packages does not extend runtime servicing.
 
 ## Packages
 

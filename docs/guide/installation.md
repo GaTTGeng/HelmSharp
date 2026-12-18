@@ -1,6 +1,12 @@
 # Install HelmSharp
 
-HelmSharp targets `net8.0`, `net9.0`, and `net10.0`. Every package in an application should use the same HelmSharp version; the examples below use `2.2.0`.
+HelmSharp targets `net8.0`, `net9.0`, and `net10.0`. Every package in an application should use the same HelmSharp version; the examples below use `2.3.0`.
+
+## .NET 8 and .NET 9 deprecation notice
+
+HelmSharp 2.3.0 retains `net8.0`, `net9.0`, and `net10.0`. The .NET 8 and .NET 9 assets are planned for removal in a subsequent major release. Under the [.NET 8/9 retirement policy](../target-framework-decision.md#net-8-and-net-9-retirement), a stable minor release must first carry this prominent notice and retain these assets. A subsequent major may remove them only at least 14 days after publication of the immediately preceding stable release, with no known blocking regression outstanding.
+
+To migrate, install the latest supported .NET 10 SDK, change the application target to `net10.0`, update CI and runtime/container images, and restore, rebuild, and test the application. If you cannot retarget yet, keep all HelmSharp packages pinned to a compatible 2.x release. Microsoft support for .NET 8 and 9 has ended; the presence of compatible packages does not extend runtime servicing.
 
 ## Pick the smallest package for the job
 
@@ -14,14 +20,14 @@ HelmSharp targets `net8.0`, `net9.0`, and `net10.0`. Every package in an applica
 Most services that own a deployment start with `HelmSharp.Action`:
 
 ```powershell
-dotnet add package HelmSharp.Action --version 2.2.0
+dotnet add package HelmSharp.Action --version 2.3.0
 ```
 
 A preview tool should depend on the smaller rendering pair instead:
 
 ```powershell
-dotnet add package HelmSharp.Chart --version 2.2.0
-dotnet add package HelmSharp.Engine --version 2.2.0
+dotnet add package HelmSharp.Chart --version 2.3.0
+dotnet add package HelmSharp.Engine --version 2.3.0
 ```
 
 `HelmSharp.Action` already references the rendering, Kubernetes, release, repository, storage, registry, and post-renderer packages. Do not add those packages separately unless your code needs their lower-level APIs.
