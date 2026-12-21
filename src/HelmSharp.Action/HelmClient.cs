@@ -446,7 +446,7 @@ public class HelmClient : IHelmClient,
     /// <summary>
     /// Renders chart templates without applying anything (equivalent to <c>helm template</c>).
     /// With <c>OutputDir</c>, writes one YAML file per manifest document
-    /// (<c>{kind}-{name}.yaml</c>); with <c>UseReleaseName</c>, nests under a release-named subdirectory.
+    /// (<c>{kind}-{name}.yaml</c> when unique); conflicting names are disambiguated. <c>UseReleaseName</c> nests under a release-named subdirectory.
     /// </summary>
     public Task<CommandResult> TemplateAsync(
         HelmTemplateRequest request,

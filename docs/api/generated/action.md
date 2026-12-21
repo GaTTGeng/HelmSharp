@@ -1109,7 +1109,7 @@ public Task<CommandResult> TemplateAsync(HelmTemplateRequest request, Cancellati
 
 Source: [`src/HelmSharp.Action/HelmClient.cs#L450`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmClient.cs#L450)
 
-Renders chart templates without applying anything (equivalent to helm template). With OutputDir, writes one YAML file per manifest document ({kind}-{name}.yaml); with UseReleaseName, nests under a release-named subdirectory.
+Renders chart templates without applying anything (equivalent to helm template). With OutputDir, writes one YAML file per manifest document ({kind}-{name}.yaml when unique); conflicting names are disambiguated. UseReleaseName nests under a release-named subdirectory.
 
 ```csharp
 public Task<CommandResult> TemplateWithNotesAsync(HelmTemplateRequest request, CancellationToken cancellationToken = default)
