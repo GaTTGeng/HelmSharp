@@ -27,7 +27,14 @@ public sealed class HelmReleaseStore
     public async Task<int> NextRevisionAsync(string name, string ns, CancellationToken cancellationToken)
     {
         var history = await HistoryAsync(name, ns, cancellationToken);
-        return history.Count == 0 ? 1 : history.Max(x => x.Revision) + 1;
+        if (history.Count == 0)
+            return 1;
+
+        var maxRevision = history.Max(x => x.Revision);
+        if (maxRevision == int.MaxValue)
+            throw new InvalidDataException("No release revision is available after int.MaxValue.");
+
+        return maxRevision + 1;
     }
 
     /// <summary>
@@ -204,9 +211,16 @@ public sealed class HelmReleaseStore
         // flipped to "superseded" first, then a new revision numbered +1 with status
         // "uninstalled" is appended as the tombstone (never a Secret deletion).
         var updatedAt = DateTimeOffset.UtcNow;
+        // Failed upgrades can occupy revisions above the active record. Allocate the
+        // tombstone after the complete stored history instead of assuming the active
+        // revision is the highest one.
+        var nextRevision = await NextRevisionAsync(record.Name, record.Namespace, cancellationToken);
+        if (nextRevision <= record.Revision)
+            nextRevision = checked(record.Revision + 1);
+
         var uninstalled = record with
         {
-            Revision = record.Revision + 1,
+            Revision = nextRevision,
             Status = "uninstalled",
             UpdatedAt = updatedAt,
             DeletedAt = updatedAt
