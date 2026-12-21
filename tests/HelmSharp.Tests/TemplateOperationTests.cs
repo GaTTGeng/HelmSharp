@@ -144,6 +144,32 @@ public sealed class TemplateOperationTests : IDisposable
     }
 
     [Fact]
+    public async Task Template_UsesShortFallbackForLongDisambiguatedNames()
+    {
+        var name = string.Join(".", Enumerable.Repeat(new string('x', 50), 4));
+        var firstNamespace = new string('a', 63);
+        var secondNamespace = new string('b', 63);
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("minimal"),
+            ReleaseName = "demo",
+            OutputDir = _temp.FullName,
+            PostRenderer = new PostRenderer((_, _) =>
+                $"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {name}\n  namespace: {firstNamespace}\n---\n" +
+                $"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {name}\n  namespace: {secondNamespace}\n")
+        };
+
+        var result = await Create(new Options()).TemplateAsync(request);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(2, Directory.GetFiles(_temp.FullName).Length);
+        Assert.Contains($"namespace: {firstNamespace}", await File.ReadAllTextAsync(
+            Path.Combine(_temp.FullName, "manifest-0.yaml")));
+        Assert.Contains($"namespace: {secondNamespace}", await File.ReadAllTextAsync(
+            Path.Combine(_temp.FullName, "manifest-1.yaml")));
+    }
+
+    [Fact]
     public async Task Template_PropagatesResolverFailureBeforeLoadingOrReadingValues()
     {
         var provider = new Options();
