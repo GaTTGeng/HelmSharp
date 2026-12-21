@@ -6,9 +6,15 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
-### Deprecated (planned for 2.3.0)
+## [2.3.0] - 2026-12-21
 
-- .NET 8 and 9 package assets are planned for retirement in a subsequent major release; 2.3.0 keeps them. See the [migration notice](docs/guide/installation.md#net-8-and-net-9-deprecation-notice) for the 14-day interval after the immediately preceding stable release, the no-blocking-regression and compatible stable-minor requirements, and upgrade steps.
+### Deprecated
+
+- .NET 8 and .NET 9 package assets remain available in 2.3.0. They are planned for removal in a later major release, no earlier than 14 days after publication of the immediately preceding stable version and only if there is no known blocking regression. See the [migration notice](docs/guide/installation.md#net-8-and-net-9-deprecation-notice).
+
+### Compatibility
+
+- All nine packages retain their `net8.0`, `net9.0`, and `net10.0` targets. We recommend moving applications, CI and runtime images to .NET 10. If you cannot retarget yet, keep all HelmSharp packages on the same compatible 2.x version. Package compatibility does not extend Microsoft's runtime security servicing.
 
 ## [2.2.0] - 2026-12-14
 
@@ -405,7 +411,8 @@ This was achieved by fixing two parser bugs that blocked full-chart rendering (#
 - Open source project documentation.
 - GitHub Actions workflows for CI and NuGet release publishing.
 
-[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.2.0...HEAD
+[Unreleased]: https://github.com/GaTTGeng/HelmSharp/compare/2.3.0...maintenance/2.x
+[2.3.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.1...2.1.0
 [2.0.1]: https://github.com/GaTTGeng/HelmSharp/compare/2.0.0...2.0.1
