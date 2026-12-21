@@ -260,7 +260,7 @@ public class HelmClient : IHelmClient,
             return Fail(ReleaseNotFound(request.ReleaseName));
         }
         attempt?.Select(latest.Revision);
-        if (attempt is not null && request.KeepHistory && latest.Revision == int.MaxValue)
+        if (attempt is not null && request.KeepHistory && history.Any(record => record.Revision == int.MaxValue))
             throw new InvalidDataException("No tombstone revision is available.");
 
         var (mainManifest, hooks) = StoredHookCodec.ResolveStoredManifest(latest, ns);
@@ -375,7 +375,8 @@ public class HelmClient : IHelmClient,
         // otherwise the entire history is purged and the release name is free again.
         if (request.KeepHistory)
         {
-            attempt?.Writing(checked(history.Max(record => record.Revision) + 1));
+            var maxRevision = history.Max(record => record.Revision);
+            attempt?.Writing(maxRevision == int.MaxValue ? maxRevision : maxRevision + 1);
             await store.MarkUninstalledAsync(WithHookExecution(latest, hooks), operationToken,
                 attempt is null ? null : attempt.Saved);
         }
