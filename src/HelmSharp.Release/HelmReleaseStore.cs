@@ -204,9 +204,16 @@ public sealed class HelmReleaseStore
         // flipped to "superseded" first, then a new revision numbered +1 with status
         // "uninstalled" is appended as the tombstone (never a Secret deletion).
         var updatedAt = DateTimeOffset.UtcNow;
+        // Failed upgrades can occupy revisions above the active record. Allocate the
+        // tombstone after the complete stored history instead of assuming the active
+        // revision is the highest one.
+        var nextRevision = await NextRevisionAsync(record.Name, record.Namespace, cancellationToken);
+        if (nextRevision <= record.Revision)
+            nextRevision = checked(record.Revision + 1);
+
         var uninstalled = record with
         {
-            Revision = record.Revision + 1,
+            Revision = nextRevision,
             Status = "uninstalled",
             UpdatedAt = updatedAt,
             DeletedAt = updatedAt
