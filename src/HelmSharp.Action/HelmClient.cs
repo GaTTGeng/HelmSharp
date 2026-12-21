@@ -375,7 +375,7 @@ public class HelmClient : IHelmClient,
         // otherwise the entire history is purged and the release name is free again.
         if (request.KeepHistory)
         {
-            attempt?.Writing(latest.Revision + 1);
+            attempt?.Writing(checked(history.Max(record => record.Revision) + 1));
             await store.MarkUninstalledAsync(WithHookExecution(latest, hooks), operationToken,
                 attempt is null ? null : attempt.Saved);
         }
