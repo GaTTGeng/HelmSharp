@@ -105,6 +105,44 @@ public sealed class TemplateOperationTests : IDisposable
             Path.Combine(_temp.FullName, "configmap-beta-shared.yaml")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Template_ReservesUniqueAndPositionalNamesBeforeDisambiguation(bool useReleaseName)
+    {
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("minimal"),
+            ReleaseName = "demo",
+            OutputDir = _temp.FullName,
+            UseReleaseName = useReleaseName,
+            PostRenderer = new PostRenderer((_, _) =>
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: shared\n  namespace: alpha\n---\n" +
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: shared\n  namespace: beta\n---\n" +
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: alpha-shared\n---\n" +
+                "apiVersion: example.com/v1\nkind: Manifest\nmetadata:\n  name: '4'\n---\n" +
+                "message: positional\n")
+        };
+        var dir = useReleaseName
+            ? Path.Combine(_temp.FullName, request.ReleaseName)
+            : _temp.FullName;
+
+        var result = await Create(new Options()).TemplateAsync(request);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(5, Directory.GetFiles(dir).Length);
+        Assert.Contains("namespace: alpha", await File.ReadAllTextAsync(
+            Path.Combine(dir, "configmap-alpha-shared-2.yaml")));
+        Assert.Contains("namespace: beta", await File.ReadAllTextAsync(
+            Path.Combine(dir, "configmap-beta-shared.yaml")));
+        Assert.Contains("name: alpha-shared", await File.ReadAllTextAsync(
+            Path.Combine(dir, "configmap-alpha-shared.yaml")));
+        Assert.Contains("kind: Manifest", await File.ReadAllTextAsync(
+            Path.Combine(dir, "manifest-team-4.yaml")));
+        Assert.Equal("message: positional", (await File.ReadAllTextAsync(
+            Path.Combine(dir, "manifest-4.yaml"))).Trim());
+    }
+
     [Fact]
     public async Task Template_PropagatesResolverFailureBeforeLoadingOrReadingValues()
     {
