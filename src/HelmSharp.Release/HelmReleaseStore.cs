@@ -27,7 +27,14 @@ public sealed class HelmReleaseStore
     public async Task<int> NextRevisionAsync(string name, string ns, CancellationToken cancellationToken)
     {
         var history = await HistoryAsync(name, ns, cancellationToken);
-        return history.Count == 0 ? 1 : history.Max(x => x.Revision) + 1;
+        if (history.Count == 0)
+            return 1;
+
+        var maxRevision = history.Max(x => x.Revision);
+        if (maxRevision == int.MaxValue)
+            throw new InvalidDataException("No release revision is available after int.MaxValue.");
+
+        return maxRevision + 1;
     }
 
     /// <summary>
