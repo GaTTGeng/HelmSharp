@@ -45,7 +45,7 @@ dotnet test tests/HelmSharp.Tests --no-restore --filter FullyQualifiedName~Workf
 
 ## 兼容性审查
 
-创建发布标签或手动发布前，逐项完成以下检查：
+创建发布标签前，逐项完成以下检查：
 
 - [ ] 对照上一稳定版包的公共 API，检查调用方和接口实现方的源码兼容性与二进制兼容性，包括新增重载和接口成员。根据 [2.x 版本与兼容性策略](../versioning.md)（英文）核对实验性 API 的主动启用机制和弃用期限。
 - [ ] 审查默认值、错误、副作用和 Helm 兼容性变化。调整 Helm 兼容行为时，记录验证所用的 Helm 版本与测试用例。更改持久化的发布记录时，分别用新旧读取器读取两种格式，并说明降级限制。
@@ -87,25 +87,10 @@ python3 -B scripts/release_checksums.py --version 2.2.0-preview.1 --check
 
 如果只需对照**可信**清单检查文件字节，在产物目录运行 `sha256sum --strict --check SHA256SUMS`。该命令不会发现额外文件，也不能验证发布者身份。以上本地命令不会发布产物或改动发布工作流。
 
-## 发布版本
+## 发布 2.x 维护版
 
-使用不带前缀 `v` 的 NuGet SemVer tag：
+通过 PR 将版本号和变更记录合入 `maintenance/2.x`，并通过必需的 **Build, test, and pack** 检查。仓库所有者在创建受保护的标签（例如 `2.3.0`）之前，应确认维护分支仍指向审核过的发行提交。标签必须与 `src/Directory.Build.props` 的 `Version` 相同。此流程不接受预发布后缀、构建元数据、前导零或 `v` 前缀。
 
-```powershell
-git tag 1.0.1
-git push origin 1.0.1
-```
+维护线仅在创建受保护的稳定版标签时发布。在构建前和登录 NuGet 前，工作流都会确认标签、事件和检出的代码都指向维护分支的当前提交。发布任务结束前不要推进维护分支。此流程不提供手动发布入口；`master` 上的工作流不变。
 
-发布工作流会拒绝带 `v` 前缀的 tag。发布 tag 必须指向一个可从 `origin/master` 到达的提交。
-
-如需手动发布，打开 `Release NuGet` 工作流，输入包版本并启用发布。手动预发布包版本（例如 `1.0.1-preview.1`）受支持；工作流会从数字版本核心派生稳定的 `AssemblyVersion` 和 `FileVersion`。
-
-## 重新运行失败的发布
-
-修复工作流配置后，可以从 GitHub Actions 页面重新运行失败的工作流，或使用：
-
-```powershell
-gh run rerun <run-id> --repo GaTTGeng/HelmSharp
-```
-
-对于可信发布配置完成前创建并失败的 `1.0.1` 发布，把 `1.0.1` tag 更新到包含可信发布工作流的提交后，会触发新的发布运行。
+如果仅因服务中断而失败，且维护分支仍指向原提交，可以重新运行原任务。不要移动或删除已创建的稳定版标签。如果提交或包内容需要更改，请准备新的补丁版本并重新审核。
