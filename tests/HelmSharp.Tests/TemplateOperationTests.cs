@@ -84,6 +84,28 @@ public sealed class TemplateOperationTests : IDisposable
     }
 
     [Fact]
+    public async Task Template_DisambiguatesSameKindAndNameAcrossNamespaces()
+    {
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("minimal"),
+            ReleaseName = "demo",
+            OutputDir = _temp.FullName,
+            PostRenderer = new PostRenderer((_, _) =>
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: shared\n  namespace: alpha\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: shared\n  namespace: beta\n")
+        };
+
+        var result = await Create(new Options()).TemplateAsync(request);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(2, Directory.GetFiles(_temp.FullName).Length);
+        Assert.Contains("namespace: alpha", await File.ReadAllTextAsync(
+            Path.Combine(_temp.FullName, "configmap-alpha-shared.yaml")));
+        Assert.Contains("namespace: beta", await File.ReadAllTextAsync(
+            Path.Combine(_temp.FullName, "configmap-beta-shared.yaml")));
+    }
+
+    [Fact]
     public async Task Template_PropagatesResolverFailureBeforeLoadingOrReadingValues()
     {
         var provider = new Options();
