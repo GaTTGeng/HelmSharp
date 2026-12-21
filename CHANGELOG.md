@@ -6,6 +6,10 @@ HelmSharp 2.x follows the [versioning and compatibility policy](docs/versioning.
 
 ## [Unreleased]
 
+### Deprecated (planned for 2.3.0)
+
+- .NET 8 and 9 package assets are planned for retirement in a subsequent major release; 2.3.0 keeps them. See the [migration notice](docs/guide/installation.md#net-8-and-net-9-deprecation-notice) for the 14-day interval after the immediately preceding stable release, the no-blocking-regression and compatible stable-minor requirements, and upgrade steps.
+
 ## [2.2.0] - 2026-12-14
 
 Use the same version for all HelmSharp packages in your application. The new capability interfaces, typed results and values overload are optional. Existing `IHelmClient` implementations need no new members. The persisted release format is unchanged.

@@ -3,7 +3,7 @@
 `HelmSharp.Action` 是面向应用的 Helm 风格操作包。API、worker、operator 或 CLI 只要除了清单文本之外还拥有其他职责，就应从它开始。
 
 ```powershell
-dotnet add package HelmSharp.Action --version 2.2.0
+dotnet add package HelmSharp.Action --version 2.3.0
 ```
 
 它会带入 chart、渲染、Kubernetes、release、仓库、registry、存储和 post-renderer 层。应用只渲染 YAML 时，应使用 `HelmSharp.Chart` 与 `HelmSharp.Engine`。

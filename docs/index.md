@@ -38,8 +38,8 @@ features:
 Install the chart and renderer packages:
 
 ```powershell
-dotnet add package HelmSharp.Chart --version 2.2.0
-dotnet add package HelmSharp.Engine --version 2.2.0
+dotnet add package HelmSharp.Chart --version 2.3.0
+dotnet add package HelmSharp.Engine --version 2.3.0
 ```
 
 Then load a chart directory, build its values, and render it. The [quickstart](getting-started.md) contains a copyable program and explains the three objects involved.

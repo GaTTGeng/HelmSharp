@@ -3,7 +3,7 @@
 `HelmSharp.Action` is the application-facing package for Helm-style operations. Install it for an API, worker, operator, or CLI that owns more than manifest text.
 
 ```powershell
-dotnet add package HelmSharp.Action --version 2.2.0
+dotnet add package HelmSharp.Action --version 2.3.0
 ```
 
 It brings in the chart, renderer, Kubernetes, release, repository, registry, storage, and post-renderer layers. Use `HelmSharp.Chart` plus `HelmSharp.Engine` instead when an application only renders YAML.
