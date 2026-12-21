@@ -23,23 +23,55 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             Directory.CreateDirectory(outputDir);
 
             // One file per manifest document: {kind}-{name}.yaml when the document has a
-            // parseable identity, otherwise a positional manifest-{n}.yaml fallback.
-            var docs = KubernetesManifestApplier.SplitDocumentsPublic(manifest);
-            var fileIndex = 0;
-            foreach (var doc in docs)
+            // unique identity. If multiple namespaces contain the same kind/name, include the
+            // namespace to avoid overwriting a previously rendered document. Unparseable
+            // documents retain the positional manifest-{n}.yaml fallback.
+            var docs = KubernetesManifestApplier.SplitDocumentsPublic(manifest)
+                .Select((document, index) => (Document: document, Index: index,
+                    Identity: ManifestIdentity.Parse(document, ns)))
+                .ToArray();
+            var duplicateNames = docs
+                .Where(item => item.Identity is not null)
+                .Select(item => $"{item.Identity!.Kind.ToLowerInvariant()}-{item.Identity.Name}.yaml")
+                .GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var usedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in docs)
             {
-                var identity = ManifestIdentity.Parse(doc, ns);
-                var fileName = identity is not null
-                    ? $"{identity.Kind.ToLower()}-{identity.Name}.yaml"
-                    : $"manifest-{fileIndex}.yaml";
+                var fileName = GetOutputFileName(item.Identity, item.Index, duplicateNames, usedFileNames);
                 var filePath = Path.Combine(outputDir, fileName);
-                await File.WriteAllTextAsync(filePath, doc, cancellationToken);
-                fileIndex++;
+                await File.WriteAllTextAsync(filePath, item.Document, cancellationToken);
             }
             return Ok($"Templates written to: {outputDir}");
         }
 
         return Ok(manifest);
+    }
+
+    private static string GetOutputFileName(
+        ManifestIdentity? identity,
+        int index,
+        IReadOnlySet<string> duplicateNames,
+        HashSet<string> usedFileNames)
+    {
+        if (identity is null)
+            return $"manifest-{index}.yaml";
+
+        var kind = identity.Kind.ToLowerInvariant();
+        var fileName = $"{kind}-{identity.Name}.yaml";
+        if (duplicateNames.Contains(fileName))
+        {
+            var scope = string.IsNullOrWhiteSpace(identity.Namespace) ? "cluster" : identity.Namespace;
+            fileName = $"{kind}-{scope}-{identity.Name}.yaml";
+        }
+
+        var candidate = fileName;
+        var suffix = 2;
+        while (!usedFileNames.Add(candidate))
+            candidate = $"{Path.GetFileNameWithoutExtension(fileName)}-{suffix++}.yaml";
+        return candidate;
     }
 
     public async Task<CommandResult> TemplateWithNotesAsync(
