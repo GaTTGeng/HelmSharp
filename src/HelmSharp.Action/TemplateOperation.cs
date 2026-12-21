@@ -1,3 +1,4 @@
+using System.Text;
 using HelmSharp.Chart;
 using HelmSharp.Engine;
 using HelmSharp.Kube;
@@ -38,7 +39,7 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             {
                 var identity = ManifestIdentity.Parse(document, defaultNamespace);
                 var stem = identity is null ? $"manifest-{index}" : $"{identity.Kind.ToLowerInvariant()}-{identity.Name}";
-                return (Document: document, Identity: identity, Stem: stem);
+                return (Document: document, Identity: identity, Stem: stem, Index: index);
             })
             .ToArray();
 
@@ -49,7 +50,7 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
         var reserved = counts.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var exports = new List<(string Document, string FileName)>(documents.Length);
-        foreach (var (document, identity, stem) in documents)
+        foreach (var (document, identity, stem, index) in documents)
         {
             var candidate = stem;
             if (identity is not null && counts[stem] > 1)
@@ -59,14 +60,34 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
                 var scopedStem = scope.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')
                     ? $"{identity.Kind.ToLowerInvariant()}-{scope}-{identity.Name}"
                     : stem;
-                candidate = scopedStem;
-                for (var suffix = 2; !reserved.Add(candidate); suffix++)
-                    candidate = $"{scopedStem}-{suffix}";
+                candidate = ReserveDisambiguatedStem(scopedStem, index, reserved);
             }
             exports.Add((document, candidate + ".yaml"));
         }
 
         return exports;
+    }
+
+    private static string ReserveDisambiguatedStem(string stem, int index, HashSet<string> reserved)
+    {
+        // Leave room for ".yaml" within a 255-byte filename component.
+        const int maxStemBytes = 250;
+        var candidate = stem;
+        var suffix = 1;
+        while (true)
+        {
+            if (Encoding.UTF8.GetByteCount(candidate) > maxStemBytes)
+            {
+                stem = $"manifest-{index}";
+                candidate = stem;
+                suffix = 1;
+            }
+
+            if (reserved.Add(candidate))
+                return candidate;
+
+            candidate = $"{stem}-{++suffix}";
+        }
     }
 
     public async Task<CommandResult> TemplateWithNotesAsync(
