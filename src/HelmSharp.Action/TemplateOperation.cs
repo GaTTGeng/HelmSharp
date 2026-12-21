@@ -20,58 +20,53 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             var outputDir = request.UseReleaseName
                 ? Path.Combine(request.OutputDir, request.ReleaseName)
                 : request.OutputDir;
+            var exports = PlanOutputFiles(manifest, ns);
+            cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(outputDir);
-
-            // One file per manifest document: {kind}-{name}.yaml when the document has a
-            // unique identity. If multiple namespaces contain the same kind/name, include the
-            // namespace to avoid overwriting a previously rendered document. Unparseable
-            // documents retain the positional manifest-{n}.yaml fallback.
-            var docs = KubernetesManifestApplier.SplitDocumentsPublic(manifest)
-                .Select((document, index) => (Document: document, Index: index,
-                    Identity: ManifestIdentity.Parse(document, ns)))
-                .ToArray();
-            var duplicateNames = docs
-                .Where(item => item.Identity is not null)
-                .Select(item => $"{item.Identity!.Kind.ToLowerInvariant()}-{item.Identity.Name}.yaml")
-                .GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
-                .Where(group => group.Count() > 1)
-                .Select(group => group.Key)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var usedFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in docs)
-            {
-                var fileName = GetOutputFileName(item.Identity, item.Index, duplicateNames, usedFileNames);
-                var filePath = Path.Combine(outputDir, fileName);
-                await File.WriteAllTextAsync(filePath, item.Document, cancellationToken);
-            }
+            foreach (var (document, fileName) in exports)
+                await File.WriteAllTextAsync(Path.Combine(outputDir, fileName), document, cancellationToken);
             return Ok($"Templates written to: {outputDir}");
         }
 
         return Ok(manifest);
     }
 
-    private static string GetOutputFileName(
-        ManifestIdentity? identity,
-        int index,
-        IReadOnlySet<string> duplicateNames,
-        HashSet<string> usedFileNames)
+    private static List<(string Document, string FileName)> PlanOutputFiles(string manifest, string defaultNamespace)
     {
-        if (identity is null)
-            return $"manifest-{index}.yaml";
+        var documents = KubernetesManifestApplier.SplitDocumentsPublic(manifest)
+            .Select((document, index) =>
+            {
+                var identity = ManifestIdentity.Parse(document, defaultNamespace);
+                var stem = identity is null ? $"manifest-{index}" : $"{identity.Kind.ToLowerInvariant()}-{identity.Name}";
+                return (Document: document, Identity: identity, Stem: stem);
+            })
+            .ToArray();
 
-        var kind = identity.Kind.ToLowerInvariant();
-        var fileName = $"{kind}-{identity.Name}.yaml";
-        if (duplicateNames.Contains(fileName))
+        // Treat case-only differences as collisions on all platforms. Reserve every original
+        // name before assigning new ones, so neither a positional fallback nor a unique
+        // name depends on document order.
+        var counts = documents.GroupBy(item => item.Stem, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+        var reserved = counts.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var exports = new List<(string Document, string FileName)>(documents.Length);
+        foreach (var (document, identity, stem) in documents)
         {
-            var scope = string.IsNullOrWhiteSpace(identity.Namespace) ? "cluster" : identity.Namespace;
-            fileName = $"{kind}-{scope}-{identity.Name}.yaml";
+            var candidate = stem;
+            if (identity is not null && counts[stem] > 1)
+            {
+                var scope = string.IsNullOrWhiteSpace(identity.Namespace) ? "cluster" : identity.Namespace;
+                // Use a numbered fallback rather than putting an unrecognized scope into a path.
+                var scopedStem = scope.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')
+                    ? $"{identity.Kind.ToLowerInvariant()}-{scope}-{identity.Name}"
+                    : stem;
+                candidate = scopedStem;
+                for (var suffix = 2; !reserved.Add(candidate); suffix++)
+                    candidate = $"{scopedStem}-{suffix}";
+            }
+            exports.Add((document, candidate + ".yaml"));
         }
 
-        var candidate = fileName;
-        var suffix = 2;
-        while (!usedFileNames.Add(candidate))
-            candidate = $"{Path.GetFileNameWithoutExtension(fileName)}-{suffix++}.yaml";
-        return candidate;
+        return exports;
     }
 
     public async Task<CommandResult> TemplateWithNotesAsync(
