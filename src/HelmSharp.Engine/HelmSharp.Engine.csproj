@@ -7,7 +7,7 @@
 
   <ItemGroup>
     <PackageReference Include="Tomlyn" Version="2.11.2" IncludeAssets="compile;runtime" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>
