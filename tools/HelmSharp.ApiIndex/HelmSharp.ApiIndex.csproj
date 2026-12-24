@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <MSBuildPackageVersion>18.7.1</MSBuildPackageVersion>
+    <MSBuildPackageVersion>18.13.1</MSBuildPackageVersion>
     <RoslynVersion>5.13.0</RoslynVersion>
   </PropertyGroup>
 
