@@ -65,7 +65,7 @@ internal static class HelmHelperCases
         new("fromToml", "offset-date", "`when=1979-05-27T07:32:00.125-07:00`"),
         new("fromToml", "nanosecond-date", "`when=1979-05-27T07:32:00.123456789-07:00`",
             Difference: new("""{"when":"1979-05-27T07:32:00.123456789-07:00"}""",
-                """{"Error":"toml: invalid document"}""")),
+                """{"when":"1979-05-27T07:32:00.1234567-07:00"}""")),
         new("fromToml", "local-kinds", "\"date=2024-02-29\\nclock=12:34:56\\nlocal=2024-02-29T12:34:56\""),
         new("fromToml", "empty", "\"\""),
         new("fromToml", "broken-array", PipelineInput: "`bad = [`",
