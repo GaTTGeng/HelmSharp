@@ -73,7 +73,7 @@ public sealed class HelmHookDeletePolicyRegressionTests
         Assert.DoesNotContain(inventory.Types, t => t.Name is "HelmHook" or "HelmHookExecutor");
     }
 
-    [Fact]
+    [MsBuildProjectFact]
     public async Task RealHelmSharpActionProject_HelmHookDeletePolicy_ContainsOnlyItsOwnEnumMembersAcrossAllTfms()
     {
         var repoRoot = FixtureCompilationHelper.FindRepositoryRoot();
@@ -114,7 +114,7 @@ public sealed class HelmHookDeletePolicyRegressionTests
         Assert.DoesNotContain(uninstallOverloads, m => m.Signature.Contains("string? namespace", StringComparison.Ordinal));
     }
 
-    [Fact]
+    [MsBuildProjectFact]
     public async Task AllSupportedProjects_ProduceDeterministicPublicInventoriesWithoutDuplicates()
     {
         var repoRoot = FixtureCompilationHelper.FindRepositoryRoot();
