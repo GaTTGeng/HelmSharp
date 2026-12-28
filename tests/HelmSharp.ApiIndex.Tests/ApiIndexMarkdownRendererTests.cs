@@ -431,7 +431,7 @@ public sealed class ApiIndexMarkdownRendererTests
 [Collection("MsBuildProjectInventory")]
 public sealed class RealProjectApiIndexRenderingTests
 {
-    [Fact]
+    [MsBuildProjectFact]
     public async Task RealHelmSharpActionProject_RenderedMarkdown_IsDeterministic_AndFixesHelmHookDeletePolicy()
     {
         var repoRoot = FixtureCompilationHelper.FindRepositoryRoot();

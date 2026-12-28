@@ -3,7 +3,7 @@ namespace HelmSharp.ApiIndex.Tests;
 [Collection("MsBuildProjectInventory")]
 public sealed class HelmClientCompatibilityTests
 {
-    [Fact]
+    [MsBuildProjectFact]
     public async Task PublicOperations_RetainBaselineSignaturesOnEveryTarget()
     {
         var root = FixtureCompilationHelper.FindRepositoryRoot();
