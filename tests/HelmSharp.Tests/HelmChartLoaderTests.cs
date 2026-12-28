@@ -189,6 +189,56 @@ public class HelmChartLoaderTests : IDisposable
         Assert.Single(chart.Crds);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LoadAsync_PreservesAllCrdsInOneYamlFile(bool packaged)
+    {
+        var chartDir = CreateChartDir("many-crds", "1.0.0");
+        var crdsDir = Path.Combine(chartDir, "crds");
+        Directory.CreateDirectory(crdsDir);
+
+        static string Definition(string plural, string singular, string kind) => $"""
+            apiVersion: apiextensions.k8s.io/v1
+            kind: CustomResourceDefinition
+            metadata:
+              name: {plural}.example.test
+            spec:
+              group: example.test
+              names:
+                kind: {kind}
+                singular: {singular}
+                plural: {plural}
+              scope: Namespaced
+              versions:
+              - name: v1
+                served: true
+                storage: true
+                schema:
+                  openAPIV3Schema:
+                    type: object
+            """;
+
+        await File.WriteAllTextAsync(Path.Combine(crdsDir, "a.yaml"),
+            "---\n# Empty document\n---\n" + Definition("widgets", "widget", "Widget") +
+            "\n---\n{}\n---\n<<: {}\n---\n" + Definition("gadgets", "gadget", "Gadget") + "\n");
+        await File.WriteAllTextAsync(Path.Combine(crdsDir, "z.yml"),
+            Definition("things", "thing", "Thing") + "\n");
+
+        var chartPath = chartDir;
+        if (packaged)
+        {
+            chartPath = Path.Combine(_tempDir, "many-crds-1.0.0.tgz");
+            CreateTgz(chartDir, chartPath, "many-crds");
+        }
+
+        var chart = await HelmChartLoader.LoadAsync(chartPath, CancellationToken.None);
+
+        var names = chart.Crds.Select(crd => Assert.IsType<string>(
+            Assert.IsType<Dictionary<string, object?>>(crd["metadata"])["name"]));
+        Assert.Equal(new[] { "widgets.example.test", "gadgets.example.test", "things.example.test" }, names);
+    }
+
     [Fact]
     public async Task LoadAsync_TgzArchive()
     {
