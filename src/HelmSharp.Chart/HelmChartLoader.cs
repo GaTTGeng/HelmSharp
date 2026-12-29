@@ -81,6 +81,9 @@ public sealed class HelmChart
     /// <summary>Parsed CRD manifests from <c>crds/</c>, applied before templates during install.</summary>
     public List<Dictionary<string, object?>> Crds { get; } = new();
 
+    // Text export must not rewrite case-sensitive schema keys or YAML scalar types.
+    internal List<string> CrdFiles { get; } = new();
+
     /// <summary>
     /// Loaded subcharts keyed by chart name, or by dependency alias when Chart.yaml declares one.
     /// Sourced from directory subcharts under <c>charts/</c> and from packaged dependency archives.
@@ -278,7 +281,11 @@ public static class HelmChartLoader
                 if (normalized.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
                     normalized.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
                 {
-                    chart.Crds.AddRange(HelmYaml.DeserializeNonEmptyMappings(DecodeText(content)));
+                    var text = DecodeText(content);
+                    var countBefore = chart.Crds.Count;
+                    chart.Crds.AddRange(HelmYaml.DeserializeNonEmptyMappings(text));
+                    if (chart.Crds.Count != countBefore)
+                        chart.CrdFiles.Add(text);
                 }
                 continue;
             }

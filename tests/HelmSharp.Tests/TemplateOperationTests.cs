@@ -225,6 +225,133 @@ public sealed class TemplateOperationTests : IDisposable
         Assert.False(Directory.Exists(request.OutputDir));
     }
 
+    [Fact]
+    public async Task IncludeCrds_OptInPrependsActiveChartFilesAfterPostRendering()
+    {
+        var chart = await WriteChartWithCrds();
+        var options = new Options();
+        var client = new HelmClient(options);
+        var typed = new HelmRenderOperations(options);
+        var request = new HelmTemplateRequest { Chart = chart, ReleaseName = "demo" };
+        const string changed = "# post-rendered\napiVersion: v1\nkind: ConfigMap\nmetadata: { name: changed }\n";
+        var calls = 0;
+        request.PostRenderer = new PostRenderer((manifest, _) =>
+        {
+            calls++;
+            Assert.Contains("name: original", manifest);
+            Assert.DoesNotContain("root.example.org", manifest);
+            Assert.DoesNotContain("active.example.org", manifest);
+            Assert.DoesNotContain("inactive.example.org", manifest);
+            Assert.DoesNotContain("NOTES.txt", manifest);
+            return changed;
+        });
+
+        Assert.Equal(changed, (await client.TemplateAsync(request)).StandardOutput);
+
+        request.IncludeCRDs = true;
+        var combined = (await client.TemplateAsync(request)).StandardOutput;
+        Assert.StartsWith("---\n# Keep the CRD's original case, quotes and comments.\n", combined);
+        Assert.Contains("Widget: { type: string }", combined);
+        Assert.Contains("widget: { type: integer }", combined);
+        Assert.DoesNotContain("inactive.example.org", combined);
+        Assert.Contains("active.example.org", combined);
+        Assert.True(combined.IndexOf("root.example.org", StringComparison.Ordinal) <
+                    combined.IndexOf("active.example.org", StringComparison.Ordinal));
+        Assert.EndsWith("---\n" + changed, combined);
+        Assert.Equal(combined, (await typed.TemplateResultAsync(request)).Value!.Manifest);
+
+        var notes = (await typed.TemplateWithNotesResultAsync(request)).Value!;
+        Assert.Equal(combined, notes.Manifest);
+        Assert.Equal("Release: demo", notes.Notes);
+        Assert.Equal(combined + "\n---\n# NOTES.txt:\nRelease: demo",
+            (await client.TemplateWithNotesAsync(request)).StandardOutput);
+        Assert.Equal(5, calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IncludeCrds_ControlsDirectoryExportWithoutChangingNames(bool include)
+    {
+        var chart = await WriteChartWithCrds();
+        var request = new HelmTemplateRequest
+        {
+            Chart = chart,
+            ReleaseName = "demo",
+            OutputDir = Path.Combine(_temp.FullName, "output"),
+            UseReleaseName = true,
+            IncludeCRDs = include
+        };
+
+        var result = await new HelmClient(new Options()).TemplateAsync(request);
+        var dir = Path.Combine(request.OutputDir, request.ReleaseName);
+        Assert.Equal($"Templates written to: {dir}", result.StandardOutput);
+        var files = Directory.EnumerateFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal);
+        string[] expected = include
+            ? ["configmap-original.yaml", "customresourcedefinition-active.example.org.yaml",
+                "customresourcedefinition-root.example.org.yaml"]
+            : ["configmap-original.yaml"];
+        Assert.Equal(expected, files);
+        if (include)
+            Assert.Equal(await File.ReadAllTextAsync(Path.Combine(chart, "crds", "root.yaml")),
+                await File.ReadAllTextAsync(Path.Combine(dir, "customresourcedefinition-root.example.org.yaml")));
+    }
+
+    private async Task<string> WriteChartWithCrds()
+    {
+        var chart = Path.Combine(_temp.FullName, "chart");
+        await Write("Chart.yaml", """
+            apiVersion: v2
+            name: demo
+            version: 1.0.0
+            dependencies:
+              - name: active
+                version: 1.0.0
+              - name: inactive
+                version: 1.0.0
+                condition: inactive.enabled
+            """);
+        await Write("values.yaml", "inactive: { enabled: false }");
+        await Write("templates/main.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: original\n");
+        await Write("templates/NOTES.txt", "Release: {{ .Release.Name }}");
+        await Write("crds/root.yaml", """
+            # Keep the CRD's original case, quotes and comments.
+            apiVersion: apiextensions.k8s.io/v1
+            kind: CustomResourceDefinition
+            metadata:
+              name: root.example.org
+            spec:
+              group: example.org
+              scope: Namespaced
+              names: { kind: Root, plural: root, singular: root }
+              versions:
+                - name: v1
+                  served: true
+                  storage: true
+                  schema:
+                    openAPIV3Schema:
+                      type: object
+                      properties:
+                        Widget: { type: string }
+                        widget: { type: integer }
+            """);
+
+        foreach (var sub in new[] { "active", "inactive" })
+        {
+            await Write($"charts/{sub}/Chart.yaml", $"apiVersion: v2\nname: {sub}\nversion: 1.0.0\n");
+            await Write($"charts/{sub}/crds/{sub}.yaml",
+                $"apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata: {{ name: {sub}.example.org }}\n");
+        }
+        return chart;
+
+        async Task Write(string relativePath, string content)
+        {
+            var path = Path.Combine(chart, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, content);
+        }
+    }
+
     private static TemplateOperation Create(Options provider)
     {
         var contexts = new OperationContextFactory(provider);
