@@ -13,7 +13,7 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
     {
-        var (manifest, _, ns) = await RenderAsync(request, false, cancellationToken);
+        var output = await RenderAsync(request, false, cancellationToken);
 
         // Output to directory if specified
         if (!string.IsNullOrWhiteSpace(request.OutputDir))
@@ -21,7 +21,9 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             var outputDir = request.UseReleaseName
                 ? Path.Combine(request.OutputDir, request.ReleaseName)
                 : request.OutputDir;
-            var exports = PlanOutputFiles(manifest, ns);
+            var exports = PlanOutputFiles(
+                output.CrdFiles.Concat(KubernetesManifestApplier.SplitDocumentsPublic(output.RenderedTemplates)),
+                output.Namespace);
             cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(outputDir);
             foreach (var (document, fileName) in exports)
@@ -29,16 +31,22 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             return Ok($"Templates written to: {outputDir}");
         }
 
-        return Ok(manifest);
+        return Ok(output.Manifest);
     }
 
-    private static List<(string Document, string FileName)> PlanOutputFiles(string manifest, string defaultNamespace)
+    private static List<(string Document, string FileName)> PlanOutputFiles(IEnumerable<string> manifest, string defaultNamespace)
     {
-        var documents = KubernetesManifestApplier.SplitDocumentsPublic(manifest)
-            .Select((document, index) =>
+        var documents = manifest.Select((document, index) =>
             {
                 var identity = ManifestIdentity.Parse(document, defaultNamespace);
-                var stem = identity is null ? $"manifest-{index}" : $"{identity.Kind.ToLowerInvariant()}-{identity.Name}";
+                var stem = identity is null
+                    ? $"manifest-{index}"
+                    : $"{identity.Kind.ToLowerInvariant()}-{identity.Name}";
+                if (!stem.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_'))
+                {
+                    identity = null;
+                    stem = $"manifest-{index}";
+                }
                 return (Document: document, Identity: identity, Stem: stem, Index: index);
             })
             .ToArray();
@@ -94,12 +102,73 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
     {
-        var (manifest, notes, _) = await RenderAsync(request, true, cancellationToken);
-        return Ok(manifest + "\n---\n# NOTES.txt:\n" + notes);
+        var output = await RenderAsync(request, true, cancellationToken);
+        return Ok(output.Manifest + "\n---\n# NOTES.txt:\n" + output.Notes);
+    }
+
+    internal sealed record RenderOutput(
+        string RenderedTemplates, string Notes, string Namespace, IReadOnlyList<string> CrdFiles)
+    {
+        internal string Manifest
+        {
+            get
+            {
+                if (CrdFiles.Count == 0)
+                    return RenderedTemplates;
+
+                var output = new StringBuilder();
+                foreach (var crd in CrdFiles)
+                    AppendYaml(output, crd);
+                AppendYaml(output, RenderedTemplates);
+                return output.ToString();
+            }
+        }
+
+        private static void AppendYaml(StringBuilder output, string yaml)
+        {
+            if (string.IsNullOrWhiteSpace(yaml))
+                return;
+
+            if (output.Length > 0 && output[^1] != '\n')
+                output.Append('\n');
+
+            // A BOM belonging to a standalone file cannot sit inside the combined stream.
+            var source = yaml.AsSpan().TrimStart('\uFEFF');
+            foreach (var line in source.EnumerateLines())
+            {
+                var content = line.TrimStart();
+                if (content.IsEmpty || content[0] == '#')
+                    continue;
+
+                if (line.StartsWith("%", StringComparison.Ordinal))
+                {
+                    if (output.Length > 0)
+                        output.Append("...\n");
+                }
+                else if (!line.StartsWith("---", StringComparison.Ordinal) ||
+                         (line.Length > 3 && !char.IsWhiteSpace(line[3])))
+                {
+                    output.Append("---\n");
+                }
+                break;
+            }
+
+            output.Append(source);
+        }
+    }
+
+    private static IEnumerable<string> EnumerateCrdFiles(HelmDependencyNode node)
+    {
+        foreach (var file in node.Chart.CrdFiles)
+            yield return file;
+
+        foreach (var child in node.Children)
+        foreach (var file in EnumerateCrdFiles(child))
+            yield return file;
     }
 
     // Only plain template resolves remote references. Notes load the supplied path directly.
-    internal async Task<(string Manifest, string Notes, string Namespace)> RenderAsync(
+    internal async Task<RenderOutput> RenderAsync(
         HelmTemplateRequest request, bool withNotes, CancellationToken cancellationToken, RenderAttempt? attempt = null)
     {
         var context = await contexts.CreateAsync(cancellationToken);
@@ -114,6 +183,15 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues,
             request.SetStringValues, request.SetJsonValues, cancellationToken);
         attempt?.Enter(RenderStep.Render);
+        // Resolve this against the values used to select templates, before template
+        // functions such as set can mutate those values. The files are still added
+        // to output after post-rendering, as in Helm 4.
+        string[] crdFiles = [];
+        if (request.IncludeCRDs)
+        {
+            _ = HelmValues.PrepareForRender(chart, values, out var dependencies);
+            crdFiles = EnumerateCrdFiles(dependencies).ToArray();
+        }
         var renderer = new HelmTemplateRenderer(
             chart,
             request.ReleaseName,
@@ -126,6 +204,6 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         if (request.PostRenderer is not null)
             manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
 
-        return (manifest, withNotes ? renderer.RenderNotes() : string.Empty, ns);
+        return new RenderOutput(manifest, withNotes ? renderer.RenderNotes() : string.Empty, ns, crdFiles);
     }
 }

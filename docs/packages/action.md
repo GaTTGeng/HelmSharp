@@ -10,6 +10,8 @@ It brings in the chart, renderer, Kubernetes, release, repository, registry, sto
 
 Set `PostRenderer` on `HelmTemplateRequest` or `HelmUpgradeInstallRequest` to transform rendered YAML using an `IPostRenderer`. Templates and hooks are passed together, as in Helm 4's default strategy; chart CRDs and notes are not included. Template and dry-run output uses the transformed YAML, while install and upgrade apply and store it in the release revision. Renderer failures and cancellation stop the operation before resources are changed.
 
+Set `HelmTemplateRequest.IncludeCRDs` to include static YAML files from `crds/` in the root chart and enabled dependencies. They precede the rendered templates and do not pass through the post-renderer. Directory export keeps each CRD file intact and uses the library's existing flat output naming. The default remains false; templates that generate CRDs are unaffected.
+
 ## The entry point
 
 `HelmClient` implements `IHelmClient` and accepts an `IHelmOptionsProvider`. Keep product defaults—namespace, field manager, and timeout—in that provider. `TemplateAsync` takes target capabilities from `HelmTemplateRequest.KubeVersion` and `ApiVersions`, so set those fields on each rendering request. These command methods return `CommandResult`, so callers can handle output and errors without parsing exceptions into a command-line shape.

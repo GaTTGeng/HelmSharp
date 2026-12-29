@@ -8,6 +8,8 @@ dotnet add package HelmSharp.Action --version 2.2.0
 
 它会带入 chart、渲染、Kubernetes、release、仓库、registry、存储和 post-renderer 层。应用只渲染 YAML 时，应使用 `HelmSharp.Chart` 与 `HelmSharp.Engine`。
 
+启用 `HelmTemplateRequest.IncludeCRDs` 会将根 Chart 和已启用依赖的 `crds/` 静态 YAML 放在模板清单之前，不交给后处理器。目录导出保留 CRD 文件内容，沿用库的扁平文件命名。默认仍为 false；模板生成的 CRD 不受影响。
+
 ## 入口
 
 `HelmClient` 实现 `IHelmClient`，并接收 `IHelmOptionsProvider`。将产品默认值——命名空间、field manager 和超时——放在这个 provider 中。`TemplateAsync` 从 `HelmTemplateRequest.KubeVersion` 和 `ApiVersions` 获取目标 capabilities，因此每个渲染请求都要设置这些字段。这些命令方法返回 `CommandResult`，调用方无需把异常再解析成命令行形态，就能处理输出与错误。
