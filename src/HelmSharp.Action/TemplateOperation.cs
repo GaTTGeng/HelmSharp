@@ -183,6 +183,15 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             chart, valuesFiles, request.ValuesContent, request.SetValues, request.SetFileValues,
             request.SetStringValues, request.SetJsonValues, cancellationToken);
         attempt?.Enter(RenderStep.Render);
+        // Resolve this against the values used to select templates, before template
+        // functions such as set can mutate those values. The files are still added
+        // to output after post-rendering, as in Helm 4.
+        string[] crdFiles = [];
+        if (request.IncludeCRDs)
+        {
+            _ = HelmValues.PrepareForRender(chart, values, out var dependencies);
+            crdFiles = EnumerateCrdFiles(dependencies).ToArray();
+        }
         var renderer = new HelmTemplateRenderer(
             chart,
             request.ReleaseName,
@@ -194,15 +203,6 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         var manifest = renderer.Render();
         if (request.PostRenderer is not null)
             manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
-
-        // Helm 4 adds static CRD files after running the post-renderer, using
-        // the same enabled dependency set that supplied the rendered templates.
-        string[] crdFiles = [];
-        if (request.IncludeCRDs)
-        {
-            _ = HelmValues.PrepareForRender(chart, values, out var dependencies);
-            crdFiles = EnumerateCrdFiles(dependencies).ToArray();
-        }
 
         return new RenderOutput(manifest, withNotes ? renderer.RenderNotes() : string.Empty, ns, crdFiles);
     }

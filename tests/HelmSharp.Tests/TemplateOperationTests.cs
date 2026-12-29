@@ -239,6 +239,7 @@ public sealed class TemplateOperationTests : IDisposable
         {
             calls++;
             Assert.Contains("name: original", manifest);
+            Assert.Contains("now-enabled: \"true\"", manifest);
             Assert.DoesNotContain("root.example.org", manifest);
             Assert.DoesNotContain("active.example.org", manifest);
             Assert.DoesNotContain("inactive.example.org", manifest);
@@ -312,7 +313,17 @@ public sealed class TemplateOperationTests : IDisposable
                 condition: inactive.enabled
             """);
         await Write("values.yaml", "inactive: { enabled: false }");
-        await Write("templates/main.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: original\n");
+        // Changing values while executing a template must not reactivate a
+        // dependency that was disabled when Helm selected the templates to render.
+        await Write("templates/main.yaml", """
+            {{ $_ := set .Values.inactive "enabled" true -}}
+            apiVersion: v1
+            kind: ConfigMap
+            metadata:
+              name: original
+            data:
+              now-enabled: {{ .Values.inactive.enabled | quote }}
+            """);
         await Write("templates/NOTES.txt", "Release: {{ .Release.Name }}");
         await Write("crds/root.yaml", """
             # Keep the CRD's original case, quotes and comments.
