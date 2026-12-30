@@ -53,7 +53,7 @@ public class HelmTemplateRequest
     public string? ValuesContent { get; set; }
 
     /// <summary>
-    /// If true, show the chart's NOTES.txt output.
+    /// Append nonempty chart notes to TemplateAsync command output (including the directory confirmation), not to exported YAML or typed manifests.
     /// </summary>
     public bool ShowNotes { get; set; }
 

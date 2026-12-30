@@ -40,7 +40,7 @@ public sealed class HelmRenderOperations
         return new RenderAttempt(nameof(IHelmClient.TemplateAsync), cancellationToken)
             .RunAsync(request.Chart, async attempt =>
             {
-                var rendered = await _template.RenderAsync(request, false, cancellationToken, attempt);
+                var rendered = await _template.RenderAsync(request, cancellationToken, resolveReference: true, renderNotes: false, attempt: attempt);
                 return new HelmRender(rendered.Manifest);
             }, request.ReleaseName ?? string.Empty, request.OutputDir);
     }
@@ -53,7 +53,7 @@ public sealed class HelmRenderOperations
         return new RenderAttempt(nameof(IHelmClient.TemplateWithNotesAsync), cancellationToken)
             .RunAsync(request.Chart, async attempt =>
             {
-                var rendered = await _template.RenderAsync(request, true, cancellationToken, attempt);
+                var rendered = await _template.RenderAsync(request, cancellationToken, resolveReference: false, renderNotes: true, attempt: attempt);
                 return new HelmRenderWithNotes(rendered.Manifest, OptionalNotes(rendered.Notes));
             }, request.ReleaseName ?? string.Empty);
     }

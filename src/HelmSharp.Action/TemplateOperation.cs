@@ -13,7 +13,7 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
     {
-        var output = await RenderAsync(request, false, cancellationToken);
+        var output = await RenderAsync(request, cancellationToken, resolveReference: true, renderNotes: request.ShowNotes);
 
         // Output to directory if specified
         if (!string.IsNullOrWhiteSpace(request.OutputDir))
@@ -28,10 +28,10 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             Directory.CreateDirectory(outputDir);
             foreach (var (document, fileName) in exports)
                 await File.WriteAllTextAsync(Path.Combine(outputDir, fileName), document, cancellationToken);
-            return Ok($"Templates written to: {outputDir}");
+            return Ok(output.ForDisplay($"Templates written to: {outputDir}"));
         }
 
-        return Ok(output.Manifest);
+        return Ok(output.ForDisplay(output.Manifest));
     }
 
     private static List<(string Document, string FileName)> PlanOutputFiles(IEnumerable<string> manifest, string defaultNamespace)
@@ -102,13 +102,16 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         HelmTemplateRequest request,
         CancellationToken cancellationToken = default)
     {
-        var output = await RenderAsync(request, true, cancellationToken);
-        return Ok(output.Manifest + "\n---\n# NOTES.txt:\n" + output.Notes);
+        var output = await RenderAsync(request, cancellationToken, resolveReference: false, renderNotes: true);
+        return Ok(output.ForDisplay(output.Manifest, includeEmptyNotes: true));
     }
 
     internal sealed record RenderOutput(
         string RenderedTemplates, string Notes, string Namespace, IReadOnlyList<string> CrdFiles)
     {
+        internal string ForDisplay(string text, bool includeEmptyNotes = false)
+            => Notes.Length > 0 || includeEmptyNotes ? text + "\n---\n# NOTES.txt:\n" + Notes : text;
+
         internal string Manifest
         {
             get
@@ -167,15 +170,15 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
             yield return file;
     }
 
-    // Only plain template resolves remote references. Notes load the supplied path directly.
+    // The dedicated WithNotes APIs load a local path; ShowNotes only changes command display.
     internal async Task<RenderOutput> RenderAsync(
-        HelmTemplateRequest request, bool withNotes, CancellationToken cancellationToken, RenderAttempt? attempt = null)
+        HelmTemplateRequest request, CancellationToken cancellationToken, bool resolveReference, bool renderNotes, RenderAttempt? attempt = null)
     {
         var context = await contexts.CreateAsync(cancellationToken);
         var ns = context.ResolveNamespace(request.Namespace);
-        var chart = withNotes
-            ? await charts.LoadAsync(request.Chart, cancellationToken, attempt)
-            : await charts.ResolveAndLoadAsync(request.Chart, null, context.Options, cancellationToken, attempt);
+        var chart = resolveReference
+            ? await charts.ResolveAndLoadAsync(request.Chart, null, context.Options, cancellationToken, attempt)
+            : await charts.LoadAsync(request.Chart, cancellationToken, attempt);
 
         attempt?.Enter(RenderStep.Values);
         var valuesFiles = ValuesFileOrder.Combine(request.ValuesFile, request.ValuesFiles);
@@ -204,6 +207,6 @@ internal sealed class TemplateOperation(OperationContextFactory contexts, ChartR
         if (request.PostRenderer is not null)
             manifest = await request.PostRenderer.RunAsync(manifest, cancellationToken);
 
-        return new RenderOutput(manifest, withNotes ? renderer.RenderNotes() : string.Empty, ns, crdFiles);
+        return new RenderOutput(manifest, renderNotes ? renderer.RenderNotes() : string.Empty, ns, crdFiles);
     }
 }
