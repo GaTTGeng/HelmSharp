@@ -63,6 +63,59 @@ public sealed class TemplateOperationTests : IDisposable
     }
 
     [Fact]
+    public async Task ShowNotes_ChangesOnlyCommandDisplay_AfterPostRendering()
+    {
+        var options = new Options();
+        var client = new HelmClient(options);
+        var typed = new HelmRenderOperations(options);
+        const string manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata: { name: changed }\n";
+        var calls = 0;
+        var request = new HelmTemplateRequest
+        {
+            Chart = TestFixtures.ChartPath("notes"),
+            ReleaseName = "demo",
+            PostRenderer = new PostRenderer((input, _) =>
+            {
+                calls++;
+                Assert.DoesNotContain("Thank you for installing", input);
+                return manifest;
+            })
+        };
+
+        Assert.Equal(manifest, (await client.TemplateAsync(request)).StandardOutput);
+        request.ShowNotes = true;
+        var separated = (await typed.TemplateWithNotesResultAsync(request)).Value!;
+        Assert.Equal(manifest, separated.Manifest);
+        Assert.Contains("Release: demo", separated.Notes);
+        var expected = manifest + "\n---\n# NOTES.txt:\n" + separated.Notes;
+        Assert.Equal(expected, (await client.TemplateAsync(request)).StandardOutput);
+        Assert.Equal(manifest, (await typed.TemplateResultAsync(request)).Value!.Manifest);
+        Assert.Equal(expected, (await client.TemplateWithNotesAsync(request)).StandardOutput);
+        Assert.Equal(5, calls);
+
+        request.OutputDir = _temp.FullName;
+        var result = await client.TemplateAsync(request);
+        Assert.Equal($"Templates written to: {_temp.FullName}\n---\n# NOTES.txt:\n" + separated.Notes,
+            result.StandardOutput);
+        var file = Assert.Single(Directory.GetFiles(_temp.FullName));
+        Assert.Equal("configmap-changed.yaml", Path.GetFileName(file));
+        Assert.Equal(manifest.Trim(), (await File.ReadAllTextAsync(file)).Trim());
+        Assert.Equal(6, calls);
+    }
+
+    [Fact]
+    public async Task ShowNotes_DoesNotAddAnEmptySectionWhenTheChartHasNoNotes()
+    {
+        var client = new HelmClient(new Options());
+        var request = new HelmTemplateRequest { Chart = TestFixtures.ChartPath("minimal"), ReleaseName = "demo" };
+        var plain = (await client.TemplateAsync(request)).StandardOutput;
+        request.ShowNotes = true;
+        Assert.Equal(plain, (await client.TemplateAsync(request)).StandardOutput);
+        request.OutputDir = _temp.FullName;
+        Assert.Equal($"Templates written to: {_temp.FullName}", (await client.TemplateAsync(request)).StandardOutput);
+    }
+
+    [Fact]
     public async Task Template_WritesPostRenderedDocumentsOnlyUnderTheRelease()
     {
         var request = new HelmTemplateRequest

@@ -1117,7 +1117,7 @@ public Task<CommandResult> TemplateWithNotesAsync(HelmTemplateRequest request, C
 
 源文件：[`src/HelmSharp.Action/HelmClient.cs#L459`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmClient.cs#L459)
 
-Renders templates and appends rendered NOTES.txt (like helm template --notes). Unlike HelmSharp.Action.HelmClient.TemplateAsync(HelmSharp.Action.HelmTemplateRequest,System.Threading.CancellationToken), the chart path is loaded directly without remote resolution.
+Renders templates and appends rendered NOTES.txt to the command output. Unlike HelmSharp.Action.HelmClient.TemplateAsync(HelmSharp.Action.HelmTemplateRequest,System.Threading.CancellationToken), the chart path is loaded directly without remote resolution.
 
 ```csharp
 public Task<CommandResult> TestAsync(string releaseName, string? @namespace = null, int? timeoutSeconds = null, bool showLogs = false, CancellationToken cancellationToken = default)
@@ -4953,7 +4953,7 @@ public bool ShowNotes { get; set; }
 
 源文件：[`src/HelmSharp.Action/HelmTemplateRequest.cs#L58`](https://github.com/GaTTGeng/HelmSharp/blob/master/src/HelmSharp.Action/HelmTemplateRequest.cs#L58)
 
-If true, show the chart's NOTES.txt output.
+Append nonempty chart notes to TemplateAsync command output (including the directory confirmation), not to exported YAML or typed manifests.
 
 ```csharp
 public bool UseReleaseName { get; set; }

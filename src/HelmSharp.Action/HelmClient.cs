@@ -454,7 +454,7 @@ public class HelmClient : IHelmClient,
         => _template.TemplateAsync(request, cancellationToken);
 
     /// <summary>
-    /// Renders templates and appends rendered NOTES.txt (like <c>helm template --notes</c>).
+    /// Renders templates and appends rendered NOTES.txt to the command output.
     /// Unlike <see cref="TemplateAsync"/>, the chart path is loaded directly without remote resolution.
     /// </summary>
     public Task<CommandResult> TemplateWithNotesAsync(

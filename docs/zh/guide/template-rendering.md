@@ -59,4 +59,4 @@ var notes = renderer.RenderNotes();
 
 `NOTES.txt` 是 release 后给人的信息，因此 `RenderNotes()` 会单独返回它，而不是混入 Kubernetes YAML。可以将它与预览一起保存或显示，但绝不能把它交给清单提交器。
 
-高层的 `HelmTemplateRequest` 在客户端边界提供 `KubeVersion`、`ApiVersions` 和 `IsUpgrade`。需要 notes 时应单独渲染；模板输出不会包含 Chart `crds/` 目录中的 CRD。需要变更集群时，请继续阅读[安装和升级 Release](release-workflows.md)。
+高层的 `HelmTemplateRequest` 在客户端边界提供 `KubeVersion`、`ApiVersions` 和 `IsUpgrade`。仅当 `IncludeCRDs = true` 时，才包含 Chart 与已启用依赖中的静态 CRD。默认情况下，`TemplateAsync` 不显示 notes；如需供人阅读，可设置 `ShowNotes = true`：根 Chart 的非空说明只显示一次，位于后处理后的清单末尾；导出到目录时则显示在命令的确认消息后。后处理器和导出的 YAML 均不接收说明。程序读取清单时请使用 `TemplateResultAsync`（仅清单）或 `TemplateWithNotesResultAsync`（清单与说明分别返回），两者都不依赖该显示选项。需要变更集群时，请继续阅读[安装和升级 Release](release-workflows.md)。
